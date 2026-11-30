@@ -91,6 +91,18 @@ object AppSettings {
     private val _stableVolume = MutableStateFlow(true)
     val stableVolume: StateFlow<Boolean> = _stableVolume.asStateFlow()
 
+    /** Equalizer: a preset name from [com.nexusstream.app.media.EqPresets] ("Off" = no equalizer). */
+    private val _eqPreset = MutableStateFlow("Off")
+    val eqPreset: StateFlow<String> = _eqPreset.asStateFlow()
+
+    /** The five slider gains (dB) of the Custom equalizer setting. */
+    private val _eqCustom = MutableStateFlow(List(5) { 0f })
+    val eqCustom: StateFlow<List<Float>> = _eqCustom.asStateFlow()
+
+    /** Seconds a song fades out (and the next fades in); 0 = no fade between songs. */
+    private val _fadeSeconds = MutableStateFlow(0)
+    val fadeSeconds: StateFlow<Int> = _fadeSeconds.asStateFlow()
+
     /** Skips silent stretches in playback (talks, podcasts, lectures). */
     private val _skipSilence = MutableStateFlow(false)
     val skipSilence: StateFlow<Boolean> = _skipSilence.asStateFlow()
@@ -204,6 +216,10 @@ object AppSettings {
         _ambientMode.value = p.getBoolean("ambient_mode", true)
         _stableVolume.value = p.getBoolean("stable_volume", true)
         _skipSilence.value = p.getBoolean("skip_silence", false)
+        _eqPreset.value = p.getString("eq_preset", "Off") ?: "Off"
+        _eqCustom.value = (p.getString("eq_custom", "") ?: "").split(",").mapNotNull { it.toFloatOrNull() }
+            .let { saved -> List(5) { saved.getOrNull(it) ?: 0f } }
+        _fadeSeconds.value = p.getInt("fade_seconds", 0).coerceIn(0, 12)
         _restrictedMode.value = p.getBoolean("restricted_mode", false)
         _doubleTapSeekSec.value = p.getInt("double_tap_seek", 10)
         _appLanguage.value = p.getString("app_language", "") ?: ""
@@ -269,6 +285,21 @@ object AppSettings {
     fun setAmbientMode(enabled: Boolean) {
         _ambientMode.value = enabled
         prefs?.edit()?.putBoolean("ambient_mode", enabled)?.apply()
+    }
+
+    fun setEqPreset(name: String) {
+        _eqPreset.value = name
+        prefs?.edit()?.putString("eq_preset", name)?.apply()
+    }
+
+    fun setEqCustom(gains: List<Float>) {
+        _eqCustom.value = gains
+        prefs?.edit()?.putString("eq_custom", gains.joinToString(","))?.apply()
+    }
+
+    fun setFadeSeconds(seconds: Int) {
+        _fadeSeconds.value = seconds.coerceIn(0, 12)
+        prefs?.edit()?.putInt("fade_seconds", _fadeSeconds.value)?.apply()
     }
 
     fun setSkipSilence(enabled: Boolean) {

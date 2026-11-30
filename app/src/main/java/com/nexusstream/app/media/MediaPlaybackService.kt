@@ -161,6 +161,10 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
     private lateinit var autoLibrary: AutoLibrary
     private lateinit var adBlockPipeline: AdBlockMediaPipeline
     private var loudnessEnhancer: android.media.audiofx.LoudnessEnhancer? = null
+    private var equalizer: android.media.audiofx.Equalizer? = null
+    /** Player volume from Stable volume, and the extra factor of the fade between songs. */
+    private var baseVolume = 1f
+    private var fadeFactor = 1f
 
     private val _playbackState = MutableStateFlow(PlaybackState())
     val playbackState: StateFlow<PlaybackState> = _playbackState.asStateFlow()
@@ -227,6 +231,12 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
             }
         }
         serviceScope.launch {
+            // Equalizer: the chosen preset (or custom sliders) follow the settings at once.
+            kotlinx.coroutines.flow.combine(AppSettings.eqPreset, AppSettings.eqCustom) { _, _ -> Unit }
+                .collect { applyEqualizer() }
+        }
+        serviceScope.launch { runFadeBetweenSongs() }
+        serviceScope.launch {
             AppSettings.skipSilence.collect { enabled ->
                 if (::exoPlayer.isInitialized) exoPlayer.skipSilenceEnabled = enabled
             }
@@ -257,7 +267,8 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
     private fun updateStableVolume(enabled: Boolean) {
         if (!::exoPlayer.isInitialized) return
         val gainDb = if (enabled) currentLoudnessDb?.let { (-it).coerceIn(-12.0, 6.0) } ?: 0.0 else 0.0
-        exoPlayer.volume = if (gainDb < 0) Math.pow(10.0, gainDb / 20).toFloat() else 1f
+        baseVolume = if (gainDb < 0) Math.pow(10.0, gainDb / 20).toFloat() else 1f
+        exoPlayer.volume = baseVolume * fadeFactor
         val sessionId = exoPlayer.audioSessionId
         if (sessionId == C.AUDIO_SESSION_ID_UNSET) return
         try {
@@ -269,6 +280,58 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
             loudnessEnhancer?.enabled = boost
         } catch (e: Exception) {
             Log.w(TAG, "LoudnessEnhancer could not be configured: ${e.message}")
+        }
+    }
+
+    /** Puts the saved equalizer setting on the player's audio output. */
+    private fun applyEqualizer() {
+        if (!::exoPlayer.isInitialized) return
+        val sessionId = exoPlayer.audioSessionId
+        if (sessionId == C.AUDIO_SESSION_ID_UNSET) return
+        try {
+            val preset = AppSettings.eqPreset.value
+            if (preset == com.nexusstream.app.media.EqPresets.OFF) {
+                equalizer?.enabled = false
+                return
+            }
+            val eq = equalizer ?: android.media.audiofx.Equalizer(0, sessionId).also { equalizer = it }
+            val range = eq.bandLevelRange
+            val gains = com.nexusstream.app.media.EqPresets.gainsFor(preset, AppSettings.eqCustom.value)
+            val levels = com.nexusstream.app.media.EqPresets.bandLevels(gains, eq.numberOfBands.toInt(), range[0].toInt(), range[1].toInt())
+            levels.forEachIndexed { band, level -> eq.setBandLevel(band.toShort(), level.toShort()) }
+            eq.enabled = true
+        } catch (e: Exception) {
+            Log.w(TAG, "Equalizer could not be configured: ${e.message}")
+        }
+    }
+
+    override fun onAudioSessionIdChanged(audioSessionId: Int) {
+        // The effect belongs to one audio session: start over on the new one.
+        runCatching { equalizer?.release() }
+        equalizer = null
+        applyEqualizer()
+    }
+
+    /**
+     * Fade between songs: a song fades out over its last seconds (when another follows) and the
+     * next fades in over its first. Music only; videos and Shorts are never touched.
+     */
+    private suspend fun runFadeBetweenSongs() {
+        while (true) {
+            delay(100)
+            if (!::exoPlayer.isInitialized) continue
+            val seconds = AppSettings.fadeSeconds.value
+            val factor = if (seconds > 0 && musicSession && exoPlayer.isPlaying) {
+                val state = _playbackState.value
+                val hasNext = state.repeatMode != StreamRepeatMode.ONE &&
+                    (state.queueIndex < state.queue.lastIndex || state.autoplayNext)
+                val duration = exoPlayer.duration.takeIf { it > 0 && it != C.TIME_UNSET } ?: 0L
+                com.nexusstream.app.media.EqPresets.fadeFactor(exoPlayer.currentPosition, duration, seconds * 1000L, hasNext)
+            } else 1f
+            if (kotlin.math.abs(factor - fadeFactor) > 0.01f || (factor == 1f && fadeFactor != 1f)) {
+                fadeFactor = factor
+                exoPlayer.volume = baseVolume * fadeFactor
+            }
         }
     }
 
@@ -359,6 +422,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
 
         exoPlayer.addListener(this)
         exoPlayer.skipSilenceEnabled = AppSettings.skipSilence.value
+        applyEqualizer()
         applyPlaybackModeTracks(PlaybackMode.AUDIO_ONLY)
     }
 
@@ -1576,6 +1640,8 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
         networkCallback = null
         serviceScope.cancel()
         precacheScope.cancel()
+        runCatching { equalizer?.release() }
+        equalizer = null
         try {
             loudnessEnhancer?.release()
             loudnessEnhancer = null

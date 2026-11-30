@@ -77,11 +77,12 @@ import com.nexusstream.app.model.StreamRepeatMode
 
 private val SPEEDS = listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
 private val SLEEP_MINUTES = listOf(10, 15, 20, 30, 45, 60)
+private val FADE_SECONDS = listOf(0, 2, 4, 6, 8, 12)
 
 private fun speedLabel(speed: Float) = if (speed == 1f) "Normal" else "${speed}x"
 
 /** The pages of the player's settings sheet, like YouTube's: a short menu, each row opening its choices. */
-private enum class OptionsPage { MAIN, QUALITY, SPEED, CAPTIONS, TRANSLATE, AUDIO_TRACK, AUDIO_QUALITY, SLEEP, MORE }
+private enum class OptionsPage { MAIN, QUALITY, SPEED, CAPTIONS, TRANSLATE, AUDIO_TRACK, AUDIO_QUALITY, SLEEP, EQUALIZER, FADE, MORE }
 
 /**
  * The player's settings, laid out like YouTube's gear menu: Quality, Playback speed, Captions,
@@ -170,6 +171,14 @@ private fun PlayerSettingsContent(
                         MenuRow(Icons.Outlined.GraphicEq, "Audio quality", value) { page = OptionsPage.AUDIO_QUALITY }
                     }
                     item {
+                        val preset by com.nexusstream.app.data.AppSettings.eqPreset.collectAsState()
+                        MenuRow(Icons.Outlined.GraphicEq, "Equalizer", preset) { page = OptionsPage.EQUALIZER }
+                    }
+                    if (state.currentItem?.contentType == com.nexusstream.app.model.MediaContentType.MUSIC_TRACK) item {
+                        val seconds by com.nexusstream.app.data.AppSettings.fadeSeconds.collectAsState()
+                        MenuRow(Icons.Outlined.Repeat, "Fade between songs", if (seconds == 0) "Off" else "$seconds s") { page = OptionsPage.FADE }
+                    }
+                    item {
                         MenuRow(Icons.Outlined.Bedtime, "Sleep timer", sleepLabel(state)) { page = OptionsPage.SLEEP }
                     }
                     item { MenuRow(Icons.Outlined.Settings, "Additional settings", null) { page = OptionsPage.MORE } }
@@ -255,6 +264,52 @@ private fun PlayerSettingsContent(
                         item(key = "a_$kbps") {
                             ChoiceRow("$kbps kbps", selected = !state.audioQualityAuto && state.selectedAudioKbps == kbps) {
                                 service.setAudioQuality(kbps); onDismiss()
+                            }
+                        }
+                    }
+                }
+
+                OptionsPage.EQUALIZER -> {
+                    item { PageHeader("Equalizer", back) }
+                    com.nexusstream.app.media.EqPresets.names.forEach { name ->
+                        item(key = "eq_$name") {
+                            val chosen by com.nexusstream.app.data.AppSettings.eqPreset.collectAsState()
+                            ChoiceRow(name, selected = chosen == name) { com.nexusstream.app.data.AppSettings.setEqPreset(name) }
+                        }
+                    }
+                    item(key = "eq_sliders") {
+                        val chosen by com.nexusstream.app.data.AppSettings.eqPreset.collectAsState()
+                        val custom by com.nexusstream.app.data.AppSettings.eqCustom.collectAsState()
+                        if (chosen == com.nexusstream.app.media.EqPresets.CUSTOM) {
+                            Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+                                com.nexusstream.app.media.EqPresets.BAND_LABELS.forEachIndexed { band, label ->
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(label, fontSize = 13.sp, color = OriginalColors.TextSecondary, modifier = Modifier.width(64.dp))
+                                        androidx.compose.material3.Slider(
+                                            value = custom.getOrElse(band) { 0f },
+                                            onValueChange = { v ->
+                                                com.nexusstream.app.data.AppSettings.setEqCustom(
+                                                    custom.toMutableList().also { it[band] = Math.round(v).toFloat() }
+                                                )
+                                            },
+                                            valueRange = -com.nexusstream.app.media.EqPresets.MAX_DB..com.nexusstream.app.media.EqPresets.MAX_DB,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Text("%+d dB".format(Math.round(custom.getOrElse(band) { 0f })), fontSize = 12.sp, color = OriginalColors.TextSecondary, modifier = Modifier.width(52.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                OptionsPage.FADE -> {
+                    item { PageHeader("Fade between songs", back) }
+                    FADE_SECONDS.forEach { seconds ->
+                        item(key = "fade_$seconds") {
+                            val chosen by com.nexusstream.app.data.AppSettings.fadeSeconds.collectAsState()
+                            ChoiceRow(if (seconds == 0) "Off" else "$seconds seconds", detail = if (seconds == 0) "Songs follow each other directly" else null, selected = chosen == seconds) {
+                                com.nexusstream.app.data.AppSettings.setFadeSeconds(seconds)
                             }
                         }
                     }
