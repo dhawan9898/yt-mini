@@ -25,7 +25,7 @@ object Haptics {
     private var lastMs = 0L
 
     private fun fire(constant: Int) {
-        if (!AppSettings.haptics.value) return
+        if (!AppSettings.hapticsEnabled.value) return
         // One tap can be seen by several press effects at once (scale and highlight): vibrate once.
         val now = android.os.SystemClock.uptimeMillis()
         if (now - lastMs < 60L) return

@@ -89,7 +89,6 @@ fun SettingsScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
     val mobileHeight by AppSettings.mobileVideoHeight.collectAsState()
     val stableVolume by AppSettings.stableVolume.collectAsState()
     val skipSilence by AppSettings.skipSilence.collectAsState()
-    val haptics by AppSettings.haptics.collectAsState()
     val ambientMode by AppSettings.ambientMode.collectAsState()
     val dataSaver by AppSettings.dataSaver.collectAsState()
     val autoplay by AppSettings.autoplay.collectAsState()
@@ -169,7 +168,7 @@ fun SettingsScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
             }
 
             item(key = "haptics") {
-                SwitchRow("Haptic feedback", "Tactile vibration on button taps, play/pause and navigation", haptics) { AppSettings.setHapticsEnabled(it) }
+                SwitchRow("Haptic feedback", "A light vibration on taps, seeks and when switching apps", haptics) { AppSettings.setHapticsEnabled(it) }
             }
 
             // ---- Playback ----
@@ -246,9 +245,6 @@ fun SettingsScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
             }
             item(key = "stable_volume") {
                 SwitchRow("Stable volume", "Evens out loudness between videos and songs", stableVolume) { AppSettings.setStableVolume(it) }
-            }
-            item(key = "haptics") {
-                SwitchRow("Haptic feedback", "A light vibration on taps, seeks and when switching apps", haptics) { AppSettings.setHaptics(it) }
             }
             item(key = "skip_silence") {
                 SwitchRow("Skip silence", "Jumps over silent parts, handy for talks and podcasts", skipSilence) { AppSettings.setSkipSilence(it) }
