@@ -356,7 +356,21 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
     private suspend fun runFadeBetweenSongs() {
         while (true) {
             delay(100)
-            if (!::exoPlayer.isInitialized) continue
+            try {
+                if (!::exoPlayer.isInitialized) continue
+                fadeStep()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // A glitch in the fade must never take playback (or the app) down with it.
+                Log.w(TAG, "Fade step failed: ${e.message}")
+                runCatching { releaseTail(); fadeFactor = 1f; exoPlayer.volume = baseVolume }
+            }
+        }
+    }
+
+    private fun fadeStep() {
+        run {
             tailPlayer?.let { tail ->
                 val level = (1f - (android.os.SystemClock.elapsedRealtime() - tailStartedAtMs).toFloat() / tailFadeMs).coerceIn(0f, 1f)
                 if (level <= 0f || tail.playbackState == Player.STATE_ENDED) {
@@ -394,7 +408,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
                         fadeFactor = 0f
                         exoPlayer.volume = 0f
                         skipToNext()
-                        continue
+                        return
                     }
                 }
                 factor = com.nexusstream.app.media.EqPresets.fadeFactor(position, duration, fadeMs, hasNext)
