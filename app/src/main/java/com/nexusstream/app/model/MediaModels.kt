@@ -74,7 +74,12 @@ data class MediaItemModel(
     val isLive: Boolean = false,
     /** YT Music album browse id ("MPREb_..."), when known. */
     val albumId: String = "",
-    val albumName: String = ""
+    val albumName: String = "",
+    /**
+     * YT Music: the id of this song's music video, when the song itself is audio-only (its "art
+     * track" has no picture of its own). The Video side of the Song | Video toggle plays it.
+     */
+    val videoId: String = ""
 )
 
 /**

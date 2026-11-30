@@ -156,10 +156,32 @@ object YTMusicApi {
         return (0 until contents.length()).mapNotNull { i ->
             val entry = contents.optJSONObject(i) ?: return@mapNotNull null
             entry.optJSONObject("playlistPanelVideoRenderer")
-                ?: entry.optJSONObject("playlistPanelVideoWrapperRenderer")?.optJSONObject("primaryRenderer")
-                    ?.optJSONObject("playlistPanelVideoRenderer")
+                ?: entry.optJSONObject("playlistPanelVideoWrapperRenderer")?.let(::withCounterpart)
         }.filter { !it.has("unplayableText") }
     }
+
+    /**
+     * The song of a song / video pair. When the song is an audio-only "art track" (ATV), the id of
+     * the paired music video is stored on it so the Video toggle has a real picture to play.
+     */
+    private fun withCounterpart(wrapper: JSONObject): JSONObject? {
+        val primary = wrapper.optJSONObject("primaryRenderer")?.optJSONObject("playlistPanelVideoRenderer") ?: return null
+        if (videoType(primary) != "MUSIC_VIDEO_TYPE_ATV") return primary
+        val counterparts = wrapper.optJSONArray("counterpart") ?: return primary
+        for (i in 0 until counterparts.length()) {
+            val id = counterparts.optJSONObject(i)?.optJSONObject("counterpartRenderer")
+                ?.optJSONObject("playlistPanelVideoRenderer")?.optString("videoId").orEmpty()
+            if (id.length == 11) { primary.put(COUNTERPART_KEY, id); break }
+        }
+        return primary
+    }
+
+    private const val COUNTERPART_KEY = "nexusVideoId"
+
+    private fun videoType(renderer: JSONObject): String =
+        renderer.optJSONObject("navigationEndpoint")?.optJSONObject("watchEndpoint")
+            ?.optJSONObject("watchEndpointMusicSupportedConfigs")?.optJSONObject("watchEndpointMusicConfig")
+            ?.optString("musicVideoType").orEmpty()
 
     /** A queue entry as a track, with its album and artist when the byline links them. */
     internal fun panelTrack(p: JSONObject): MediaItemModel? {
@@ -172,7 +194,8 @@ object YTMusicApi {
             InnerTube.lastThumbnail(p.optJSONObject("thumbnail")), seconds).copy(
             channelUrl = info.artists.firstOrNull { it.id.isNotEmpty() }?.let { artistUrl(it.id) }.orEmpty(),
             albumId = info.albumId,
-            albumName = info.albumName
+            albumName = info.albumName,
+            videoId = p.optString(COUNTERPART_KEY)
         )
     }
 

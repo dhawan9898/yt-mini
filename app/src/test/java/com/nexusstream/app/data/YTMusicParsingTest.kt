@@ -30,6 +30,30 @@ class YTMusicParsingTest {
     """)
 
     @Test
+    fun audioOnlySongKeepsItsMusicVideoCounterpart() {
+        val root = JSONObject("""
+            {"contents":{"singleColumnMusicWatchNextResultsRenderer":{"tabbedRenderer":{"watchNextTabbedResultsRenderer":{"tabs":[
+              {"tabRenderer":{"content":{"musicQueueRenderer":{"content":{"playlistPanelRenderer":{"contents":[
+                {"playlistPanelVideoWrapperRenderer":{
+                  "primaryRenderer":{"playlistPanelVideoRenderer":{"videoId":"songsongsog","title":${runs("Song")},
+                    "shortBylineText":${runs("Artist")},"navigationEndpoint":{"watchEndpoint":{"watchEndpointMusicSupportedConfigs":
+                      {"watchEndpointMusicConfig":{"musicVideoType":"MUSIC_VIDEO_TYPE_ATV"}}}}}},
+                  "counterpart":[{"counterpartRenderer":{"playlistPanelVideoRenderer":{"videoId":"videovideov","title":${runs("Song")}}}}]}},
+                {"playlistPanelVideoWrapperRenderer":{
+                  "primaryRenderer":{"playlistPanelVideoRenderer":{"videoId":"clipclipclp","title":${runs("Clip")},
+                    "shortBylineText":${runs("Artist")},"navigationEndpoint":{"watchEndpoint":{"watchEndpointMusicSupportedConfigs":
+                      {"watchEndpointMusicConfig":{"musicVideoType":"MUSIC_VIDEO_TYPE_OMV"}}}}}},
+                  "counterpart":[{"counterpartRenderer":{"playlistPanelVideoRenderer":{"videoId":"othrothrotr","title":${runs("Clip")}}}}]}}
+              ]}}}}}}
+            ]}}}}}
+        """)
+        val queue = YTMusicApi.parseWatch(root).queue
+        assertEquals("videovideov", queue[0].videoId)
+        // A real music video already has its picture.
+        assertEquals("", queue[1].videoId)
+    }
+
+    @Test
     fun watchGivesQueueContinuationAndTabIds() {
         val info = YTMusicApi.parseWatch(next)
         assertEquals(listOf("aaaaaaaaaaa", "bbbbbbbbbbb"), info.queue.map { it.id })

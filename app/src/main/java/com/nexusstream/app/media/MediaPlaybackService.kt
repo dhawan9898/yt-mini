@@ -402,6 +402,16 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
      */
     fun togglePlaybackMode(targetMode: PlaybackMode) {
         if (currentMode == targetMode) return
+        // A song whose picture lives on a separate music video: load that one (or go back to the
+        // song) from the same position, as the Song | Video switch of YT Music does.
+        val current = _playbackState.value.currentItem
+        if (current != null && current.videoId.isNotBlank() && current.sourceUrl.isNotEmpty()) {
+            loadTrack(
+                current, startInVideoMode = targetMode == PlaybackMode.VIDEO,
+                isRetry = true, requestedPositionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+            )
+            return
+        }
         currentMode = targetMode
 
         applyPlaybackModeTracks(targetMode)
@@ -619,13 +629,17 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
         exoPlayer.stop()
         exoPlayer.clearMediaItems()
         _playbackState.value = _playbackState.value.copy(isResolving = true)
+        // Video mode of a song plays its paired music video (the song itself may have no picture).
+        val streamSourceUrl = if (startInVideoMode && item.videoId.isNotBlank()) {
+            "https://www.youtube.com/watch?v=${item.videoId}"
+        } else item.sourceUrl
         loadJob = serviceScope.launch {
-            var attempt = YouTubeRepository.resolveStream(item.sourceUrl, forceRefresh = isRetry)
+            var attempt = YouTubeRepository.resolveStream(streamSourceUrl, forceRefresh = isRetry)
             // A lookup that failed while the device was online gets one more try with fresh data
             // (YouTube answers the odd request with an error); offline, it waits for the network.
             if (attempt.isFailure && isOnline() && attempt.exceptionOrNull() !is IllegalStateException) {
                 delay(1_500L)
-                attempt = YouTubeRepository.resolveStream(item.sourceUrl, forceRefresh = true)
+                attempt = YouTubeRepository.resolveStream(streamSourceUrl, forceRefresh = true)
             }
             val resolved = attempt.getOrElse { error ->
                 Log.e(TAG, "Stream resolution failed for ${item.id}: ${error.message}", error)

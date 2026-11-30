@@ -341,6 +341,8 @@ fun NexusApp() {
     val playInOrder: (MediaItemModel, List<MediaItemModel>) -> Unit = { item, queue ->
         val playQueue = queue.ifEmpty { listOf(item) }
         val idx = playQueue.indexOfFirst { it.id == item.id }.coerceAtLeast(0)
+        // A video always belongs to the YouTube side, even when started from a shared page.
+        currentMode = AppMode.YOUTUBE_VIDEO
         activeService?.playQueue(playQueue, idx, startInVideoMode = true)
         currentScreen = AppScreen.WATCH
     }
@@ -358,6 +360,18 @@ fun NexusApp() {
         activeService?.closePlayback()
         currentScreen = AppScreen.HOME
     }
+    // YouTube and YT Music behave like two separate apps: leaving one closes its player and its
+    // open pages, so nothing from one side keeps playing or showing in the other.
+    val switchMode: (AppMode) -> Unit = { target ->
+        if (target != currentMode) {
+            activeService?.closePlayback()
+            currentScreen = AppScreen.HOME
+            backStack.clear()
+            closingIndex = -1
+            backProgress = 0f
+            currentMode = target
+        }
+    }
     val expandPlayer: () -> Unit = {
         currentScreen = if (playbackState?.playbackMode == PlaybackMode.VIDEO) AppScreen.WATCH else AppScreen.PLAYER
     }
@@ -374,6 +388,7 @@ fun NexusApp() {
     // Music tracks (albums, artist pages) play as audio in the now-playing screen.
     val playTrack: (MediaItemModel, List<MediaItemModel>) -> Unit = { item, queue ->
         val idx = queue.indexOfFirst { it.id == item.id }.coerceAtLeast(0)
+        currentMode = AppMode.YT_MUSIC
         activeService?.playQueue(queue, idx, startInVideoMode = false)
         currentScreen = AppScreen.PLAYER
     }
@@ -390,6 +405,7 @@ fun NexusApp() {
         } else {
             YouTubeRepository.videoFromUrl(basic.sourceUrl).getOrNull() ?: basic
         }
+        switchMode(AppMode.YOUTUBE_VIDEO)
         playVideo(item, listOf(item))
     }
 
@@ -399,10 +415,10 @@ fun NexusApp() {
         val target = destination ?: return@LaunchedEffect
         LaunchRequests.consumeDestination()
         when (target) {
-            "search" -> { currentMode = AppMode.YOUTUBE_VIDEO; nav.openSearch() }
-            "shorts" -> { currentMode = AppMode.YOUTUBE_VIDEO; backStack.clear(); currentScreen = AppScreen.HOME; LaunchRequests.homeTab.value = 1 }
-            "subscriptions" -> { currentMode = AppMode.YOUTUBE_VIDEO; backStack.clear(); currentScreen = AppScreen.HOME; LaunchRequests.homeTab.value = 2 }
-            "music" -> { backStack.clear(); currentScreen = AppScreen.HOME; currentMode = AppMode.YT_MUSIC }
+            "search" -> { switchMode(AppMode.YOUTUBE_VIDEO); nav.openSearch() }
+            "shorts" -> { switchMode(AppMode.YOUTUBE_VIDEO); backStack.clear(); currentScreen = AppScreen.HOME; LaunchRequests.homeTab.value = 1 }
+            "subscriptions" -> { switchMode(AppMode.YOUTUBE_VIDEO); backStack.clear(); currentScreen = AppScreen.HOME; LaunchRequests.homeTab.value = 2 }
+            "music" -> { backStack.clear(); currentScreen = AppScreen.HOME; switchMode(AppMode.YT_MUSIC) }
         }
     }
 
@@ -467,7 +483,7 @@ fun NexusApp() {
                                     onClosePlayer = closePlayer,
                                     nav = nav,
                                     playbackService = activeService,
-                                    onSwitchApp = { currentMode = AppMode.YT_MUSIC },
+                                    onSwitchApp = { switchMode(AppMode.YT_MUSIC) },
                                     playerOpen = playerOpen,
                                     pagesOpen = backStack.isNotEmpty()
                                 )
@@ -476,16 +492,12 @@ fun NexusApp() {
                                 YTMusicHomeScreen(
                                     currentPlayingItem = currentItem,
                                     isPlaying = playbackState?.isPlaying == true,
-                                    onSelectTrack = { item, queue ->
-                                        val idx = queue.indexOfFirst { it.id == item.id }.coerceAtLeast(0)
-                                        activeService?.playQueue(queue, idx, startInVideoMode = false)
-                                        currentScreen = AppScreen.PLAYER
-                                    },
+                                    onSelectTrack = playTrack,
                                     onExpandPlayer = { currentScreen = AppScreen.PLAYER },
                                     onTogglePlayPause = { activeService?.togglePlayPause() },
                                     onClosePlayer = closePlayer,
                                     nav = nav,
-                                    onSwitchApp = { currentMode = AppMode.YOUTUBE_VIDEO },
+                                    onSwitchApp = { switchMode(AppMode.YOUTUBE_VIDEO) },
                                     playerOpen = playerOpen,
                                     pagesOpen = backStack.isNotEmpty()
                                 )
