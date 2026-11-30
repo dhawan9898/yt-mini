@@ -1,5 +1,6 @@
 package com.nexusstream.app.data
 
+import kotlinx.coroutines.sync.withLock
 import androidx.compose.ui.graphics.Color
 import com.nexusstream.app.BuildConfig
 import com.nexusstream.app.model.MediaContentType
@@ -652,17 +653,27 @@ object YouTubeRepository {
         refresh: Boolean = false
     ): Result<Paged<MediaItemModel>> = io {
         if (!refresh) shortsCache.get()?.let { return@io it }
+        // One load at a time: opening the tab while the background warm-up is still loading the
+        // feed waits for it instead of starting the same work again.
+        shortsLock.withLock {
+            if (!refresh) shortsCache.get()?.let { return@withLock it }
+            loadShortsFeed(seedChannels)
+        }
+    }
 
+    private val shortsLock = kotlinx.coroutines.sync.Mutex()
+
+    private suspend fun loadShortsFeed(seedChannels: List<String>): Paged<MediaItemModel> {
         // YouTube's own recommendation sequence first, as in the app and the website (personal when
         // signed in, and started from a short by a channel you follow). The official API's list of
         // your channels' newest Shorts and a search is only the fallback when that fails.
         val viaSequence = runCatching { sequenceShortsFeed(seedChannels) }
-        viaSequence.getOrNull()?.let { return@io it }
+        viaSequence.getOrNull()?.let { return it }
         if (YouTubeDataApi.isAvailable) {
             val viaApi = runCatching { apiShortsFeed(seedChannels) }.getOrNull()
             if (viaApi != null && viaApi.items.isNotEmpty()) {
                 shortsCache.set(viaApi)
-                return@io viaApi
+                return viaApi
             }
         }
         throw viaSequence.exceptionOrNull() ?: IllegalStateException("No Shorts available right now")
@@ -670,19 +681,23 @@ object YouTubeRepository {
 
     private suspend fun sequenceShortsFeed(seedChannels: List<String>): Paged<MediaItemModel> {
         return coroutineScope {
-            val search = async { runCatching { fetchShortsSearchPaged("#shorts") }.getOrNull() }
+            // The slow search is only started when it is needed (nothing of yours to start from).
+            val search = async(start = kotlinx.coroutines.CoroutineStart.LAZY) { runCatching { fetchShortsSearchPaged("#shorts") }.getOrNull() }
             // Only a couple of your channels, one short each: the feed is recommendations first.
             val channels = seedChannels.filter { it.isNotBlank() }.distinct().shuffled().take(3)
             val fromChannels = channels.map { url ->
                 async { runCatching { channelShorts(url).shuffled().take(1) }.getOrDefault(emptyList()) }
             }
-            val searchPaged = search.await()
-            val searchItems = searchPaged?.items.orEmpty().shuffled()
             val mine = fromChannels.awaitAll().flatten()
+            var searchPaged = if (mine.isEmpty()) search.await() else null
             // Started from something you follow, YouTube's sequence leans towards your taste.
-            val seed = mine.firstOrNull() ?: searchItems.firstOrNull()
+            val seed = mine.firstOrNull() ?: searchPaged?.items.orEmpty().shuffled().firstOrNull()
             val sequence = seed?.let { runCatching { YouTubeWeb.reelSequence(it.id, null) }.getOrNull() }
             val recommended = sequence?.first.orEmpty().map(::bareShort)
+            if (recommended.isEmpty() && searchPaged == null) searchPaged = search.await()
+            val searchItems = searchPaged?.items.orEmpty().shuffled()
+            // A search that was never needed must not keep this scope waiting.
+            search.cancel()
 
             val base = (listOfNotNull(seed) + recommended.ifEmpty { searchItems.drop(1) }).distinctBy { it.id }
             val initial = mixIn(base, mine.filter { it.id != seed?.id }, every = 5)

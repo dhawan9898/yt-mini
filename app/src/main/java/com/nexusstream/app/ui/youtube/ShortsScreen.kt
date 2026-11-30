@@ -276,7 +276,8 @@ private fun ShortsPager(
     LaunchedEffect(pagerState.currentPage, playbackService) {
         val service = playbackService ?: return@LaunchedEffect
         val item = items.getOrNull(pagerState.currentPage) ?: return@LaunchedEffect
-        if (item.id != ShortsSession.videoId) kotlinx.coroutines.delay(200)
+        // (Not for the very first short of a visit: nothing is being flicked past yet.)
+        if (ShortsSession.videoId != null && item.id != ShortsSession.videoId) kotlinx.coroutines.delay(200)
         val resumeAt = if (item.id == ShortsSession.videoId) ShortsSession.positionMs else 0L
         ShortsSession.page = pagerState.currentPage
         ShortsSession.videoId = item.id

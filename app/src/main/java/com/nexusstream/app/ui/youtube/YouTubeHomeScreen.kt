@@ -321,7 +321,7 @@ fun YouTubeHomeScreen(
     val dataSaver by com.nexusstream.app.data.AppSettings.dataSaver.collectAsState()
     // A moment after Home is up, the first Shorts are made ready, so opening the tab is instant.
     LaunchedEffect(dataSaver) {
-        kotlinx.coroutines.delay(3_500)
+        kotlinx.coroutines.delay(1_500)
         if (!dataSaver) runCatching {
             YouTubeRepository.warmUpShorts(
                 LibraryRepository.subscriptions.value.map { it.channelUrl } +

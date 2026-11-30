@@ -688,9 +688,10 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
         isRetry: Boolean = false,
         requestedPositionMs: Long = 0L
     ) {
-        if (!::exoPlayer.isInitialized) return
+        // Read first, so a load that returns early can't leave a "paused" request for the next one.
         val autoPlay = loadAutoPlay
         loadAutoPlay = true
+        if (!::exoPlayer.isInitialized) return
         if (!isRetry) saveCurrentPosition()
         // A video left part way resumes there, like YouTube; music and Shorts start over.
         val startPositionMs = if (requestedPositionMs == 0L && !isRetry && !musicSession && resumable(item)) {
