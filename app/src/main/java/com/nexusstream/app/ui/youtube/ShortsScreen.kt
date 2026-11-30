@@ -148,11 +148,17 @@ fun ShortsScreen(
     // Leaving the Shorts tab stops whatever short is playing, remembering how far into it you were.
     DisposableEffect(playbackService) {
         onDispose {
-            val state = playbackService?.playbackState?.value
-            if (state?.currentItem?.id != null && state.currentItem.id == ShortsSession.videoId) {
-                ShortsSession.positionMs = playbackService.getPlayer().currentPosition
+            val service = playbackService ?: return@onDispose
+            val state = service.playbackState.value
+            val shortId = ShortsSession.videoId
+            if (shortId != null && state.currentItem?.id == shortId) {
+                ShortsSession.positionMs = service.getPlayer().currentPosition
+                service.closePlayback()
+            } else if (state.repeatMode == com.nexusstream.app.model.StreamRepeatMode.ONE) {
+                // Something else started meanwhile (a video from a notification or link): it must
+                // neither be closed here nor inherit the Shorts loop.
+                service.setLoopOne(false)
             }
-            playbackService?.closePlayback()
         }
     }
 
@@ -345,6 +351,9 @@ private fun ShortPage(
     // Once this short has really played, the thumbnail cover is removed for good (pausing keeps the frame).
     var started by remember(item.id) { mutableStateOf(false) }
     LaunchedEffect(playing) { if (playing) started = true }
+    // A page swiped away covers its picture again, so coming back never flashes the last frame
+    // of another short while this one loads.
+    LaunchedEffect(isActive) { if (!isActive) started = false }
 
     Box(
         modifier = Modifier

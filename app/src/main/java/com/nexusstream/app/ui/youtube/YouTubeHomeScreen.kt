@@ -502,6 +502,8 @@ fun YouTubeHomeScreen(
                 YouTubeHeader(
                     unreadCount = inbox.count { it.publishedAtMs > inboxSeenAt },
                     onNotifications = { nav.open(Route.Notifications) },
+                    // Create: uploading needs an account, so signed-out taps go to sign in first.
+                    onCreate = { nav.open(if (com.nexusstream.app.data.GoogleAccount.isSignedIn()) Route.Upload else Route.SignIn) },
                     onSearch = nav.openSearch,
                     onLogo = onSwitchApp
                 )
@@ -590,7 +592,7 @@ private fun personalChannels(): List<String> {
 }
 
 @Composable
-private fun YouTubeHeader(unreadCount: Int, onNotifications: () -> Unit, onSearch: () -> Unit, onLogo: () -> Unit) {
+private fun YouTubeHeader(unreadCount: Int, onNotifications: () -> Unit, onCreate: () -> Unit, onSearch: () -> Unit, onLogo: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -632,6 +634,9 @@ private fun YouTubeHeader(unreadCount: Int, onNotifications: () -> Unit, onSearc
         }
 
         Row {
+            IconButton(onClick = onCreate) {
+                Icon(Icons.Outlined.VideoCall, "Create", tint = OriginalColors.TextPrimary, modifier = Modifier.size(26.dp))
+            }
             IconButton(onClick = onNotifications) {
                 Box {
                     Icon(Icons.Outlined.Notifications, "Notifications", tint = OriginalColors.TextPrimary, modifier = Modifier.size(26.dp))

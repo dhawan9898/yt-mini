@@ -8,16 +8,16 @@ in this app.
 
 | | Official | yt-mini |
 |---|---|---|
-| Apps | Two separate apps, two icons | One app; the logo at the top switches YouTube ↔ YT Music (like YouTube's own Premium logo menu) |
+| Apps | Two separate apps, two icons | One app; the logo at the top switches YouTube ↔ YT Music. Switching closes the player and open pages, so the two sides never share playback |
 | State when switching | Each app keeps its own tabs and scroll | Same: each side keeps its tab, topic chip and scroll position |
-| Player | One per app; starting music in YTM stops the YouTube video | One shared player: starting either replaces what was playing |
+| Player | One per app; starting music in YTM stops the YouTube video | Separate screens (watch page / Now playing); one playback engine underneath, closed on every switch |
 | Watch history | YTM plays stay out of YouTube history | Same |
 
 ## YouTube
 
 | Area | Status | Notes |
 |---|---|---|
-| Bottom bar | Different | Home, Shorts, Subscriptions, You. No centre **Create (+)** button: uploading lives in **You → Upload a video** (signed in) |
+| Bottom bar | Different | Home, Shorts, Subscriptions, You. **Create** is a camera-plus button in the top bar (opens Upload, or sign-in first) instead of a centre (+) in the bar |
 | Home feed, topic chips, Explore destinations | Same | Signed in: the account's own chips; signed out: general topics. Games are left out on purpose |
 | Pull to refresh | Same | A failed refresh keeps the list and says why |
 | Shorts | Same | Vertical pager, precached next shorts, comments, loop, retry on failure |
