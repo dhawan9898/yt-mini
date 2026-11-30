@@ -276,7 +276,7 @@ fun YouTubeHomeScreen(
 
     val homeState = playbackService?.playbackState?.collectAsState()?.value
     val floatingVideo = currentPlayingItem != null && playbackService != null && homeState != null &&
-        homeState.playbackMode == PlaybackMode.VIDEO && selectedTab != 1 && !playerOpen
+        homeState.playbackMode == PlaybackMode.VIDEO && selectedTab != 1 && !playerOpen && !pagesOpen
     // The bottom bar floats over the content. It slides away while scrolling down and returns on
     // scrolling up (or when switching tab).
     var navVisible by remember { mutableStateOf(true) }
@@ -536,7 +536,7 @@ fun YouTubeHomeScreen(
     // Bottom overlay: the mini player (audio) and the navigation bar float over the scrolling content.
     Column(modifier = Modifier.align(Alignment.BottomCenter)) {
         AnimatedVisibility(
-            visible = currentPlayingItem != null && selectedTab != 1 && !floatingVideo && !playerOpen,
+            visible = currentPlayingItem != null && selectedTab != 1 && homeState?.playbackMode != PlaybackMode.VIDEO && !playerOpen,
             enter = slideInVertically(GlassMotion.smooth()) { it / 2 } + fadeIn(GlassMotion.smooth()),
             exit = slideOutVertically(GlassMotion.smooth()) { it / 2 } + fadeOut(GlassMotion.smooth())
         ) {

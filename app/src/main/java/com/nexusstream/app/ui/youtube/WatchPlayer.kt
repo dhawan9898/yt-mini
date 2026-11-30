@@ -225,12 +225,24 @@ fun WatchPlayerViewport(
         }
     }
 
+    // Repeated double taps in the same direction add up ("+30 seconds", "+40 seconds"...), as on
+    // YouTube, and start over after a pause or a change of direction.
+    var skipTotalMs by remember { mutableStateOf(0L) }
+    var lastSkipAt by remember { mutableStateOf(0L) }
     fun seekBy(deltaMs: Long) {
         val player = playbackService.getPlayer()
         val duration = player.duration
-        val target = player.currentPosition + deltaMs
-        player.seekTo(if (duration > 0) target.coerceIn(0L, duration) else target.coerceAtLeast(0L))
-        hud = if (deltaMs > 0) "+${deltaMs / 1000} seconds" else "${deltaMs / 1000} seconds"
+        val before = player.currentPosition
+        val target = before + deltaMs
+        val landed = if (duration > 0) target.coerceIn(0L, duration) else target.coerceAtLeast(0L)
+        player.seekTo(landed)
+        val now = android.os.SystemClock.elapsedRealtime()
+        val sameRun = now - lastSkipAt < 800L && skipTotalMs != 0L && (skipTotalMs > 0) == (deltaMs > 0)
+        // Count what was really skipped (a seek at the very start or end moves less).
+        skipTotalMs = (if (sameRun) skipTotalMs else 0L) + (landed - before).let { if (it == 0L) deltaMs else it }
+        lastSkipAt = now
+        val seconds = skipTotalMs / 1000
+        hud = if (seconds > 0) "+$seconds seconds" else "$seconds seconds"
         // After skipping forward, offer to jump to the next part most people rewatch.
         jumpAhead = if (deltaMs > 0) WatchExtras.jumpAheadTarget(heatmap, player.currentPosition) else null
     }

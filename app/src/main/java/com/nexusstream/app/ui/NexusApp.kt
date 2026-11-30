@@ -383,7 +383,9 @@ fun NexusApp() {
         isPlaying = playbackState?.isPlaying == true,
         onExpand = expandPlayer,
         onTogglePlay = { activeService?.togglePlayPause() },
-        onClose = closePlayer
+        onClose = closePlayer,
+        floating = if (activeService != null && playbackState != null && playbackState.playbackMode == PlaybackMode.VIDEO)
+            com.nexusstream.app.ui.components.FloatingHooks(playbackState, activeService) else null
     )
     // Music tracks (albums, artist pages) play as audio in the now-playing screen.
     val playTrack: (MediaItemModel, List<MediaItemModel>) -> Unit = { item, queue ->

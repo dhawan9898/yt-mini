@@ -2,6 +2,8 @@ package com.nexusstream.app.ui.components
 
 import com.nexusstream.app.ui.theme.GlassIconButton as IconButton
 import androidx.compose.foundation.background
+import com.nexusstream.app.media.MediaPlaybackService
+import com.nexusstream.app.media.PlaybackState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -69,8 +71,12 @@ class MiniPlayerHooks(
     val isPlaying: Boolean,
     val onExpand: () -> Unit,
     val onTogglePlay: () -> Unit,
-    val onClose: (() -> Unit)? = null
+    val onClose: (() -> Unit)? = null,
+    /** Set while a video plays: pages then show the floating picture-in-picture window, as the home screen does. */
+    val floating: FloatingHooks? = null
 )
+
+class FloatingHooks(val state: PlaybackState, val service: MediaPlaybackService)
 
 /**
  * Full-screen page chrome: a glass top bar (back arrow + title) under the status bar, the content,
@@ -94,7 +100,23 @@ fun PageScaffold(
     scrollsUnderChrome: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    val playing = miniPlayer.item
+    val floating = miniPlayer.floating?.takeIf { miniPlayer.item != null }
+    // A playing video floats over the page; audio keeps the docked bar.
+    val playing = miniPlayer.item.takeIf { floating == null }
+    val floatingWindow = @Composable {
+        val hooks = floating
+        val item = miniPlayer.item
+        if (hooks != null && item != null) {
+            FloatingMiniPlayer(
+                item = item,
+                state = hooks.state,
+                playbackService = hooks.service,
+                onExpand = miniPlayer.onExpand,
+                onClose = miniPlayer.onClose ?: {},
+                modifier = Modifier.statusBarsPadding().padding(top = 56.dp, end = 12.dp, bottom = 12.dp).navigationBarsPadding()
+            )
+        }
+    }
     // Keeps the last item on screen while the mini player slides away after closing.
     val shownItem = remember { mutableStateOf<MediaItemModel?>(null) }.apply { if (playing != null) value = playing }.value
     val background = if (music) OriginalColors.MusicBackground else OriginalColors.YouTubeBackground
@@ -148,10 +170,13 @@ fun PageScaffold(
     }
 
     if (!scrollsUnderChrome) {
-        Column(modifier = modifier.fillMaxSize().background(background)) {
-            topBar(null, Modifier)
-            Box(modifier = Modifier.weight(1f).nestedScroll(scrollEdge.connection)) { content() }
-            bottomBar(null, Modifier)
+        Box(modifier = modifier.fillMaxSize().background(background)) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                topBar(null, Modifier)
+                Box(modifier = Modifier.weight(1f).nestedScroll(scrollEdge.connection)) { content() }
+                bottomBar(null, Modifier)
+            }
+            floatingWindow()
         }
         return
     }
@@ -168,6 +193,7 @@ fun PageScaffold(
         }
         topBar(backdrop, Modifier.align(Alignment.TopCenter).onSizeChanged { topHeight = with(density) { it.height.toDp() } })
         bottomBar(backdrop, Modifier.align(Alignment.BottomCenter).onSizeChanged { bottomHeight = with(density) { it.height.toDp() } })
+        floatingWindow()
     }
 }
 
