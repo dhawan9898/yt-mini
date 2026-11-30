@@ -80,6 +80,8 @@ import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.SentimentSatisfied
 import androidx.compose.material.icons.rounded.Podcasts
+import androidx.compose.material.icons.rounded.PlayCircle
+import com.nexusstream.app.media.MediaPlaybackService
 import androidx.compose.material.icons.rounded.History
 import com.nexusstream.app.data.GoogleAccount
 import com.nexusstream.app.data.YTMusicPages
@@ -137,6 +139,8 @@ fun YTMusicHomeScreen(
     onClosePlayer: () -> Unit,
     nav: YouTubeNav,
     modifier: Modifier = Modifier,
+    /** The playback engine, for the Samples feed's own previews. */
+    playbackService: MediaPlaybackService? = null,
     /** The Music logo at the top switches back to YouTube. */
     onSwitchApp: () -> Unit = {},
     /** The player sheet covers this screen: no mini player of its own until it is minimised. */
@@ -207,6 +211,7 @@ fun YTMusicHomeScreen(
         listOf(
             BottomNavEntry("Home", Icons.Rounded.Home),
             BottomNavEntry("Explore", Icons.Rounded.Explore),
+            BottomNavEntry("Samples", Icons.Rounded.PlayCircle),
             BottomNavEntry("Library", Icons.Rounded.LibraryMusic)
         )
     }
@@ -287,6 +292,14 @@ fun YTMusicHomeScreen(
                     }
                 )
             } else if (selectedTab == 2) {
+                // Samples: a full-screen vertical feed of short music-video previews.
+                MusicSamplesScreen(
+                    playbackService = playbackService,
+                    onPlayFull = onSelectTrack,
+                    topInset = headerHeight,
+                    bottomInset = bottomSpace
+                )
+            } else if (selectedTab == 3) {
                 val tabs = remember(signedIn) {
                     (if (signedIn) YTMusicPages.LibraryTab.entries.map { it.label } + listOf("History", "Recap") else emptyList()) +
                         listOf("Downloads", "On this device")
@@ -347,6 +360,7 @@ fun YTMusicHomeScreen(
                     showChips = true,
                     reloadKey = reloadKey,
                     leading = {
+                        item(key = "your-mix") { YourMixCard(onPlay = onSelectTrack) }
                         if (!signedIn && listenAgain.items.isNotEmpty()) {
                             item(key = "listen-again") {
                                 YTMusicShelfCarousel(shelf = listenAgain, onSelectTrack = { playOrOpen(it, listenAgain.items) })
@@ -389,7 +403,7 @@ fun YTMusicHomeScreen(
         // Bottom overlay: the mini player and the navigation bar float over the shelves.
         Column(modifier = Modifier.align(Alignment.BottomCenter)) {
             AnimatedVisibility(
-                visible = currentPlayingItem != null && !playerOpen,
+                visible = currentPlayingItem != null && !playerOpen && selectedTab != 2,
                 enter = slideInVertically(GlassMotion.smooth()) { it / 2 } + fadeIn(GlassMotion.smooth()),
                 exit = slideOutVertically(GlassMotion.smooth()) { it / 2 } + fadeOut(GlassMotion.smooth())
             ) {

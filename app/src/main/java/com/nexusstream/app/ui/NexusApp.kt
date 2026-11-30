@@ -499,6 +499,7 @@ fun NexusApp() {
                                     onTogglePlayPause = { activeService?.togglePlayPause() },
                                     onClosePlayer = closePlayer,
                                     nav = nav,
+                                    playbackService = activeService,
                                     onSwitchApp = { switchMode(AppMode.YOUTUBE_VIDEO) },
                                     playerOpen = playerOpen,
                                     pagesOpen = backStack.isNotEmpty()

@@ -1,5 +1,7 @@
 package com.nexusstream.app.ui.theme
 
+import android.app.ActivityManager
+import android.content.Context
 import android.os.Build
 import android.view.View
 import android.view.WindowManager
@@ -30,6 +32,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
@@ -96,6 +99,13 @@ fun Modifier.liquidGlass(
     clarity: Float = 0f
 ): Modifier {
     val p = ThemeState.palette
+    // Live blur is the costliest effect in the app; low-memory phones get the plain tinted glass
+    // (same look, no blur) so scrolling and video stay smooth there.
+    val context = LocalContext.current
+    val lowEnd = remember(context) {
+        runCatching { (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).isLowRamDevice }.getOrDefault(false)
+    }
+    val backdrop = if (lowEnd) null else backdrop
     // Quantised so a fading bar rebuilds its style a few dozen times, not every frame.
     val clear = (clarity.coerceIn(0f, 1f) * 24).toInt() / 24f
     val style = remember(p, weight, clear) {
