@@ -185,9 +185,10 @@ fun WatchPlayerViewport(
     // Ambient mode samples the picture itself every couple of seconds, like YouTube's glow.
     val sampled by FrameGrabber.ambient.collectAsState()
     val playingNow by rememberUpdatedState(state.isPlaying)
-    LaunchedEffect(ambientMode, item.id, fullscreen) {
+    LaunchedEffect(ambientMode, item.id) {
         // The last glow stays until the new video's first picture is sampled, so it never flashes.
-        while (ambientMode && !fullscreen) {
+        // Also in fullscreen, where it colours the bars beside the picture.
+        while (ambientMode) {
             FrameGrabber.averageColor()?.let { FrameGrabber.ambient.value = it }
             delay(if (playingNow) 1000 else 4000)
         }
@@ -252,7 +253,7 @@ fun WatchPlayerViewport(
         modifier = modifier
             .background(Color.Black)
             .then(
-                if (ambientMode && !fullscreen) {
+                if (ambientMode) {
                     Modifier.drawBehind {
                         drawRect(
                             brush = Brush.radialGradient(

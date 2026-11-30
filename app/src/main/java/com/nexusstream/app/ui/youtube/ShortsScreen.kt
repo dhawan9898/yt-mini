@@ -256,11 +256,12 @@ private fun ShortsPager(
 
     // Play the page that settled on screen, looping. Coming back to the short you left continues
     // it where it was.
-    LaunchedEffect(pagerState.settledPage, playbackService) {
+    // It starts as soon as the next short is mostly in view, a moment before the swipe settles.
+    LaunchedEffect(pagerState.currentPage, playbackService) {
         val service = playbackService ?: return@LaunchedEffect
-        val item = items.getOrNull(pagerState.settledPage) ?: return@LaunchedEffect
+        val item = items.getOrNull(pagerState.currentPage) ?: return@LaunchedEffect
         val resumeAt = if (item.id == ShortsSession.videoId) ShortsSession.positionMs else 0L
-        ShortsSession.page = pagerState.settledPage
+        ShortsSession.page = pagerState.currentPage
         ShortsSession.videoId = item.id
         ShortsSession.positionMs = 0L
         // Shares the work with anything already preloading this short (see warmUpShorts).
@@ -275,22 +276,24 @@ private fun ShortsPager(
     }
     // Load the next few shorts ahead (streams, titles and covers), so swiping doesn't wait.
     val context = LocalContext.current
-    LaunchedEffect(pagerState.settledPage, items.size) {
-        // The short on screen gets the connection first; the ones ahead start once it plays (or
+    LaunchedEffect(pagerState.currentPage, items.size) {
+        // The short on screen gets the connection first; the ones around it start once it plays (or
         // after a moment), so preloading never slows the one you are watching.
-        val current = items.getOrNull(pagerState.settledPage)
+        val current = items.getOrNull(pagerState.currentPage)
         if (playbackService != null && current != null) {
             kotlinx.coroutines.withTimeoutOrNull(2_500) {
                 playbackService.playbackState.first { it.currentItem?.id == current.id && it.isPlaying }
             }
         }
-        val ahead = items.drop(pagerState.settledPage + 1).take(PRELOAD_AHEAD)
+        // The one just left too: swiping back is as quick as swiping on.
+        val ahead = listOfNotNull(items.getOrNull(pagerState.currentPage - 1)) +
+            items.drop(pagerState.currentPage + 1).take(PRELOAD_AHEAD)
         ahead.forEachIndexed { index, next ->
             val url = next.sourceUrl.ifBlank { next.watchUrl }
             YouTubeRepository.prefetchStream(url)
             coil.Coil.imageLoader(context).enqueue(coil.request.ImageRequest.Builder(context).data(next.artworkUrl).build())
             // The very next ones also get their first seconds of video downloaded.
-            if (index < PRECACHE_AHEAD) playbackService?.precacheShort(url)
+            if (index <= PRECACHE_AHEAD) playbackService?.precacheShort(url)
         }
     }
     LaunchedEffect(pagerState.currentPage) {
@@ -300,7 +303,7 @@ private fun ShortsPager(
     // The next page is composed ahead, so its cover is already on screen while swiping.
     VerticalPager(state = pagerState, beyondViewportPageCount = 1, modifier = Modifier.fillMaxSize()) { page ->
         val item = items[page]
-        val isActive = page == pagerState.settledPage
+        val isActive = page == pagerState.currentPage
         ShortPage(
             item0 = item,
             isActive = isActive,

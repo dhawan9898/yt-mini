@@ -1104,6 +1104,22 @@ object YouTubeRepository {
 
     /** Streams resolved ahead of time (the next Shorts), each used once and only while fresh. */
     private class Prefetch(val atMs: Long, val stream: kotlinx.coroutines.Deferred<ResolvedStream>)
+
+    /**
+     * The last streams resolved, kept (not consumed) so going back to a short, or replaying a
+     * video, needs no new lookup. Direct links stay valid for hours; a failed link is refreshed
+     * with forceRefresh as before.
+     */
+    private class Resolved(val atMs: Long, val stream: ResolvedStream)
+    private val recentStreams = java.util.Collections.synchronizedMap(
+        object : java.util.LinkedHashMap<String, Resolved>(32, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Resolved>): Boolean = size > 24
+        }
+    )
+    private const val RECENT_TTL_MS = 20 * 60_000L
+
+    private fun recentStream(watchUrl: String): ResolvedStream? =
+        recentStreams[watchUrl]?.takeIf { System.currentTimeMillis() - it.atMs < RECENT_TTL_MS }?.stream
     private val prefetched = java.util.concurrent.ConcurrentHashMap<String, Prefetch>()
     // Three at a time: enough to stay ahead while swiping through Shorts, few enough not to crowd
     // out the video you are about to watch.
@@ -1117,6 +1133,7 @@ object YouTubeRepository {
      */
     fun prefetchStream(watchUrl: String) {
         if (!initialized || watchUrl.isBlank()) return
+        if (recentStream(watchUrl) != null) return
         val now = System.currentTimeMillis()
         prefetched.entries.removeIf { now - it.value.atMs > PREFETCH_TTL_MS }
         // Full: make room by dropping the oldest (feed previews add one per card they play).
@@ -1141,14 +1158,16 @@ object YouTubeRepository {
 
     /** The preloaded streams of [watchUrl] (waiting for them if still loading), leaving them for playback. */
     suspend fun prefetchedStream(watchUrl: String): ResolvedStream? =
-        prefetched[watchUrl]?.let { runCatching { it.stream.await() }.getOrNull() }
+        recentStream(watchUrl) ?: prefetched[watchUrl]?.let { runCatching { it.stream.await() }.getOrNull() }
 
     /** Resolves fresh direct stream URLs for a watch URL. Call right before playback. */
     suspend fun resolveStream(watchUrl: String, forceRefresh: Boolean = false): Result<ResolvedStream> = io {
         if (forceRefresh) {
             prefetched.remove(watchUrl)
+            recentStreams.remove(watchUrl)
             if (cachedInfo?.first == watchUrl) cachedInfo = null
         }
+        if (!forceRefresh) recentStream(watchUrl)?.let { return@io it }
         val cached = if (!forceRefresh) {
             prefetched.remove(watchUrl)
             ?.takeIf { System.currentTimeMillis() - it.atMs < PREFETCH_TTL_MS }
@@ -1166,7 +1185,7 @@ object YouTubeRepository {
             throw IllegalStateException("YouTube is blocking video playback from this network right now. Try again later or on another network (for example mobile data instead of Wi-Fi).")
         }
         try {
-            return extractResolvedStream(info)
+            return extractResolvedStream(info).also { recentStreams[watchUrl] = Resolved(System.currentTimeMillis(), it) }
         } catch (e: Throwable) {
             if (cachedInfo?.first == watchUrl) {
                 cachedInfo = null
