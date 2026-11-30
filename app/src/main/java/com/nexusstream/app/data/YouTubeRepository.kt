@@ -653,8 +653,11 @@ object YouTubeRepository {
     ): Result<Paged<MediaItemModel>> = io {
         if (!refresh) shortsCache.get()?.let { return@io it }
 
-        // The official API first: your channels' newest Shorts (cheap) plus a Shorts search.
-        // The extractor path below is the fallback when the API has nothing or is out of quota.
+        // YouTube's own recommendation sequence first, as in the app and the website (personal when
+        // signed in, and started from a short by a channel you follow). The official API's list of
+        // your channels' newest Shorts and a search is only the fallback when that fails.
+        val viaSequence = runCatching { sequenceShortsFeed(seedChannels) }
+        viaSequence.getOrNull()?.let { return@io it }
         if (YouTubeDataApi.isAvailable) {
             val viaApi = runCatching { apiShortsFeed(seedChannels) }.getOrNull()
             if (viaApi != null && viaApi.items.isNotEmpty()) {
@@ -662,8 +665,11 @@ object YouTubeRepository {
                 return@io viaApi
             }
         }
+        throw viaSequence.exceptionOrNull() ?: IllegalStateException("No Shorts available right now")
+    }
 
-        coroutineScope {
+    private suspend fun sequenceShortsFeed(seedChannels: List<String>): Paged<MediaItemModel> {
+        return coroutineScope {
             val search = async { runCatching { fetchShortsSearchPaged("#shorts") }.getOrNull() }
             // Only a couple of your channels, one short each: the feed is recommendations first.
             val channels = seedChannels.filter { it.isNotBlank() }.distinct().shuffled().take(3)
@@ -672,13 +678,14 @@ object YouTubeRepository {
             }
             val searchPaged = search.await()
             val searchItems = searchPaged?.items.orEmpty().shuffled()
-            val seed = searchItems.firstOrNull()
+            val mine = fromChannels.awaitAll().flatten()
+            // Started from something you follow, YouTube's sequence leans towards your taste.
+            val seed = mine.firstOrNull() ?: searchItems.firstOrNull()
             val sequence = seed?.let { runCatching { YouTubeWeb.reelSequence(it.id, null) }.getOrNull() }
             val recommended = sequence?.first.orEmpty().map(::bareShort)
-            val mine = fromChannels.awaitAll().flatten()
 
             val base = (listOfNotNull(seed) + recommended.ifEmpty { searchItems.drop(1) }).distinctBy { it.id }
-            val initial = mixIn(base, mine, every = 5)
+            val initial = mixIn(base, mine.filter { it.id != seed?.id }, every = 5)
             check(initial.isNotEmpty()) { "No Shorts available right now" }
 
             val fallback = searchPaged?.loadMore

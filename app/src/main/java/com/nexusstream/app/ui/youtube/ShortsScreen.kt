@@ -253,13 +253,30 @@ private fun ShortsPager(
 ) {
     val pagerState = rememberPagerState(initialPage = ShortsSession.page.coerceIn(0, (items.size - 1).coerceAtLeast(0)), pageCount = { items.size })
     val playback = playbackService?.playbackState?.collectAsState()?.value
+    // A failed short is retried quietly twice (with fresh links) before the error is shown.
+    val retries = remember { androidx.compose.runtime.mutableStateMapOf<String, Int>() }
+    val activeId = items.getOrNull(pagerState.currentPage)?.id
+    val failed = playback?.hasError == true && playback.currentItem?.id == activeId
+    LaunchedEffect(failed, activeId) {
+        if (!failed || activeId == null) return@LaunchedEffect
+        val item = items.firstOrNull { it.id == activeId } ?: return@LaunchedEffect
+        val tries = retries[activeId] ?: 0
+        if (tries >= 2) return@LaunchedEffect
+        retries[activeId] = tries + 1
+        kotlinx.coroutines.delay(600)
+        playbackService?.playQueue(listOf(item.copy(isShort = true)), 0, startInVideoMode = true, forceRefresh = true)
+        playbackService?.setLoopOne(true)
+    }
 
     // Play the page that settled on screen, looping. Coming back to the short you left continues
     // it where it was.
     // It starts as soon as the next short is mostly in view, a moment before the swipe settles.
+    // A quick flick past several shorts only loads the one it lands on (a pause of a fraction of a
+    // second first), so fast swiping never piles up requests.
     LaunchedEffect(pagerState.currentPage, playbackService) {
         val service = playbackService ?: return@LaunchedEffect
         val item = items.getOrNull(pagerState.currentPage) ?: return@LaunchedEffect
+        if (item.id != ShortsSession.videoId) kotlinx.coroutines.delay(200)
         val resumeAt = if (item.id == ShortsSession.videoId) ShortsSession.positionMs else 0L
         ShortsSession.page = pagerState.currentPage
         ShortsSession.videoId = item.id
@@ -311,8 +328,9 @@ private fun ShortsPager(
             // Only real playback counts (not buffering), so the thumbnail stays until the first frame.
             playing = isActive && playback?.currentItem?.id == item.id && playback.isPlaying && !playback.isBuffering && !playback.isResolving,
             buffering = isActive && playback?.currentItem?.id == item.id && playback.isBuffering,
-            error = if (isActive && playback?.hasError == true) playback.errorMessage ?: "Couldn't play this short" else null,
+            error = if (isActive && playback?.hasError == true && (retries[item.id] ?: 0) >= 2) playback.errorMessage ?: "Couldn't play this short" else null,
             onRetry = {
+                retries[item.id] = 0
                 playbackService?.playQueue(listOf(item), 0, startInVideoMode = true, forceRefresh = true)
                 playbackService?.setLoopOne(true)
             },
