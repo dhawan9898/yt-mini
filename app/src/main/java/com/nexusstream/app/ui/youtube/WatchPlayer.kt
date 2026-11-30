@@ -184,20 +184,21 @@ fun WatchPlayerViewport(
 
     // Ambient mode samples the picture itself every couple of seconds, like YouTube's glow.
     val sampled by FrameGrabber.ambient.collectAsState()
-    LaunchedEffect(ambientMode, item.id, state.isPlaying, fullscreen) {
-        FrameGrabber.ambient.value = null
+    val playingNow by rememberUpdatedState(state.isPlaying)
+    LaunchedEffect(ambientMode, item.id, fullscreen) {
+        // The last glow stays until the new video's first picture is sampled, so it never flashes.
         while (ambientMode && !fullscreen) {
             FrameGrabber.averageColor()?.let { FrameGrabber.ambient.value = it }
-            delay(if (state.isPlaying) 2000 else 5000)
+            delay(if (playingNow) 1000 else 4000)
         }
     }
-    val glowColor = remember(item.dominantColor, sampled) {
-        sampled?.let { Color(it) } ?: if (item.dominantColor == Color.Unspecified || item.dominantColor == Color.Transparent || item.dominantColor == Color.Black) {
-            Color(0xFF383838)
-        } else {
-            item.dominantColor
-        }
-    }
+    // The glow drifts to each new colour instead of jumping. (Without a sample yet it is a neutral
+    // grey: the item's own colour is only a hash of its id, not the picture.)
+    val glowColor by androidx.compose.animation.animateColorAsState(
+        targetValue = sampled?.let { Color(it) } ?: Color(0xFF383838),
+        animationSpec = androidx.compose.animation.core.tween(900),
+        label = "ambientGlow"
+    )
     LaunchedEffect(showUnlock) {
         if (showUnlock) {
             delay(3000)
@@ -314,7 +315,7 @@ fun WatchPlayerViewport(
                                 }
                             },
                             onLongPress = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                com.nexusstream.app.ui.theme.Haptics.heavy()
                                 val player = playbackService.getPlayer()
                                 speedBeforeBoost = player.playbackParameters.speed
                                 boosting = true
@@ -328,6 +329,7 @@ fun WatchPlayerViewport(
                                     offset.x > 2 * third -> seekBy(seekSeconds * 1000L)
                                     else -> playbackService.togglePlayPause()
                                 }
+                                com.nexusstream.app.ui.theme.Haptics.tick()
                                 interaction++
                             },
                             onTap = {

@@ -138,7 +138,7 @@ fun LiquidSeekBar(
                     pressed = true
                     update(down.position.x)
                     down.consume()
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    com.nexusstream.app.ui.theme.Haptics.tick()
                     while (true) {
                         val event = awaitPointerEvent()
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break

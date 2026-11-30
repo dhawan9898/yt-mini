@@ -375,12 +375,13 @@ fun VideoWatchScreen(
             // The video sits in a rounded box on the page, lit by its ambient glow.
             val playerAmbient by AppSettings.ambientMode.collectAsState()
             val playerGlow by FrameGrabber.ambient.collectAsState()
-            val backdropColor = if (playerAmbient) {
-                val glow = playerGlow?.let { Color(it) }
-                    ?: mediaItem.dominantColor.takeIf { it != Color.Unspecified && it != Color.Transparent && it != Color.Black }
-                    ?: Color(0xFF282828)
-                glow.copy(alpha = 0.28f).compositeOver(OriginalColors.YouTubeBackground)
-            } else OriginalColors.YouTubeBackground
+            val backdropColor by androidx.compose.animation.animateColorAsState(
+                targetValue = if (playerAmbient) {
+                    (playerGlow?.let { Color(it) } ?: Color(0xFF282828)).copy(alpha = 0.28f).compositeOver(OriginalColors.YouTubeBackground)
+                } else OriginalColors.YouTubeBackground,
+                animationSpec = androidx.compose.animation.core.tween(900),
+                label = "ambientBackdrop"
+            )
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -419,13 +420,11 @@ fun VideoWatchScreen(
 
         val ambientMode by AppSettings.ambientMode.collectAsState()
         val sampledAmbient by FrameGrabber.ambient.collectAsState()
-        val ambientGlowColor = remember(mediaItem.dominantColor, sampledAmbient) {
-            if (sampledAmbient != null) Color(sampledAmbient ?: 0) else if (mediaItem.dominantColor == Color.Unspecified || mediaItem.dominantColor == Color.Transparent || mediaItem.dominantColor == Color.Black) {
-                Color(0xFF282828)
-            } else {
-                mediaItem.dominantColor
-            }
-        }
+        val ambientGlowColor by androidx.compose.animation.animateColorAsState(
+            targetValue = sampledAmbient?.let { Color(it) } ?: Color(0xFF282828),
+            animationSpec = androidx.compose.animation.core.tween(900),
+            label = "ambientGlowPage"
+        )
 
         LazyColumn(
             modifier = Modifier

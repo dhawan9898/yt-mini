@@ -68,6 +68,7 @@ class MainActivity : FragmentActivity() {
         setContent {
             NexusApp()
         }
+        com.nexusstream.app.ui.theme.Haptics.attach(window.decorView)
     }
 
     /**
@@ -127,6 +128,7 @@ class MainActivity : FragmentActivity() {
     }
 
     override fun onDestroy() {
+        com.nexusstream.app.ui.theme.Haptics.detach(window.decorView)
         PipController.enter = null
         PipController.onEligibilityChanged = null
         PipController.canAutoEnter = false

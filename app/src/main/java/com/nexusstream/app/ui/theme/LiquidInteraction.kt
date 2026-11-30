@@ -68,6 +68,8 @@ internal suspend fun InteractionSource.driveLiquidPress(progress: Animatable<Flo
                 pressJob = launch { progress.animateTo(1f, PressIn) }
             }
             is PressInteraction.Release -> {
+                // Only a finished tap vibrates (a press that turns into a scroll is cancelled instead).
+                Haptics.tap()
                 val pressing = pressJob
                 pressJob = launch {
                     pressing?.join()
@@ -243,5 +245,5 @@ fun GlassButton(
 
 /** A light selection tick, like the iOS picker and tab bar (respects the system haptics setting). */
 fun View.selectionTick() {
-    performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+    Haptics.tick()
 }

@@ -219,6 +219,14 @@ object FrameGrabber {
         }
         bmp.recycle()
         if (n == 0) return@withContext null
-        android.graphics.Color.rgb((r / n).toInt(), (g / n).toInt(), (b / n).toInt())
+        val red = (r / n).toInt(); val green = (g / n).toInt(); val blue = (b / n).toInt()
+        // A black frame (fade-in, letterbox) says nothing about the video: keep the glow as it was.
+        if (red + green + blue < 3 * 14) return@withContext null
+        // An average of a whole picture is muddy; lift its colour so the glow reads like the scene.
+        val hsv = FloatArray(3)
+        android.graphics.Color.RGBToHSV(red, green, blue, hsv)
+        if (hsv[1] > 0.08f) hsv[1] = (hsv[1] * 1.35f + 0.05f).coerceAtMost(1f)
+        hsv[2] = hsv[2].coerceIn(0.45f, 0.95f)
+        android.graphics.Color.HSVToColor(hsv)
     }
 }

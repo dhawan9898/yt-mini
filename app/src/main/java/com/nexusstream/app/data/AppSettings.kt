@@ -103,6 +103,10 @@ object AppSettings {
     private val _fadeSeconds = MutableStateFlow(0)
     val fadeSeconds: StateFlow<Int> = _fadeSeconds.asStateFlow()
 
+    /** Vibration feedback on taps, seeks and switches. */
+    private val _haptics = MutableStateFlow(true)
+    val haptics: StateFlow<Boolean> = _haptics.asStateFlow()
+
     /** Which app was open when the app was last closed ("youtube" or "music"). */
     private val _lastApp = MutableStateFlow("youtube")
     val lastApp: StateFlow<String> = _lastApp.asStateFlow()
@@ -221,6 +225,7 @@ object AppSettings {
         _stableVolume.value = p.getBoolean("stable_volume", true)
         _skipSilence.value = p.getBoolean("skip_silence", false)
         _lastApp.value = p.getString("last_app", "youtube") ?: "youtube"
+        _haptics.value = p.getBoolean("haptics", true)
         _eqPreset.value = p.getString("eq_preset", "Off") ?: "Off"
         _eqCustom.value = (p.getString("eq_custom", "") ?: "").split(",").mapNotNull { it.toFloatOrNull() }
             .let { saved -> List(5) { saved.getOrNull(it) ?: 0f } }
@@ -305,6 +310,11 @@ object AppSettings {
     fun setFadeSeconds(seconds: Int) {
         _fadeSeconds.value = seconds.coerceIn(0, 12)
         prefs?.edit()?.putInt("fade_seconds", _fadeSeconds.value)?.apply()
+    }
+
+    fun setHaptics(enabled: Boolean) {
+        _haptics.value = enabled
+        prefs?.edit()?.putBoolean("haptics", enabled)?.apply()
     }
 
     fun setLastApp(app: String) {

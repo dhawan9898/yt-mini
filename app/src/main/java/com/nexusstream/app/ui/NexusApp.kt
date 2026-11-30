@@ -392,6 +392,7 @@ fun NexusApp() {
     // open pages, so nothing from one side keeps playing or showing in the other.
     val switchMode: (AppMode) -> Unit = { target ->
         if (target != currentMode) {
+            com.nexusstream.app.ui.theme.Haptics.confirm()
             rememberCurrent()
             activeService?.closePlayback()
             currentScreen = AppScreen.HOME
