@@ -1105,9 +1105,10 @@ object YouTubeRepository {
     /** Streams resolved ahead of time (the next Shorts), each used once and only while fresh. */
     private class Prefetch(val atMs: Long, val stream: kotlinx.coroutines.Deferred<ResolvedStream>)
     private val prefetched = java.util.concurrent.ConcurrentHashMap<String, Prefetch>()
-    // Two at a time, so preloading never crowds out the video you are about to watch.
+    // Three at a time: enough to stay ahead while swiping through Shorts, few enough not to crowd
+    // out the video you are about to watch.
     @kotlin.OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    private val prefetchScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO.limitedParallelism(2))
+    private val prefetchScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO.limitedParallelism(3))
     private const val PREFETCH_TTL_MS = 30 * 60_000L
 
     /**
@@ -1127,6 +1128,15 @@ object YouTubeRepository {
         prefetched.computeIfAbsent(watchUrl) {
             Prefetch(now, prefetchScope.async { fetchStream(watchUrl) })
         }
+    }
+
+    /**
+     * Gets Shorts ready before the tab is opened: loads the feed and resolves the first two shorts,
+     * so the first short starts at once instead of after the feed and its stream have loaded.
+     */
+    suspend fun warmUpShorts(seedChannels: List<String>) {
+        val feed = shortsFeed(seedChannels).getOrNull() ?: return
+        feed.items.take(2).forEach { prefetchStream(it.sourceUrl.ifBlank { it.watchUrl }) }
     }
 
     /** The preloaded streams of [watchUrl] (waiting for them if still loading), leaving them for playback. */

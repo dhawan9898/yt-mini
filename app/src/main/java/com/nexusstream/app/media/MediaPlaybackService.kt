@@ -715,6 +715,8 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
                 val recordHistory = !musicSession && item.contentType != MediaContentType.MUSIC_TRACK &&
                     !LibraryRepository.historyPaused.value
                 loudnessJob = serviceScope.launch {
+                    // Not needed to start a short, and it competes with its stream for the connection.
+                    if (item.isShort) delay(3_000L)
                     val extras = kotlinx.coroutines.withContext(Dispatchers.IO) { InnerTube.playerExtras(item.id) }
                     if (_playbackState.value.currentItem?.id != item.id) return@launch
                     _watchExtras.value = extras?.let { item.id to it }
@@ -736,7 +738,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
         sponsorSegments = emptyList()
         lastSkippedSegmentUuid = null
         val currentVideoId = item.id
-        if (currentVideoId.isNotEmpty() && AppSettings.sponsorBlockEnabled.value) {
+        if (currentVideoId.isNotEmpty() && !item.isShort && AppSettings.sponsorBlockEnabled.value) {
             sponsorJob = serviceScope.launch {
                 sponsorSegments = com.nexusstream.app.data.SponsorBlockApi.fetch(currentVideoId).getOrDefault(emptyList())
             }

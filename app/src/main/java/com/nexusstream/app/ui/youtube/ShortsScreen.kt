@@ -126,6 +126,13 @@ fun ShortsScreen(
     var reloadKey by remember { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
 
+    // Opening Shorts silences whatever was playing at once, instead of letting it run on until
+    // the first short is ready.
+    LaunchedEffect(playbackService) {
+        val state = playbackService?.playbackState?.value
+        if (state?.currentItem != null && !state.currentItem.isShort) playbackService?.closePlayback()
+    }
+
     LaunchedEffect(reloadKey) {
         if (reloadKey == 0 && feed is FeedState.Data) return@LaunchedEffect
         feed = FeedState.Loading
@@ -256,7 +263,9 @@ private fun ShortsPager(
         ShortsSession.page = pagerState.settledPage
         ShortsSession.videoId = item.id
         ShortsSession.positionMs = 0L
-        service.playQueue(listOf(item), 0, startInVideoMode = true)
+        // Shares the work with anything already preloading this short (see warmUpShorts).
+        YouTubeRepository.prefetchStream(item.sourceUrl.ifBlank { item.watchUrl })
+        service.playQueue(listOf(item.copy(isShort = true)), 0, startInVideoMode = true)
         service.setLoopOne(true)
         service.setAutoplayQueue(emptyList())
         if (resumeAt > 1000) {
@@ -267,6 +276,14 @@ private fun ShortsPager(
     // Load the next few shorts ahead (streams, titles and covers), so swiping doesn't wait.
     val context = LocalContext.current
     LaunchedEffect(pagerState.settledPage, items.size) {
+        // The short on screen gets the connection first; the ones ahead start once it plays (or
+        // after a moment), so preloading never slows the one you are watching.
+        val current = items.getOrNull(pagerState.settledPage)
+        if (playbackService != null && current != null) {
+            kotlinx.coroutines.withTimeoutOrNull(2_500) {
+                playbackService.playbackState.first { it.currentItem?.id == current.id && it.isPlaying }
+            }
+        }
         val ahead = items.drop(pagerState.settledPage + 1).take(PRELOAD_AHEAD)
         ahead.forEachIndexed { index, next ->
             val url = next.sourceUrl.ifBlank { next.watchUrl }
@@ -306,7 +323,7 @@ private fun ShortsPager(
 /** How many shorts after the one on screen are loaded ahead. */
 private const val PRELOAD_AHEAD = 4
 /** How many of those also get their first seconds of video downloaded. */
-private const val PRECACHE_AHEAD = 2
+private const val PRECACHE_AHEAD = 3
 
 @OptIn(UnstableApi::class)
 @Composable

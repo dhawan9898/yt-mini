@@ -319,6 +319,16 @@ fun YouTubeHomeScreen(
     // place of its thumbnail, as in the YouTube app. Off while anything else plays or covers the
     // feed, in the background, and with Data saver.
     val dataSaver by com.nexusstream.app.data.AppSettings.dataSaver.collectAsState()
+    // A moment after Home is up, the first Shorts are made ready, so opening the tab is instant.
+    LaunchedEffect(dataSaver) {
+        kotlinx.coroutines.delay(3_500)
+        if (!dataSaver) runCatching {
+            YouTubeRepository.warmUpShorts(
+                LibraryRepository.subscriptions.value.map { it.channelUrl } +
+                    LibraryRepository.watchHistory().map { it.channelUrl }.distinct().take(6)
+            )
+        }
+    }
     val homeResumed by homeLifecycle.lifecycle.currentStateFlow.collectAsState()
     val previewAllowed = selectedTab == 0 && !playerOpen && !pagesOpen && !isPlaying && !dataSaver &&
         homeResumed.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
