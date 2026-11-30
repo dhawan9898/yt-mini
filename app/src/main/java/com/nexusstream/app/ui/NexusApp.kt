@@ -138,7 +138,10 @@ fun NexusApp() {
     val context = LocalContext.current
     var playbackService by remember { mutableStateOf<MediaPlaybackService?>(null) }
     
-    var currentMode by remember { mutableStateOf(AppMode.YOUTUBE_VIDEO) }
+    // Opens in the app that was open last, like having two separate apps.
+    var currentMode by remember {
+        mutableStateOf(if (AppSettings.lastApp.value == "music") AppMode.YT_MUSIC else AppMode.YOUTUBE_VIDEO)
+    }
     var currentScreen by remember { mutableStateOf(AppScreen.HOME) }
 
     // Pages (search, channel, playlist...) stacked above the YouTube home screen.
@@ -356,20 +359,54 @@ fun NexusApp() {
         }
         playInOrder(item, if (inPlaylist) queue else listOf(item))
     }
+    val memoryKey: (AppMode) -> String = { mode ->
+        if (mode == AppMode.YT_MUSIC) com.nexusstream.app.data.ModeMemory.MUSIC else com.nexusstream.app.data.ModeMemory.YOUTUBE
+    }
     val closePlayer: () -> Unit = {
         activeService?.closePlayback()
         currentScreen = AppScreen.HOME
+        // Closed on purpose: switching back later does not bring this track back.
+        com.nexusstream.app.data.ModeMemory.clear(memoryKey(currentMode))
+    }
+    // Remembers what this app is playing (not Shorts or Samples), so coming back continues there.
+    val rememberCurrent: () -> Unit = {
+        val service = activeService
+        val state = service?.playbackState?.value
+        val item = state?.currentItem
+        if (service != null && state != null && item != null && !item.isShort) {
+            com.nexusstream.app.data.ModeMemory.save(
+                memoryKey(currentMode), state.queue, state.queueIndex,
+                service.getPlayer().currentPosition, state.playbackMode == PlaybackMode.VIDEO
+            )
+        }
+    }
+    val rememberCurrentNow by androidx.compose.runtime.rememberUpdatedState(rememberCurrent)
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) rememberCurrentNow()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     // YouTube and YT Music behave like two separate apps: leaving one closes its player and its
     // open pages, so nothing from one side keeps playing or showing in the other.
     val switchMode: (AppMode) -> Unit = { target ->
         if (target != currentMode) {
+            rememberCurrent()
             activeService?.closePlayback()
             currentScreen = AppScreen.HOME
             backStack.clear()
             closingIndex = -1
             backProgress = 0f
             currentMode = target
+            AppSettings.setLastApp(if (target == AppMode.YT_MUSIC) "music" else "youtube")
+            // The app you come back to opens its last track again, paused where you left it.
+            com.nexusstream.app.data.ModeMemory.load(memoryKey(target))?.let { last ->
+                activeService?.playQueue(
+                    last.queue, last.index, startInVideoMode = last.video,
+                    resumeAtMs = last.positionMs, autoPlay = false
+                )
+            }
         }
     }
     val expandPlayer: () -> Unit = {

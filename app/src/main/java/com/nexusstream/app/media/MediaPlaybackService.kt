@@ -147,6 +147,8 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
     private var autoplayQueue: List<MediaItemModel> = emptyList()
     /** True while the queue was started from the music player (not the video watch page). */
     private var musicSession = false
+    /** Whether the track being loaded starts playing (see [playQueue]); read once per load. */
+    private var loadAutoPlay = true
     /** Token for the next page of the YT Music radio feeding the queue (null: start one from the last track). */
     private var radioContinuation: String? = null
     private var radioJob: Job? = null
@@ -583,7 +585,11 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
     fun playQueue(
         items: List<MediaItemModel>,
         startIndex: Int = 0, forceRefresh: Boolean = false,
-        startInVideoMode: Boolean = false
+        startInVideoMode: Boolean = false,
+        /** Where to start the track (0 = the beginning, or where a video was left off). */
+        resumeAtMs: Long = 0L,
+        /** False loads the track paused (a restored "last track" waits for the play button). */
+        autoPlay: Boolean = true
     ) {
         if (items.isEmpty()) return
         val validIndex = startIndex.coerceIn(0, items.lastIndex); val isRetry = forceRefresh || (_playbackState.value.hasError && _playbackState.value.currentItem?.id == items[validIndex].id)
@@ -602,7 +608,8 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
             errorMessage = null
         )
 
-        loadTrack(items[validIndex], startInVideoMode, isRetry = isRetry)
+        loadAutoPlay = autoPlay
+        loadTrack(items[validIndex], startInVideoMode, isRetry = isRetry, requestedPositionMs = resumeAtMs)
     }
 
     /**
@@ -668,6 +675,8 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
         requestedPositionMs: Long = 0L
     ) {
         if (!::exoPlayer.isInitialized) return
+        val autoPlay = loadAutoPlay
+        loadAutoPlay = true
         if (!isRetry) saveCurrentPosition()
         // A video left part way resumes there, like YouTube; music and Shorts start over.
         val startPositionMs = if (requestedPositionMs == 0L && !isRetry && !musicSession && resumable(item)) {
@@ -766,7 +775,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
                 .build()
             exoPlayer.setMediaItem(mediaItem, startPositionMs)
             exoPlayer.prepare()
-            exoPlayer.playWhenReady = true
+            exoPlayer.playWhenReady = autoPlay
             return
         }
 
@@ -803,7 +812,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
             }
 
             currentResolved = resolved
-            applyResolved(item, resolved, metadata, startPositionMs, playWhenReady = true)
+            applyResolved(item, resolved, metadata, startPositionMs, playWhenReady = autoPlay)
             _playbackState.value = _playbackState.value.copy(isResolving = false)
         }
     }

@@ -103,6 +103,10 @@ object AppSettings {
     private val _fadeSeconds = MutableStateFlow(0)
     val fadeSeconds: StateFlow<Int> = _fadeSeconds.asStateFlow()
 
+    /** Which app was open when the app was last closed ("youtube" or "music"). */
+    private val _lastApp = MutableStateFlow("youtube")
+    val lastApp: StateFlow<String> = _lastApp.asStateFlow()
+
     /** Skips silent stretches in playback (talks, podcasts, lectures). */
     private val _skipSilence = MutableStateFlow(false)
     val skipSilence: StateFlow<Boolean> = _skipSilence.asStateFlow()
@@ -216,6 +220,7 @@ object AppSettings {
         _ambientMode.value = p.getBoolean("ambient_mode", true)
         _stableVolume.value = p.getBoolean("stable_volume", true)
         _skipSilence.value = p.getBoolean("skip_silence", false)
+        _lastApp.value = p.getString("last_app", "youtube") ?: "youtube"
         _eqPreset.value = p.getString("eq_preset", "Off") ?: "Off"
         _eqCustom.value = (p.getString("eq_custom", "") ?: "").split(",").mapNotNull { it.toFloatOrNull() }
             .let { saved -> List(5) { saved.getOrNull(it) ?: 0f } }
@@ -300,6 +305,11 @@ object AppSettings {
     fun setFadeSeconds(seconds: Int) {
         _fadeSeconds.value = seconds.coerceIn(0, 12)
         prefs?.edit()?.putInt("fade_seconds", _fadeSeconds.value)?.apply()
+    }
+
+    fun setLastApp(app: String) {
+        _lastApp.value = app
+        prefs?.edit()?.putString("last_app", app)?.apply()
     }
 
     fun setSkipSilence(enabled: Boolean) {

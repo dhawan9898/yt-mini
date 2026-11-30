@@ -835,6 +835,7 @@ object LibraryRepository {
         put("c1", i.dominantColor.toArgb()); put("c2", i.secondaryColor.toArgb())
         put("chUrl", i.channelUrl); put("pub", i.publishedAtMs); put("live", i.isLive)
         if (i.albumId.isNotEmpty()) { put("album", i.albumId); put("albumName", i.albumName) }
+        if (i.videoId.isNotEmpty()) put("vid", i.videoId)
     }
 
     private fun read(json: String?): List<MediaItemModel> {
@@ -861,7 +862,8 @@ object LibraryRepository {
                     publishedAtMs = o.optLong("pub"),
                     isLive = o.optBoolean("live"),
                     albumId = o.optString("album"),
-                    albumName = o.optString("albumName")
+                    albumName = o.optString("albumName"),
+                    videoId = o.optString("vid")
                 )
             }
         }.getOrDefault(emptyList())
