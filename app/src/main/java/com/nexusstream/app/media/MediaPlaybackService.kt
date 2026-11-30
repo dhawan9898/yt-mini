@@ -312,22 +312,91 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
         applyEqualizer()
     }
 
+    /** The song that is fading out while the next one already plays (crossfade), on its own player. */
+    private var tailPlayer: ExoPlayer? = null
+    private var tailStartedAtMs = 0L
+    private var tailFadeMs = 1L
+    private var prefetchedNextFor: String? = null
+
+    private fun releaseTail() {
+        tailPlayer?.let { runCatching { it.release() } }
+        tailPlayer = null
+    }
+
+    /** Plays the rest of the current song ([audioUrl] from [positionMs]) on a second player, fading out over [fadeMs]. */
+    private fun startTail(audioUrl: String, positionMs: Long, fadeMs: Long) {
+        releaseTail()
+        val player = ExoPlayer.Builder(this)
+            // No audio focus of its own: it is a guest of the main player's playback.
+            .setAudioAttributes(
+                AudioAttributes.Builder().setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).setUsage(C.USAGE_MEDIA).build(),
+                false
+            )
+            .build()
+        val source = ProgressiveMediaSource.Factory(adBlockPipeline.createStreamingDataSourceFactory())
+            .setLoadErrorHandlingPolicy(loadPolicy)
+            .createMediaSource(MediaItem.fromUri(audioUrl))
+        player.setMediaSource(source, positionMs)
+        player.volume = baseVolume
+        player.prepare()
+        player.playWhenReady = true
+        tailPlayer = player
+        tailStartedAtMs = android.os.SystemClock.elapsedRealtime()
+        tailFadeMs = fadeMs.coerceAtLeast(1L)
+    }
+
     /**
-     * Fade between songs: a song fades out over its last seconds (when another follows) and the
-     * next fades in over its first. Music only; videos and Shorts are never touched.
+     * Between songs of a music queue. With "Fade between songs" on, the last seconds of a song play
+     * on a second player, fading out, while the next song starts on the main player and fades in:
+     * a true overlapping crossfade. When that can't be done (video mode, a download, the end of the
+     * queue) the song just fades out and the next fades in. Music only; videos and Shorts are never touched.
      */
     private suspend fun runFadeBetweenSongs() {
         while (true) {
             delay(100)
             if (!::exoPlayer.isInitialized) continue
+            tailPlayer?.let { tail ->
+                val level = (1f - (android.os.SystemClock.elapsedRealtime() - tailStartedAtMs).toFloat() / tailFadeMs).coerceIn(0f, 1f)
+                if (level <= 0f || tail.playbackState == Player.STATE_ENDED) {
+                    releaseTail()
+                } else {
+                    tail.volume = baseVolume * level
+                    tail.playWhenReady = exoPlayer.playWhenReady
+                }
+            }
             val seconds = AppSettings.fadeSeconds.value
-            val factor = if (seconds > 0 && musicSession && exoPlayer.isPlaying) {
+            val fadeMs = seconds * 1000L
+            val active = seconds > 0 && musicSession && exoPlayer.playWhenReady
+            var factor = 1f
+            if (active) {
                 val state = _playbackState.value
+                val next = if (state.repeatMode == StreamRepeatMode.ONE || state.shuffleEnabled) null
+                else state.queue.getOrNull(state.queueIndex + 1)
                 val hasNext = state.repeatMode != StreamRepeatMode.ONE &&
                     (state.queueIndex < state.queue.lastIndex || state.autoplayNext)
                 val duration = exoPlayer.duration.takeIf { it > 0 && it != C.TIME_UNSET } ?: 0L
-                com.nexusstream.app.media.EqPresets.fadeFactor(exoPlayer.currentPosition, duration, seconds * 1000L, hasNext)
-            } else 1f
+                val position = exoPlayer.currentPosition
+                val remaining = duration - position
+                val overlapPossible = exoPlayer.isPlaying && currentMode == PlaybackMode.AUDIO_ONLY && tailPlayer == null &&
+                    state.repeatMode != StreamRepeatMode.ONE && !state.shuffleEnabled &&
+                    next != null && duration > 3 * fadeMs
+                if (overlapPossible && next != null) {
+                    // Have the next song's link ready before it is needed.
+                    if (remaining <= fadeMs + 10_000L && prefetchedNextFor != next.id && next.sourceUrl.isNotEmpty()) {
+                        prefetchedNextFor = next.id
+                        YouTubeRepository.prefetchStream(next.sourceUrl)
+                    }
+                    val audioUrl = currentResolved?.pickAudio(qualityCaps().second, preferredAudioTrackId)?.url
+                    if (remaining in 1..fadeMs && audioUrl != null) {
+                        startTail(audioUrl, position, remaining)
+                        fadeFactor = 0f
+                        exoPlayer.volume = 0f
+                        skipToNext()
+                        continue
+                    }
+                }
+                factor = com.nexusstream.app.media.EqPresets.fadeFactor(position, duration, fadeMs, hasNext)
+            }
             if (kotlin.math.abs(factor - fadeFactor) > 0.01f || (factor == 1f && fadeFactor != 1f)) {
                 fadeFactor = factor
                 exoPlayer.volume = baseVolume * fadeFactor
@@ -651,6 +720,12 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
         }
         currentMode = if (startInVideoMode) PlaybackMode.VIDEO else PlaybackMode.AUDIO_ONLY
         applyPlaybackModeTracks(currentMode)
+        // Each video opens at the speed it was last watched at (normal speed if none was chosen).
+        if (!isRetry && resumable(item) && !musicSession) {
+            val remembered = com.nexusstream.app.data.PlaybackSpeeds.speedFor(item.id)
+            exoPlayer.setPlaybackSpeed(remembered)
+            _playbackState.value = _playbackState.value.copy(playbackSpeed = remembered)
+        }
 
         val metadata = MediaMetadata.Builder()
             .setTitle(item.title)
@@ -992,6 +1067,8 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
         if (!::exoPlayer.isInitialized) return
         exoPlayer.setPlaybackSpeed(speed)
         _playbackState.value = _playbackState.value.copy(playbackSpeed = speed)
+        // Remembered for this video, so it opens at this speed next time.
+        _playbackState.value.currentItem?.takeIf(::resumable)?.let { com.nexusstream.app.data.PlaybackSpeeds.save(it.id, speed) }
     }
 
     /** Pauses playback after [minutes]; 0 cancels the timer. */
@@ -1166,6 +1243,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
         musicSession = false
         radioContinuation = null
         radioIds.clear()
+        releaseTail()
         if (::exoPlayer.isInitialized) {
             exoPlayer.stop()
             exoPlayer.clearMediaItems()
@@ -1640,6 +1718,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
         networkCallback = null
         serviceScope.cancel()
         precacheScope.cancel()
+        releaseTail()
         runCatching { equalizer?.release() }
         equalizer = null
         try {

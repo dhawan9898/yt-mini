@@ -176,7 +176,7 @@ private fun PlayerSettingsContent(
                     }
                     if (state.currentItem?.contentType == com.nexusstream.app.model.MediaContentType.MUSIC_TRACK) item {
                         val seconds by com.nexusstream.app.data.AppSettings.fadeSeconds.collectAsState()
-                        MenuRow(Icons.Outlined.Repeat, "Fade between songs", if (seconds == 0) "Off" else "$seconds s") { page = OptionsPage.FADE }
+                        MenuRow(Icons.Outlined.Repeat, "Crossfade", if (seconds == 0) "Off" else "$seconds s") { page = OptionsPage.FADE }
                     }
                     item {
                         MenuRow(Icons.Outlined.Bedtime, "Sleep timer", sleepLabel(state)) { page = OptionsPage.SLEEP }
@@ -304,11 +304,11 @@ private fun PlayerSettingsContent(
                 }
 
                 OptionsPage.FADE -> {
-                    item { PageHeader("Fade between songs", back) }
+                    item { PageHeader("Crossfade", back) }
                     FADE_SECONDS.forEach { seconds ->
                         item(key = "fade_$seconds") {
                             val chosen by com.nexusstream.app.data.AppSettings.fadeSeconds.collectAsState()
-                            ChoiceRow(if (seconds == 0) "Off" else "$seconds seconds", detail = if (seconds == 0) "Songs follow each other directly" else null, selected = chosen == seconds) {
+                            ChoiceRow(if (seconds == 0) "Off" else "$seconds seconds", detail = if (seconds == 0) "Songs follow each other directly" else "The next song starts while this one fades out", selected = chosen == seconds) {
                                 com.nexusstream.app.data.AppSettings.setFadeSeconds(seconds)
                             }
                         }
