@@ -262,7 +262,8 @@ private fun PlayerSettingsContent(
 
                 OptionsPage.SLEEP -> {
                     item { PageHeader("Sleep timer", back) }
-                    item { ChoiceRow("Off", selected = state.sleepTimerEndsAtMs == 0L) { service.setSleepTimer(0); onDismiss() } }
+                    item { ChoiceRow("Off", selected = state.sleepTimerEndsAtMs == 0L && !state.sleepAfterTrack) { service.setSleepTimer(0); onDismiss() } }
+                    item { ChoiceRow("End of this video", selected = state.sleepAfterTrack) { service.setSleepAtEndOfTrack(); onDismiss() } }
                     SLEEP_MINUTES.forEach { minutes ->
                         item(key = "sl_$minutes") {
                             ChoiceRow("$minutes minutes", selected = false) { service.setSleepTimer(minutes); onDismiss() }
@@ -282,6 +283,10 @@ private fun PlayerSettingsContent(
                         ToggleRow(Icons.Outlined.Tune, "Ambient mode", ambient) { com.nexusstream.app.data.AppSettings.setAmbientMode(it) }
                     }
                     item {
+                        val skip by com.nexusstream.app.data.AppSettings.skipSilence.collectAsState()
+                        ToggleRow(Icons.Outlined.GraphicEq, "Skip silence", skip) { com.nexusstream.app.data.AppSettings.setSkipSilence(it) }
+                    }
+                    item {
                         val stable by com.nexusstream.app.data.AppSettings.stableVolume.collectAsState()
                         ToggleRow(Icons.Outlined.GraphicEq, "Stable volume", stable) { com.nexusstream.app.data.AppSettings.setStableVolume(it) }
                     }
@@ -292,7 +297,8 @@ private fun PlayerSettingsContent(
 }
 
 private fun sleepLabel(state: PlaybackState): String =
-    if (state.sleepTimerEndsAtMs > 0) {
+    if (state.sleepAfterTrack) "End of video"
+    else if (state.sleepTimerEndsAtMs > 0) {
         val minutesLeft = ((state.sleepTimerEndsAtMs - System.currentTimeMillis()) / 60_000L + 1).coerceAtLeast(1)
         "$minutesLeft min left"
     } else "Off"

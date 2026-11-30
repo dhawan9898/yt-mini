@@ -91,6 +91,10 @@ object AppSettings {
     private val _stableVolume = MutableStateFlow(true)
     val stableVolume: StateFlow<Boolean> = _stableVolume.asStateFlow()
 
+    /** Skips silent stretches in playback (talks, podcasts, lectures). */
+    private val _skipSilence = MutableStateFlow(false)
+    val skipSilence: StateFlow<Boolean> = _skipSilence.asStateFlow()
+
     /** Restricted mode: asks YouTube to hide potentially mature videos (safety mode). */
     private val _restrictedMode = MutableStateFlow(false)
     val restrictedMode: StateFlow<Boolean> = _restrictedMode.asStateFlow()
@@ -199,6 +203,7 @@ object AppSettings {
         _sponsorBlockEnabled.value = p.getBoolean("sponsorblock_enabled", true)
         _ambientMode.value = p.getBoolean("ambient_mode", true)
         _stableVolume.value = p.getBoolean("stable_volume", true)
+        _skipSilence.value = p.getBoolean("skip_silence", false)
         _restrictedMode.value = p.getBoolean("restricted_mode", false)
         _doubleTapSeekSec.value = p.getInt("double_tap_seek", 10)
         _appLanguage.value = p.getString("app_language", "") ?: ""
@@ -264,6 +269,11 @@ object AppSettings {
     fun setAmbientMode(enabled: Boolean) {
         _ambientMode.value = enabled
         prefs?.edit()?.putBoolean("ambient_mode", enabled)?.apply()
+    }
+
+    fun setSkipSilence(enabled: Boolean) {
+        _skipSilence.value = enabled
+        prefs?.edit()?.putBoolean("skip_silence", enabled)?.apply()
     }
 
     fun setStableVolume(enabled: Boolean) {

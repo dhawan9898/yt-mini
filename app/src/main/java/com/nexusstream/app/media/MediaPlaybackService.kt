@@ -91,6 +91,8 @@ data class PlaybackState(
     val playbackSpeed: Float = 1f,
     /** Epoch millis when the sleep timer pauses playback; 0 = no timer. */
     val sleepTimerEndsAtMs: Long = 0L,
+    /** Sleep timer set to "end of video / song": playback stops when the current one finishes. */
+    val sleepAfterTrack: Boolean = false,
     /** Play a related video automatically when the current one ends. */
     val autoplayNext: Boolean = true,
     /** True when the user has not pinned a video / audio quality. */
@@ -225,6 +227,11 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
             }
         }
         serviceScope.launch {
+            AppSettings.skipSilence.collect { enabled ->
+                if (::exoPlayer.isInitialized) exoPlayer.skipSilenceEnabled = enabled
+            }
+        }
+        serviceScope.launch {
             AppSettings.stableVolume.collect { enabled ->
                 updateStableVolume(enabled)
             }
@@ -351,6 +358,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
             .build()
 
         exoPlayer.addListener(this)
+        exoPlayer.skipSilenceEnabled = AppSettings.skipSilence.value
         applyPlaybackModeTracks(PlaybackMode.AUDIO_ONLY)
     }
 
@@ -926,16 +934,22 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
     fun setSleepTimer(minutes: Int) {
         sleepJob?.cancel()
         if (minutes <= 0) {
-            _playbackState.value = _playbackState.value.copy(sleepTimerEndsAtMs = 0L)
+            _playbackState.value = _playbackState.value.copy(sleepTimerEndsAtMs = 0L, sleepAfterTrack = false)
             return
         }
         val endsAt = System.currentTimeMillis() + minutes * 60_000L
-        _playbackState.value = _playbackState.value.copy(sleepTimerEndsAtMs = endsAt)
+        _playbackState.value = _playbackState.value.copy(sleepTimerEndsAtMs = endsAt, sleepAfterTrack = false)
         sleepJob = serviceScope.launch {
             delay(minutes * 60_000L)
             if (::exoPlayer.isInitialized) exoPlayer.pause()
             _playbackState.value = _playbackState.value.copy(sleepTimerEndsAtMs = 0L)
         }
+    }
+
+    /** Sleep timer "end of video / song": the current one plays out, then playback stops. */
+    fun setSleepAtEndOfTrack() {
+        sleepJob?.cancel()
+        _playbackState.value = _playbackState.value.copy(sleepTimerEndsAtMs = 0L, sleepAfterTrack = true)
     }
 
     fun setAutoplayNext(enabled: Boolean) {
@@ -1255,6 +1269,11 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
         }
 
         // Handle track completion
+        if (playbackState == Player.STATE_ENDED && _playbackState.value.sleepAfterTrack) {
+            _playbackState.value = _playbackState.value.copy(sleepAfterTrack = false)
+            exoPlayer.pause()
+            return
+        }
         if (playbackState == Player.STATE_ENDED) {
             when (_playbackState.value.repeatMode) {
                 StreamRepeatMode.ONE -> {

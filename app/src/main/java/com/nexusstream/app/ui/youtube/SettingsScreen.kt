@@ -88,6 +88,7 @@ fun SettingsScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
     val defaultHeight by AppSettings.defaultVideoHeight.collectAsState()
     val mobileHeight by AppSettings.mobileVideoHeight.collectAsState()
     val stableVolume by AppSettings.stableVolume.collectAsState()
+    val skipSilence by AppSettings.skipSilence.collectAsState()
     val ambientMode by AppSettings.ambientMode.collectAsState()
     val dataSaver by AppSettings.dataSaver.collectAsState()
     val autoplay by AppSettings.autoplay.collectAsState()
@@ -244,6 +245,9 @@ fun SettingsScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
             }
             item(key = "stable_volume") {
                 SwitchRow("Stable volume", "Evens out loudness between videos and songs", stableVolume) { AppSettings.setStableVolume(it) }
+            }
+            item(key = "skip_silence") {
+                SwitchRow("Skip silence", "Jumps over silent parts, handy for talks and podcasts", skipSilence) { AppSettings.setSkipSilence(it) }
             }
             item(key = "saver") {
                 SwitchRow("Data saver", "Limit video to 480p and audio to 96 kbps", dataSaver) { AppSettings.setDataSaver(it) }
