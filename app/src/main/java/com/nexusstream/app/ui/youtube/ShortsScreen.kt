@@ -73,6 +73,7 @@ import com.nexusstream.app.data.Paged
 import com.nexusstream.app.data.YouTubeRepository
 import com.nexusstream.app.data.watchUrl
 import com.nexusstream.app.media.MediaPlaybackService
+import com.nexusstream.app.media.ShortsPlayers
 import com.nexusstream.app.model.MediaItemModel
 import com.nexusstream.app.ui.components.FeedState
 import com.nexusstream.app.ui.components.VideoSurface
@@ -130,7 +131,7 @@ fun ShortsScreen(
     // the first short is ready.
     LaunchedEffect(playbackService) {
         val state = playbackService?.playbackState?.value
-        if (state?.currentItem != null && !state.currentItem.isShort) playbackService?.closePlayback()
+        if (state?.currentItem != null) playbackService?.closePlayback()
     }
 
     LaunchedEffect(reloadKey) {
@@ -152,61 +153,42 @@ fun ShortsScreen(
         )
     }
 
-    // Leaving the Shorts tab stops whatever short is playing, remembering how far into it you were.
-    DisposableEffect(playbackService) {
+    // Shorts have their own pair of players (see ShortsPlayers); the app's main player stays silent.
+    val players = remember(playbackService) { playbackService?.let { ShortsPlayers(it, scope) } }
+    // Leaving the Shorts tab remembers how far into the short you were, and lets the players go.
+    DisposableEffect(players) {
         onDispose {
-            val service = playbackService ?: return@onDispose
-            val state = service.playbackState.value
-            val shortId = ShortsSession.videoId
-            if (shortId != null && state.currentItem?.id == shortId) {
-                ShortsSession.positionMs = service.getPlayer().currentPosition
-                service.closePlayback()
-            } else if (state.repeatMode == com.nexusstream.app.model.StreamRepeatMode.ONE) {
-                // Something else started meanwhile (a video from a notification or link): it must
-                // neither be closed here nor inherit the Shorts loop.
-                service.setLoopOne(false)
+            players ?: return@onDispose
+            if (players.activeSlot.videoId != null && players.activeSlot.videoId == ShortsSession.videoId) {
+                ShortsSession.positionMs = players.positionMs()
             }
+            players.release()
         }
+    }
+    // The screen stays on while Shorts play, as on YouTube.
+    val hostView = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(hostView) {
+        hostView.keepScreenOn = true
+        onDispose { hostView.keepScreenOn = false }
     }
 
     // Leaving the app (home, recents, screen off) pauses the short; returning resumes it if it
     // was playing. Unlike regular videos, Shorts have no background play or picture-in-picture.
     val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner, playbackService) {
-        val player = playbackService?.getPlayer()
-        var inBackground = false
+    DisposableEffect(lifecycleOwner, players) {
         var resumeOnReturn = false
-        // A short that finishes loading while the app is away must not start playing there.
-        val holdInBackground = object : Player.Listener {
-            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-                if (inBackground && playWhenReady) {
-                    resumeOnReturn = true
-                    player?.pause()
-                }
-            }
-        }
         val observer = LifecycleEventObserver { _, event ->
-            player ?: return@LifecycleEventObserver
             when (event) {
-                Lifecycle.Event.ON_STOP -> {
-                    inBackground = true
-                    resumeOnReturn = player.playWhenReady
-                    player.pause()
-                }
+                Lifecycle.Event.ON_STOP -> resumeOnReturn = players?.pauseForBackground() == true
                 Lifecycle.Event.ON_START -> {
-                    inBackground = false
-                    if (resumeOnReturn) player.play()
+                    players?.resumeAfterBackground(resumeOnReturn)
                     resumeOnReturn = false
                 }
                 else -> Unit
             }
         }
-        player?.addListener(holdInBackground)
         lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-            player?.removeListener(holdInBackground)
-        }
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     fun loadMore() {
@@ -235,7 +217,7 @@ fun ShortsScreen(
                 if (items.isEmpty()) {
                     OriginalError("No Shorts found right now.", onRetry = { reloadKey++ })
                 } else {
-                    ShortsPager(items, playbackService, onOpenChannel, bottomInset, onNearEnd = { loadMore() })
+                    ShortsPager(items, playbackService, players, onOpenChannel, bottomInset, onNearEnd = { loadMore() })
                 }
             }
         }
@@ -247,70 +229,61 @@ fun ShortsScreen(
 private fun ShortsPager(
     items: List<MediaItemModel>,
     playbackService: MediaPlaybackService?,
+    players: ShortsPlayers?,
     onOpenChannel: (MediaItemModel) -> Unit,
     bottomInset: Dp,
     onNearEnd: () -> Unit
 ) {
     val pagerState = rememberPagerState(initialPage = ShortsSession.page.coerceIn(0, (items.size - 1).coerceAtLeast(0)), pageCount = { items.size })
-    val playback = playbackService?.playbackState?.collectAsState()?.value
     // A failed short is retried quietly twice (with fresh links) before the error is shown.
     val retries = remember { androidx.compose.runtime.mutableStateMapOf<String, Int>() }
     val activeId = items.getOrNull(pagerState.currentPage)?.id
-    val failed = playback?.hasError == true && playback.currentItem?.id == activeId
+    val activeSlot = players?.activeSlot
+    val failed = activeSlot?.error != null && activeSlot.videoId == activeId
     LaunchedEffect(failed, activeId) {
-        if (!failed || activeId == null) return@LaunchedEffect
+        if (!failed || activeId == null || players == null) return@LaunchedEffect
         val item = items.firstOrNull { it.id == activeId } ?: return@LaunchedEffect
         val tries = retries[activeId] ?: 0
         if (tries >= 2) return@LaunchedEffect
         retries[activeId] = tries + 1
         kotlinx.coroutines.delay(600)
-        playbackService?.playQueue(listOf(item.copy(isShort = true)), 0, startInVideoMode = true, forceRefresh = true)
-        playbackService?.setLoopOne(true)
+        players.reload(item.copy(isShort = true))
     }
 
-    // Play the page that settled on screen, looping. Coming back to the short you left continues
-    // it where it was.
-    // It starts as soon as the next short is mostly in view, a moment before the swipe settles.
+    // The short on screen plays, looping (the player loops by itself); the next one is already
+    // prepared on the other deck. Coming back to the short you left continues it where it was.
     // A quick flick past several shorts only loads the one it lands on (a pause of a fraction of a
-    // second first), so fast swiping never piles up requests.
-    LaunchedEffect(pagerState.currentPage, playbackService) {
-        val service = playbackService ?: return@LaunchedEffect
+    // second first, unless it was already prepared), so fast swiping never piles up requests.
+    LaunchedEffect(pagerState.currentPage, players) {
+        players ?: return@LaunchedEffect
         val item = items.getOrNull(pagerState.currentPage) ?: return@LaunchedEffect
-        // (Not for the very first short of a visit: nothing is being flicked past yet.)
-        if (ShortsSession.videoId != null && item.id != ShortsSession.videoId) kotlinx.coroutines.delay(200)
+        val ready = players.isReady(item.id)
+        if (!ready && ShortsSession.videoId != null && item.id != ShortsSession.videoId) kotlinx.coroutines.delay(200)
         val resumeAt = if (item.id == ShortsSession.videoId) ShortsSession.positionMs else 0L
         ShortsSession.page = pagerState.currentPage
         ShortsSession.videoId = item.id
         ShortsSession.positionMs = 0L
-        // Shares the work with anything already preloading this short (see warmUpShorts).
-        YouTubeRepository.prefetchStream(item.sourceUrl.ifBlank { item.watchUrl })
-        service.playQueue(listOf(item.copy(isShort = true)), 0, startInVideoMode = true)
-        service.setLoopOne(true)
-        service.setAutoplayQueue(emptyList())
-        if (resumeAt > 1000) {
-            service.playbackState.first { it.currentItem?.id == item.id && !it.isResolving && it.durationMs > 0 }
-            service.getPlayer().seekTo(resumeAt)
-        }
+        players.show(item.copy(isShort = true), items.getOrNull(pagerState.currentPage + 1)?.copy(isShort = true), resumeAt)
     }
-    // Load the next few shorts ahead (streams, titles and covers), so swiping doesn't wait.
+    // Load the shorts after those ahead (streams and covers), so swiping on keeps being instant.
     val context = LocalContext.current
-    LaunchedEffect(pagerState.currentPage, items.size) {
+    LaunchedEffect(pagerState.currentPage, items.size, players) {
         // The short on screen gets the connection first; the ones around it start once it plays (or
         // after a moment), so preloading never slows the one you are watching.
         val current = items.getOrNull(pagerState.currentPage)
-        if (playbackService != null && current != null) {
+        if (players != null && current != null) {
             kotlinx.coroutines.withTimeoutOrNull(2_500) {
-                playbackService.playbackState.first { it.currentItem?.id == current.id && it.isPlaying }
+                androidx.compose.runtime.snapshotFlow { players.activeSlot.let { it.videoId == current.id && it.playing } }.first { it }
             }
         }
         // The one just left too: swiping back is as quick as swiping on.
         val ahead = listOfNotNull(items.getOrNull(pagerState.currentPage - 1)) +
-            items.drop(pagerState.currentPage + 1).take(PRELOAD_AHEAD)
+            items.drop(pagerState.currentPage + 2).take(PRELOAD_AHEAD)
         ahead.forEachIndexed { index, next ->
             val url = next.sourceUrl.ifBlank { next.watchUrl }
             YouTubeRepository.prefetchStream(url)
             coil.Coil.imageLoader(context).enqueue(coil.request.ImageRequest.Builder(context).data(next.artworkUrl).build())
-            // The very next ones also get their first seconds of video downloaded.
+            // The first ones also get their first seconds of video downloaded.
             if (index <= PRECACHE_AHEAD) playbackService?.precacheShort(url)
         }
     }
@@ -318,24 +291,21 @@ private fun ShortsPager(
         if (pagerState.currentPage >= items.size - 3) onNearEnd()
     }
 
-    // The next page is composed ahead, so its cover is already on screen while swiping.
+    // The next page is composed ahead, so its picture is already on screen while swiping.
     VerticalPager(state = pagerState, beyondViewportPageCount = 1, modifier = Modifier.fillMaxSize()) { page ->
         val item = items[page]
         val isActive = page == pagerState.currentPage
+        val slot = players?.slotFor(item.id)
         ShortPage(
             item0 = item,
             isActive = isActive,
-            resolving = isActive && playback?.isResolving == true,
-            // Only real playback counts (not buffering), so the thumbnail stays until the first frame.
-            playing = isActive && playback?.currentItem?.id == item.id && playback.isPlaying && !playback.isBuffering && !playback.isResolving,
-            buffering = isActive && playback?.currentItem?.id == item.id && playback.isBuffering,
-            error = if (isActive && playback?.hasError == true && (retries[item.id] ?: 0) >= 2) playback.errorMessage ?: "Couldn't play this short" else null,
+            slot = slot,
+            error = if (isActive && slot?.error != null && (retries[item.id] ?: 0) >= 2) slot.error else null,
             onRetry = {
                 retries[item.id] = 0
-                playbackService?.playQueue(listOf(item), 0, startInVideoMode = true, forceRefresh = true)
-                playbackService?.setLoopOne(true)
+                players?.reload(item.copy(isShort = true))
             },
-            playbackService = playbackService,
+            onToggle = { players?.toggle() },
             onOpenChannel = onOpenChannel,
             bottomInset = bottomInset
         )
@@ -352,12 +322,10 @@ private const val PRECACHE_AHEAD = 3
 private fun ShortPage(
     item0: MediaItemModel,
     isActive: Boolean,
-    resolving: Boolean,
-    playing: Boolean,
-    buffering: Boolean,
+    slot: ShortsPlayers.Slot?,
     error: String?,
     onRetry: () -> Unit,
-    playbackService: MediaPlaybackService?,
+    onToggle: () -> Unit,
     onOpenChannel: (MediaItemModel) -> Unit,
     bottomInset: Dp
 ) {
@@ -387,29 +355,28 @@ private fun ShortPage(
     val subscriptions by LibraryRepository.subscriptions.collectAsState()
     var showSave by remember { mutableStateOf(false) }
     var showComments by remember { mutableStateOf(false) }
-    // Once this short has really played, the thumbnail cover is removed for good (pausing keeps the frame).
-    var started by remember(item.id) { mutableStateOf(false) }
-    LaunchedEffect(playing) { if (playing) started = true }
-    // A page swiped away covers its picture again, so coming back never flashes the last frame
-    // of another short while this one loads.
-    LaunchedEffect(isActive) { if (!isActive) started = false }
+    // The thumbnail covers the page until this short's own first picture has been drawn (a deck
+    // holding another short never shows here: each page draws only its own player).
+    val started = slot?.firstFrame == true
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
-                if (isActive) playbackService?.togglePlayPause()
+                if (isActive) onToggle()
             }
     ) {
-        if (isActive && playbackService != null) {
+        if (slot != null) {
             // Upright shorts cover the whole screen from the first frame, as on YouTube; the odd
-            // square or landscape clip is shown whole with black bars.
+            // square or landscape clip is shown whole with black bars. The next short's picture is
+            // drawn here already, behind its cover, so it is there the moment you swipe to it.
             VideoSurface(
-                player = playbackService.getPlayer(),
+                player = slot.player,
                 fill = false,
                 placeholderAspect = 9f / 16f,
                 fillWhenPortrait = true,
+                exclusive = false,
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -451,7 +418,7 @@ private fun ShortPage(
                         .padding(horizontal = 18.dp, vertical = 8.dp)
                 )
             }
-        } else if (resolving || buffering || (isActive && !started)) {
+        } else if (isActive && (!started || slot?.buffering == true)) {
             CircularProgressIndicator(
                 color = Color.White,
                 strokeWidth = 2.dp,

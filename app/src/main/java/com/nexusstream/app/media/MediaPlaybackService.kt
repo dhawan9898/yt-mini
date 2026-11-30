@@ -285,6 +285,42 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
         }
     }
 
+    /**
+     * A small extra player for [ShortsPlayers]: short buffers (little memory), loops by itself, and
+     * takes audio focus only while it plays. Owned and released by whoever creates it.
+     */
+    fun createShortsPlayer(): ExoPlayer {
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(/* min */ 2_500, /* max */ 15_000, /* start */ 500, /* after stall */ 1_000)
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .build()
+        return ExoPlayer.Builder(this, DefaultRenderersFactory(this).setEnableDecoderFallback(true))
+            .setLoadControl(loadControl)
+            .setAudioAttributes(
+                AudioAttributes.Builder().setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).setUsage(C.USAGE_MEDIA).build(),
+                /* handleAudioFocus = */ true
+            )
+            .setHandleAudioBecomingNoisy(true)
+            .build()
+            .also { it.repeatMode = Player.REPEAT_MODE_ONE }
+    }
+
+    /** The video + audio source of a short, from the same data sources and link policy as normal playback. */
+    fun buildShortSource(resolved: ResolvedStream, id: String): MediaSource? {
+        val (heightCap, audioCap) = qualityCaps()
+        val factory = ProgressiveMediaSource.Factory(adBlockPipeline.createStreamingDataSourceFactory())
+            .setLoadErrorHandlingPolicy(loadPolicy)
+        val audio = resolved.pickAudio(audioCap, null)
+        if (audio == null) {
+            val muxed = resolved.muxedUrl ?: return null
+            return factory.createMediaSource(MediaItem.Builder().setMediaId(id).setUri(muxed).build())
+        }
+        val audioSource = factory.createMediaSource(MediaItem.Builder().setMediaId(id).setUri(audio.url).build())
+        val video = resolved.pickVideo(heightCap)
+        if (video == null || video.url == audio.url) return audioSource
+        return MergingMediaSource(factory.createMediaSource(MediaItem.fromUri(video.url)), audioSource)
+    }
+
     /** Puts the saved equalizer setting on the player's audio output. */
     private fun applyEqualizer() {
         if (!::exoPlayer.isInitialized) return
@@ -355,7 +391,8 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
      */
     private suspend fun runFadeBetweenSongs() {
         while (true) {
-            delay(100)
+            // 10 times a second only while a fade is on or running; otherwise it barely wakes.
+            delay(if (AppSettings.fadeSeconds.value > 0 || tailPlayer != null) 100 else 1_000)
             try {
                 if (!::exoPlayer.isInitialized) continue
                 fadeStep()
@@ -478,12 +515,14 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
             .setBufferDurationsMs(
                 // Keep more buffered ahead so short network dips don't stall the video, and after a
                 // stall gather a few seconds before resuming instead of stopping again at once.
-                /* minBufferMs = */ 50_000,
-                /* maxBufferMs = */ 120_000,
+                /* minBufferMs = */ 30_000,
+                /* maxBufferMs = */ 60_000,
                 /* bufferForPlaybackMs = */ 1_000,
                 /* bufferForPlaybackAfterRebufferMs = */ 5_000
             )
-            .setPrioritizeTimeOverSizeThresholds(true)
+            // Long buffers of high-quality video are the biggest memory use of the app: cap them.
+            .setTargetBufferBytes(64 * 1024 * 1024)
+            .setPrioritizeTimeOverSizeThresholds(false)
             .build()
 
         val renderersFactory = DefaultRenderersFactory(this)

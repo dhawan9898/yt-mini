@@ -82,7 +82,7 @@ class MainActivity : FragmentActivity() {
         val app = applicationContext
         coil.Coil.setImageLoader(
             coil.ImageLoader.Builder(app)
-                .memoryCache { coil.memory.MemoryCache.Builder(app).maxSizePercent(0.30).build() }
+                .memoryCache { coil.memory.MemoryCache.Builder(app).maxSizePercent(0.20).build() }
                 .diskCache {
                     coil.disk.DiskCache.Builder()
                         .directory(app.cacheDir.resolve("image_cache"))
@@ -93,6 +93,14 @@ class MainActivity : FragmentActivity() {
                 .crossfade(180)
                 .build()
         )
+    }
+
+    /** The system is short of memory: give back the picture cache (pictures are reloaded from disk when needed). */
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            runCatching { coil.Coil.imageLoader(this).memoryCache?.clear() }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

@@ -80,7 +80,12 @@ fun VideoSurface(
     modifier: Modifier = Modifier,
     placeholderAspect: Float = 16f / 9f,
     /** Upright videos cover the box (Shorts); wider ones keep [fill]. */
-    fillWhenPortrait: Boolean = false
+    fillWhenPortrait: Boolean = false,
+    /**
+     * Normally one surface at a time shows the shared player (the newest takes it). Shorts give
+     * every page its own player, so they all draw theirs at once.
+     */
+    exclusive: Boolean = true
 ) {
     var size by remember(player) { mutableStateOf(player.videoSize) }
     DisposableEffect(player) {
@@ -100,11 +105,11 @@ fun VideoSurface(
         onDispose { player.removeListener(listener) }
     }
     val token = remember { Any() }
-    DisposableEffect(token) {
-        SurfaceOwners.stack.add(token)
+    DisposableEffect(token, exclusive) {
+        if (exclusive) SurfaceOwners.stack.add(token)
         onDispose { SurfaceOwners.stack.remove(token) }
     }
-    val owner by remember { derivedStateOf { SurfaceOwners.stack.lastOrNull() === token } }
+    val owner by remember { derivedStateOf { !exclusive || SurfaceOwners.stack.lastOrNull() === token } }
 
     // Keeping the screen awake is done once for the whole window (NexusApp), from the player state.
     val captionScale by com.nexusstream.app.data.AppSettings.captionScale.collectAsState()
@@ -144,7 +149,7 @@ fun VideoSurface(
                     }
                     val texture = view.videoSurfaceView as? android.view.TextureView
                     if (owner) {
-                        FrameGrabber.view = texture
+                        if (exclusive) FrameGrabber.view = texture
                         if (view.player !== player) view.player = player
                     } else {
                         FrameGrabber.clear(texture)
