@@ -15,6 +15,7 @@ import com.nexusstream.app.LaunchRequests
 import com.nexusstream.app.VideoLaunch
 import com.nexusstream.app.ui.components.FrameGrabber
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.draw.drawBehind
 import com.nexusstream.app.ui.theme.ThemeState
 import androidx.compose.foundation.lazy.itemsIndexed
 import android.view.ViewGroup
@@ -379,15 +380,32 @@ fun VideoWatchScreen(
             val playerGlow by FrameGrabber.ambient.collectAsState()
             val backdropColor by androidx.compose.animation.animateColorAsState(
                 targetValue = if (playerAmbient) {
-                    (playerGlow?.let { Color(it) } ?: Color(0xFF282828)).copy(alpha = 0.28f).compositeOver(OriginalColors.YouTubeBackground)
+                    (playerGlow?.let { Color(it) } ?: Color(0xFF282828)).copy(alpha = ambientStrength()).compositeOver(OriginalColors.YouTubeBackground)
                 } else OriginalColors.YouTubeBackground,
                 animationSpec = androidx.compose.animation.core.tween(900),
                 label = "ambientBackdrop"
+            )
+            val haloColor by androidx.compose.animation.animateColorAsState(
+                targetValue = playerGlow?.let { Color(it) } ?: Color.Transparent,
+                animationSpec = androidx.compose.animation.core.tween(900),
+                label = "ambientHalo"
             )
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(backdropColor)
+                    // YouTube's halo: the picture's colour bleeds out from behind the player box.
+                    .then(
+                        if (playerAmbient) Modifier.drawBehind {
+                            drawRect(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(haloColor.copy(alpha = 0.65f), haloColor.copy(alpha = 0.22f), Color.Transparent),
+                                    center = center,
+                                    radius = size.width * 0.75f
+                                )
+                            )
+                        } else Modifier
+                    )
                     .statusBarsPadding()
                     .padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 4.dp)
             ) {
@@ -437,10 +455,11 @@ fun VideoWatchScreen(
                         Modifier.background(
                             Brush.verticalGradient(
                                 colors = listOf(
-                                    ambientGlowColor.copy(alpha = 0.28f),
+                                    ambientGlowColor.copy(alpha = ambientStrength()),
                                     OriginalColors.YouTubeBackground
                                 ),
-                                endY = 400f
+                                // Fades out over the title and channel row, as YouTube's glow does.
+                                endY = 900f
                             )
                         )
                     } else Modifier
@@ -1553,6 +1572,12 @@ private fun LiveChatSheet(start: com.nexusstream.app.data.LiveChat.Start, positi
         }
     }
 }
+
+/**
+ * How strongly ambient mode tints the page: clearly visible on the dark theme (YouTube shows it
+ * there only), softer on the light one so text stays readable.
+ */
+private fun ambientStrength(): Float = if (com.nexusstream.app.ui.theme.ThemeState.palette.isDark) 0.45f else 0.22f
 
 /** One of the grey pill buttons under the channel row ("Share", "Download", ...). [label] null makes it icon-only. */
 @Composable

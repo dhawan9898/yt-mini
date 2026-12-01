@@ -594,13 +594,46 @@ object YouTubeRepository {
     /** Topic chips of the signed-in Home feed (label to feed token); empty when signed out. */
     val homeChips: kotlinx.coroutines.flow.StateFlow<List<Pair<String, String>>> = _homeChips
 
+    private val _searchCorrection = kotlinx.coroutines.flow.MutableStateFlow<Pair<String, YouTubeWeb.Correction>?>(null)
+    /** The spelling fix of the latest search (its query to the fix); null when there was none. */
+    val searchCorrection: kotlinx.coroutines.flow.StateFlow<Pair<String, YouTubeWeb.Correction>?> = _searchCorrection
+
+    /** Search inside one channel (the channel page's magnifier). */
+    suspend fun channelSearch(channelUrl: String, query: String): Result<YouTubeWeb.TabPage> = io {
+        val id = Regex("""/channel/(UC[\w-]{22})""").find(channelUrl)?.groupValues?.get(1)
+            ?: AccountApi.channelId(channelUrl) ?: error("Channel not found")
+        YouTubeWeb.channelSearch(id, query.trim())
+    }
+
+    /** Live streams on now (YouTube search with its Live filter), for Home's "Live now" shelf and Multiview. */
+    suspend fun liveNow(): Result<List<MediaItemModel>> = io {
+        liveCache?.takeIf { System.currentTimeMillis() - it.first < 10 * 60_000L }?.let { return@io it.second }
+        YouTubeWeb.search("live", YouTubeWeb.SearchFilters(features = setOf(YouTubeWeb.Feature.LIVE)), videosOnly = true)
+            .results.mapNotNull { (it as? SearchResult.Video)?.item }
+            .map { it.copy(isLive = true) }
+            .also { check(it.isNotEmpty()) { "No live streams right now" } }
+            .also { liveCache = System.currentTimeMillis() to it }
+    }
+    @Volatile private var liveCache: Pair<Long, List<MediaItemModel>>? = null
+
+    /** Recent community posts of the channels you follow (a few channels, newest first), for Home. */
+    suspend fun subscriptionPosts(channelUrls: List<String>): Result<List<YouTubeWeb.Post>> = io {
+        coroutineScope {
+            channelUrls.filter { it.isNotBlank() }.take(4).map { url ->
+                async { runCatching { channelTab(url, YouTubeWeb.ChannelTab.POSTS).getOrThrow().posts.take(2) }.getOrDefault(emptyList()) }
+            }.awaitAll()
+        }.let { interleave(it) }.distinctBy { it.id }.take(8)
+    }
+
     /** Search with YouTube's filters (sort, upload date, length, features). */
     suspend fun filteredSearch(query: String, type: SearchType, filters: YouTubeWeb.SearchFilters): Result<Paged<SearchResult>> = io {
         fun page(p: YouTubeWeb.ResultPage): Paged<SearchResult> = Paged(p.results, p.continuation?.let { token ->
             { io { page(YouTubeWeb.searchMore(token)) } }
         })
         val viaWeb = runCatching {
-            page(YouTubeWeb.search(query, filters, videosOnly = type == SearchType.VIDEOS)).also {
+            page(YouTubeWeb.search(query, filters, videosOnly = type == SearchType.VIDEOS).also { r ->
+                _searchCorrection.value = r.correction?.let { query to it }
+            }).also {
                 check(it.items.isNotEmpty()) { "No results" }
             }
         }
@@ -1673,6 +1706,9 @@ object YouTubeRepository {
     private fun <T> searchPaged(query: String, filter: String, map: (InfoItem) -> T?): Paged<T> {
         val handler = youtube.searchQHFactory.fromQuery(query, listOf(filter), "")
         val first = SearchInfo.getInfo(youtube, handler)
+        // "Showing results for" / "Did you mean", as YouTube shows above the results.
+        val suggestion = first.searchSuggestion?.takeIf { it.isNotBlank() && !it.equals(query, ignoreCase = true) }
+        _searchCorrection.value = suggestion?.let { query to YouTubeWeb.Correction(it, applied = first.isCorrectedSearch) }
         return pagedOf(
             first.relatedItems.mapNotNull(map),
             if (first.hasNextPage()) first.nextPage else null

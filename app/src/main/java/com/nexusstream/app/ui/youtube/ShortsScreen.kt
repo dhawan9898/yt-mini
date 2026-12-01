@@ -81,6 +81,7 @@ import com.nexusstream.app.media.ShortsPlayers
 import com.nexusstream.app.model.MediaItemModel
 import com.nexusstream.app.ui.components.FeedState
 import com.nexusstream.app.ui.components.VideoSurface
+import com.nexusstream.app.ui.components.seekSemantics
 import com.nexusstream.app.ui.components.OriginalError
 import com.nexusstream.app.ui.components.OriginalLoading
 import com.nexusstream.app.ui.components.toFeedState
@@ -580,6 +581,11 @@ private fun ShortSeekBar(player: androidx.media3.exoplayer.ExoPlayer, modifier: 
         modifier = modifier
             .fillMaxWidth()
             .height(28.dp)
+            .seekSemantics("Short progress", { fraction.floatValue }) { f ->
+                val duration = player.duration
+                if (duration > 0) player.seekTo((f * duration).toLong())
+                fraction.floatValue = f
+            }
             .pointerInput(player) {
                 detectHorizontalDragGestures(
                     onDragStart = { offset -> drag = (offset.x / size.width).coerceIn(0f, 1f) },

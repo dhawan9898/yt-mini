@@ -435,7 +435,8 @@ fun NexusApp() {
         onTogglePlay = { activeService?.togglePlayPause() },
         onClose = closePlayer,
         floating = if (activeService != null && videoMode && floatingMiniPlayerPref)
-            com.nexusstream.app.ui.components.FloatingHooks(activeService) else null
+            com.nexusstream.app.ui.components.FloatingHooks(activeService) else null,
+        videoPlayer = if (activeService != null && videoMode && !floatingMiniPlayerPref) activeService.getPlayer() else null
     )
     // Music tracks (albums, artist pages) play as audio in the now-playing screen.
     val playTrack: (MediaItemModel, List<MediaItemModel>) -> Unit = { item, queue ->
@@ -592,6 +593,11 @@ fun NexusApp() {
                                     is Route.SignIn -> GoogleSignInScreen(nav)
                                     is Route.Upload -> UploadScreen(nav, miniPlayer)
                                     is Route.TimeWatched -> TimeWatchedScreen(nav, miniPlayer)
+                                    is Route.Multiview -> com.nexusstream.app.ui.youtube.MultiviewScreen(
+                                        route, nav, activeService,
+                                        onOpen = { item -> nav.back(); playVideo(item, listOf(item)) },
+                                        miniPlayer = miniPlayer
+                                    )
                                     is Route.Clips -> com.nexusstream.app.ui.youtube.ClipsScreen(nav, onPlayClip = { clip ->
                                         currentMode = AppMode.YOUTUBE_VIDEO
                                         activeService?.playClip(clip.item, clip.startMs, clip.endMs)

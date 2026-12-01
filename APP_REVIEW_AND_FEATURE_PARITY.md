@@ -84,6 +84,37 @@ Covered by 14 new unit tests (`NewFeaturesTest`): quiet-hour windows, clip range
 
 ---
 
+## 1c. Third pass: the remaining buildable items, and the ambient-mode fix
+
+**Ambient mode was not working.** The settings flag and the frame sampling were wired up, but the
+glow was drawn *behind* the video surface, which paints an opaque black box over its whole area.
+So the glow inside the player (and the coloured bars in fullscreen) was always hidden. The only
+visible part was a 28% page tint that was easy to miss, and nothing showed until a frame had been
+sampled. Fixed:
+
+- The surface is transparent around the picture under ambient mode, so fullscreen bars are coloured.
+- A radial halo bleeds out around the player box on the watch page, and the tint down the page is
+  stronger (45% on dark, 22% on light) and reaches further.
+- The thumbnail's colour is used the moment a video opens; the real frame takes over once sampled.
+- The colour maths is plain Kotlin with unit tests (`AmbientTintTest`).
+
+| Added | Where |
+|---|---|
+| Live video in the docked mini-player bar | Home and every page, when the floating mini player is off |
+| Search inside a channel | Magnifier in a channel page's top bar |
+| Spelling correction | Above search results |
+| Shorts, Live now and Posts shelves | Home feed, "All" chip |
+| Multiview | "Multiview" on the Live now shelf |
+| 360° video | Automatic for streams with 360 metadata |
+| Playlist visibility | Lock / link / globe button on an account playlist |
+| Android TV launch support | TV home screen (remote navigation, phone layout) |
+| Accessibility | Seek bars as sliders; player rewind / forward / play actions |
+
+Still not done: real YouTube clips on the account (no public endpoint, so clips stay on the device),
+a TV-specific interface, VR headset mode, and a full accessibility audit.
+
+---
+
 ## 2. Official YouTube app: feature parity
 
 ### 2.1 Navigation and shell
@@ -100,7 +131,7 @@ Covered by 14 new unit tests (`NewFeaturesTest`): quiet-hour windows, clip range
 | Light / dark / system theme | Yes | |
 | App language and content country | Yes | Per-app locale on Android 13+ |
 | Hide the bottom bar on scroll | Yes | |
-| Mini player bar above the tabs | Yes (new) | Settings → **Floating mini player** off docks videos in the bar like YouTube; on (default) keeps the movable floating window |
+| Mini player bar above the tabs | Yes (new) | Settings → **Floating mini player** off docks videos in the bar, showing the live video, like YouTube; on (default) keeps the movable floating window |
 
 ### 2.2 Home and discovery
 
@@ -112,10 +143,10 @@ Covered by 14 new unit tests (`NewFeaturesTest`): quiet-hour windows, clip range
 | Muted inline playback in the feed | Yes | With a scrubber and mute button; off with Data saver |
 | Continue watching shelf / red progress bars on thumbnails | Yes | Progress bars from saved positions |
 | "Not interested" / "Don't recommend channel" | Yes | Hidden locally and sent to the account with YouTube's own feedback tokens |
-| Shorts shelf inside Home | Partial | Shorts have their own tab |
+| Shorts shelf inside Home | Yes (new) | A Shorts shelf after the first videos on Home; a tap opens the Shorts tab on that short |
 | Ads, promoted content, Premium upsell | Different | None: ad-free by design |
-| Posts / community shelf in Home | No | Posts are only on channel pages |
-| Breaking news / live shelves | Partial | Live items appear, but there's no dedicated shelf |
+| Posts / community shelf in Home | Yes (new) | "Posts" shelf with recent posts from the channels you follow (text, image, poll choices, attached video) |
+| Breaking news / live shelves | Yes (new) | "Live now" shelf on Home, with a Multiview button |
 
 ### 2.3 Search
 
@@ -125,8 +156,8 @@ Covered by 14 new unit tests (`NewFeaturesTest`): quiet-hour windows, clip range
 | Search history (local) | Yes | |
 | Voice search | Yes | System speech recogniser |
 | Filters: type, upload date, duration, features, sort | Yes | |
-| Search inside a channel | Partial | Depends on the channel page source |
-| Spelling correction ("Showing results for") | Partial | Shows whatever the extractor returns |
+| Search inside a channel | Yes (new) | Magnifier on channel pages; uses the channel's own search tab |
+| Spelling correction ("Showing results for") | Yes (new) | "Showing results for X · Search instead for Y", or a tappable "Did you mean X" |
 | Search by image / Lens, hum to search | No | Needs Google Lens and Google's audio-recognition service |
 
 ### 2.4 Watch page and player
@@ -150,7 +181,7 @@ Covered by 14 new unit tests (`NewFeaturesTest`): quiet-hour windows, clip range
 | Loop video | Yes | |
 | Sleep timer, including end of video | Yes | |
 | Stable volume | Yes | Based on YouTube's loudness data; fixed in this pass |
-| Ambient mode | Yes | Samples the real frame; crash fixed in this pass |
+| Ambient mode | Yes (fixed) | Was invisible: the video surface's black background covered the glow. Now a halo around the player and a tint down the page, starting from the thumbnail's colour and then following the picture |
 | Picture-in-picture, including auto-enter | Yes | Android 12+ auto-enter; aspect ratio follows the video |
 | Background play | Different | Always on (a Premium feature in the official app) |
 | Like / dislike, subscribe, notification bell | Yes | Synced with the account when signed in |
@@ -164,7 +195,8 @@ Covered by 14 new unit tests (`NewFeaturesTest`): quiet-hour windows, clip range
 | Thanks / Super Thanks, Super Chat, memberships | No | Payments go through Google Play billing in YouTube's own app; a third-party app can't charge for them |
 | Report | Yes (new) | Opens the video on youtube.com in the browser, where YouTube's signed-in report form is (reports can't be filed from a third-party app) |
 | Remix, "Create a Short with this sound" | No | Creating content is out of scope, like upload |
-| Multi-view (several live streams), 360 / VR video | No | 360 plays flat; next on the roadmap |
+| Multi-view (several live streams) | Yes (new) | Up to four live streams in a grid; tap a tile to hear it, expand to open it |
+| 360° video | Yes (new) | Videos whose stream carries 360 metadata play on Media3's spherical surface; turn the phone to look around. No VR (Cardboard) headset mode |
 | Premieres countdown and reminders | Partial | Reminder notifications exist; the data sources don't report a premiere's start time, so there is no countdown |
 
 ### 2.5 Shorts
@@ -187,7 +219,7 @@ Covered by 14 new unit tests (`NewFeaturesTest`): quiet-hour windows, clip range
 | New-upload push notifications | Yes | Background worker (polling, not real push) |
 | Notification settings, quiet hours | Yes (new) | Per-channel All / Personalised / None bell; new **Quiet hours** deliver upload alerts silently overnight |
 | History, with pause and clear | Yes | |
-| Playlists: create, edit, reorder, privacy | Partial | Create, rename, add, remove and reorder (mirrored to the account); privacy can't be changed |
+| Playlists: create, edit, reorder, privacy | Yes (new) | Create, rename, add, remove, reorder and **visibility** (Public / Unlisted / Private), all mirrored to the account |
 | Watch later, Liked videos | Yes | |
 | Downloads: quality choice, Wi-Fi only, smart downloads | Yes | |
 | Your clips, Your movies, Time watched | Yes | |
@@ -208,8 +240,8 @@ Covered by 14 new unit tests (`NewFeaturesTest`): quiet-hour windows, clip range
 | Media notification, lock screen controls | Yes | Duplicate notification id risk noted above |
 | Android Auto | Yes (fixed) | Couldn't connect before this pass (binder bug) |
 | Wear OS / Assistant media control | Yes (fixed) | Same fix |
-| Google TV / Android TV app | No | Phone and tablet only |
-| Accessibility (TalkBack labels, large text) | Partial | Most controls have descriptions; not audited |
+| Google TV / Android TV app | Partial (new) | Installs and appears on the TV home screen, usable with the remote; the screens are still the phone layout, not a 10-foot TV interface |
+| Accessibility (TalkBack labels, large text) | Partial (improved) | Seek bars (video, music, Shorts) are now TalkBack sliders; the player has Rewind / Forward / Play actions in place of double-tap; player buttons announce as buttons. Not a full audit |
 
 ---
 

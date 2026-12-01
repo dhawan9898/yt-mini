@@ -32,6 +32,10 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.setProgress
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
@@ -118,6 +122,7 @@ fun LiquidSeekBar(
 
     Canvas(
         modifier = modifier
+            .seekSemantics("Seek bar", position) { currentOnSeek(it) }
             .fillMaxWidth()
             .height(32.dp)
             .pointerInput(Unit) {
@@ -191,3 +196,18 @@ fun LiquidSeekBar(
         if (k > 0.5f) drawCircle(activeColor, k / 2f, Offset(playedX, cy))
     }
 }
+
+/**
+ * Makes a custom seek bar usable with TalkBack and switch access: it is announced as a slider with
+ * its position ([label], then the percentage), and swiping up / down or setting a value seeks.
+ * The touch gestures of the bars themselves have no accessibility actions of their own.
+ */
+fun Modifier.seekSemantics(label: String, fraction: () -> Float, onSeek: (Float) -> Unit): Modifier =
+    this.semantics {
+        contentDescription = label
+        progressBarRangeInfo = androidx.compose.ui.semantics.ProgressBarRangeInfo(fraction().coerceIn(0f, 1f), 0f..1f)
+        setProgress { target ->
+            onSeek(target.coerceIn(0f, 1f))
+            true
+        }
+    }

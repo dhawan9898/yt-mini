@@ -85,13 +85,25 @@ fun VideoSurface(
      * Normally one surface at a time shows the shared player (the newest takes it). Shorts give
      * every page its own player, so they all draw theirs at once.
      */
-    exclusive: Boolean = true
+    exclusive: Boolean = true,
+    /**
+     * What shows around the picture (letterbox bars). Ambient mode passes Transparent so its glow,
+     * drawn behind, colours the bars; opaque black used to hide the glow completely.
+     */
+    background: Color = Color.Black
 ) {
     var size by remember(player) { mutableStateOf(player.videoSize) }
+    // A 360° video (its stream carries spherical metadata) is drawn on Media3's spherical surface.
+    var spherical by remember(player) { mutableStateOf(isSpherical(player)) }
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onVideoSizeChanged(videoSize: VideoSize) {
                 size = videoSize
+                spherical = isSpherical(player)
+            }
+
+            override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
+                spherical = isSpherical(player)
             }
 
             // A new video must not inherit the previous one's shape (a short briefly shown as a small
@@ -115,7 +127,12 @@ fun VideoSurface(
     val captionScale by com.nexusstream.app.data.AppSettings.captionScale.collectAsState()
     val captionBackground by com.nexusstream.app.data.AppSettings.captionBackground.collectAsState()
 
-    BoxWithConstraints(modifier = modifier.clipToBounds().background(Color.Black)) {
+    if (spherical && owner) {
+        SphericalVideo(player, modifier.clipToBounds().background(Color.Black))
+        return
+    }
+
+    BoxWithConstraints(modifier = modifier.clipToBounds().background(background)) {
         val density = LocalDensity.current
         val containerWidth = with(density) { maxWidth.toPx() }
         val containerHeight = with(density) { maxHeight.toPx() }
@@ -166,6 +183,47 @@ fun VideoSurface(
     }
 }
 
+/**
+ * True when the playing video is a 360° picture: the decoder's own input format (which carries the
+ * container's spherical metadata, also for DASH) or the selected track says so.
+ */
+@OptIn(UnstableApi::class)
+internal fun isSpherical(player: Player): Boolean =
+    (player as? androidx.media3.exoplayer.ExoPlayer)?.videoFormat?.projectionData != null || isSpherical(player.currentTracks)
+
+/** True when the selected video track is a 360° (spherical / mesh-projected) picture. */
+@OptIn(UnstableApi::class)
+internal fun isSpherical(tracks: androidx.media3.common.Tracks): Boolean = tracks.groups.any { group ->
+    group.type == androidx.media3.common.C.TRACK_TYPE_VIDEO && group.isSelected &&
+        (0 until group.length).any { i -> group.isTrackSelected(i) && group.getTrackFormat(i).projectionData != null }
+}
+
+/**
+ * The picture of a 360° video on Media3's spherical GL surface: the phone's motion sensors turn the
+ * view (look around by turning the phone), and it fills its box. The surface is resumed while shown
+ * and paused when it leaves, so the sensors only run while it is on screen.
+ */
+@OptIn(UnstableApi::class)
+@Composable
+private fun SphericalVideo(player: Player, modifier: Modifier) {
+    AndroidView(
+        factory = { ctx ->
+            (LayoutInflater.from(ctx).inflate(R.layout.view_player_spherical, null, false) as PlayerView).apply {
+                layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
+                this.player = player
+                onResume()
+            }
+        },
+        update = { view -> if (view.player !== player) view.player = player },
+        onRelease = { view ->
+            view.onPause()
+            view.player = null
+        },
+        modifier = modifier
+    )
+}
+
 /** Caption look from the settings: white text on nothing (outlined), a translucent or an opaque box. */
 @OptIn(UnstableApi::class)
 private fun captionStyle(background: Int): androidx.media3.ui.CaptionStyleCompat {
@@ -210,6 +268,31 @@ object FrameGrabber {
     /** The last sampled colour (ARGB), shared by the glow and the watch page background. */
     val ambient = kotlinx.coroutines.flow.MutableStateFlow<Int?>(null)
 
+    /**
+     * The colour of a video's thumbnail, the same way as a frame: the glow has a colour the moment
+     * the watch page opens (and for audio-only playback or when the frame can't be read), and the
+     * real picture takes over as soon as it is sampled.
+     */
+    suspend fun thumbnailColor(context: android.content.Context, url: String): Int? {
+        if (url.isBlank()) return null
+        val request = coil.request.ImageRequest.Builder(context)
+            .data(url)
+            .size(32, 18)
+            .allowHardware(false)
+            .build()
+        val drawable = runCatching { coil.Coil.imageLoader(context).execute(request).drawable }.getOrNull() ?: return null
+        val source = (drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap ?: return null
+        val small = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            runCatching {
+                val scaled = android.graphics.Bitmap.createScaledBitmap(source, 16, 9, true)
+                // Same size already: createScaledBitmap hands back Coil's cached bitmap itself, which
+                // must not be recycled below. Work on a copy.
+                if (scaled === source) source.copy(android.graphics.Bitmap.Config.ARGB_8888, false) else scaled
+            }.getOrNull()
+        } ?: return null
+        return averageOf(small)
+    }
+
     /** The average colour of the current frame, computed off the main thread. */
     suspend fun averageColor(): Int? {
         // TextureView may only be touched on the main thread: reading it from a background thread
@@ -233,14 +316,45 @@ object FrameGrabber {
         }
         bmp.recycle()
         if (n == 0) return@withContext null
-        val red = (r / n).toInt(); val green = (g / n).toInt(); val blue = (b / n).toInt()
-        // A black frame (fade-in, letterbox) says nothing about the video: keep the glow as it was.
-        if (red + green + blue < 3 * 14) return@withContext null
-        // An average of a whole picture is muddy; lift its colour so the glow reads like the scene.
-        val hsv = FloatArray(3)
-        android.graphics.Color.RGBToHSV(red, green, blue, hsv)
-        if (hsv[1] > 0.08f) hsv[1] = (hsv[1] * 1.35f + 0.05f).coerceAtMost(1f)
-        hsv[2] = hsv[2].coerceIn(0.45f, 0.95f)
-        android.graphics.Color.HSVToColor(hsv)
+        ambientTint((r / n).toInt(), (g / n).toInt(), (b / n).toInt())
     }
 }
+
+/**
+ * The glow colour for a picture whose average colour is [red], [green], [blue] (0-255), as opaque
+ * ARGB; null for a (nearly) black picture, which says nothing about the video (fade-ins, letterbox).
+ * An average of a whole picture is muddy, so saturation is lifted and brightness kept in a range
+ * that reads as light. Plain Kotlin (no android.graphics.Color), so it is unit-tested.
+ */
+fun ambientTint(red: Int, green: Int, blue: Int): Int? {
+    if (red + green + blue < 3 * 14) return null
+    val r = red / 255f; val g = green / 255f; val b = blue / 255f
+    val max = maxOf(r, g, b); val min = minOf(r, g, b)
+    val delta = max - min
+    var hue = when {
+        delta == 0f -> 0f
+        max == r -> 60f * (((g - b) / delta) % 6f)
+        max == g -> 60f * (((b - r) / delta) + 2f)
+        else -> 60f * (((r - g) / delta) + 4f)
+    }
+    if (hue < 0f) hue += 360f
+    var saturation = if (max == 0f) 0f else delta / max
+    if (saturation > 0.08f) saturation = (saturation * 1.35f + 0.05f).coerceAtMost(1f)
+    val value = max.coerceIn(0.45f, 0.95f)
+    // HSV -> RGB
+    val c = value * saturation
+    val x = c * (1 - kotlin.math.abs((hue / 60f) % 2f - 1))
+    val m = value - c
+    val (r1, g1, b1) = when ((hue / 60f).toInt().coerceIn(0, 5)) {
+        0 -> Triple(c, x, 0f)
+        1 -> Triple(x, c, 0f)
+        2 -> Triple(0f, c, x)
+        3 -> Triple(0f, x, c)
+        4 -> Triple(x, 0f, c)
+        else -> Triple(c, 0f, x)
+    }
+    fun channel(v: Float) = ((v + m) * 255f).roundToIntSafe()
+    return (0xFF shl 24) or (channel(r1) shl 16) or (channel(g1) shl 8) or channel(b1)
+}
+
+private fun Float.roundToIntSafe(): Int = kotlin.math.round(this).toInt().coerceIn(0, 255)

@@ -50,7 +50,10 @@ object YouTubeWeb {
         }
         .base64Url()
 
-    class ResultPage(val results: List<SearchResult>, val continuation: String?)
+    /** A search's spelling fix: "Showing results for [query]" when [applied], else "Did you mean [query]". */
+    data class Correction(val query: String, val applied: Boolean)
+
+    class ResultPage(val results: List<SearchResult>, val continuation: String?, val correction: Correction? = null)
 
     fun search(query: String, filters: SearchFilters, videosOnly: Boolean): ResultPage =
         parseResults(InnerTube.web("search", JSONObject().put("query", query).put("params", searchParams(filters, if (videosOnly) 1 else 0))))
@@ -61,7 +64,16 @@ object YouTubeWeb {
     internal fun parseResults(root: JSONObject): ResultPage {
         val out = ArrayList<SearchResult>()
         var continuation: String? = null
+        var correction: Correction? = null
         walk(root) { node ->
+            node.optJSONObject("showingResultsForRenderer")?.let { s ->
+                InnerTube.text(s.optJSONObject("correctedQuery")).takeIf { it.isNotBlank() }?.let { correction = Correction(it, applied = true) }
+                return@walk false
+            }
+            node.optJSONObject("didYouMeanRenderer")?.let { d ->
+                InnerTube.text(d.optJSONObject("correctedQuery")).takeIf { it.isNotBlank() }?.let { correction = Correction(it, applied = false) }
+                return@walk false
+            }
             for (key in VIDEO_KEYS) node.optJSONObject(key)?.let { v ->
                 InnerTube.parse(JSONObject().put(key, v)).items.firstOrNull()?.let { out += SearchResult.Video(it) }
                 return@walk false
@@ -88,7 +100,7 @@ object YouTubeWeb {
             node.optJSONObject("continuationItemRenderer")?.let { c -> token(c)?.let { continuation = it }; return@walk false }
             true
         }
-        return ResultPage(out.distinctBy { key(it) }, continuation)
+        return ResultPage(out.distinctBy { key(it) }, continuation, correction)
     }
 
     private fun key(r: SearchResult) = when (r) {
@@ -138,6 +150,13 @@ object YouTubeWeb {
 
     fun channelTab(channelId: String, tab: ChannelTab): TabPage =
         parseTab(InnerTube.web("browse", JSONObject().put("browseId", channelId).put("params", java.net.URLDecoder.decode(tab.params, "UTF-8"))))
+
+    /** `params` of a channel's search tab (the magnifier on a channel page). */
+    private const val CHANNEL_SEARCH_PARAMS = "EgZzZWFyY2jyBgQKAloA"
+
+    /** Videos (and playlists) of one channel matching [query], from the channel's own search tab. */
+    fun channelSearch(channelId: String, query: String): TabPage =
+        parseTab(InnerTube.web("browse", JSONObject().put("browseId", channelId).put("params", CHANNEL_SEARCH_PARAMS).put("query", query)))
 
     fun channelTabMore(continuation: String): TabPage =
         parseTab(InnerTube.web("browse", JSONObject().put("continuation", continuation)))

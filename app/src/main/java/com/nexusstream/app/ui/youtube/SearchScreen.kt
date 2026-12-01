@@ -330,6 +330,12 @@ fun SearchScreen(
                     },
                     unselectedColor = OriginalColors.Chip
                 )
+                // YouTube's spelling help above the results.
+                val correction by YouTubeRepository.searchCorrection.collectAsState()
+                val fix = correction?.takeIf { it.first.equals(active, ignoreCase = true) }?.second
+                if (fix != null && results is FeedState.Data) {
+                    SearchCorrectionRow(fix, original = active, onSearch = { submit(it) })
+                }
                 when (val state = results) {
                     is FeedState.Loading -> OriginalLoading()
                     is FeedState.Error -> OriginalError(state.message, onRetry = { reloadKey++ })
@@ -601,4 +607,34 @@ private fun SearchFiltersSheet(initial: YouTubeWeb.SearchFilters, onApply: (YouT
 @Composable
 private fun FilterLabel(text: String) {
     Text(text, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = OriginalColors.TextSecondary, modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp))
+}
+
+/**
+ * "Showing results for **fixed**" with "Search instead for original" (quoted, so YouTube keeps the
+ * exact words), or "Did you mean **fixed**", as above YouTube's results.
+ */
+@Composable
+private fun SearchCorrectionRow(fix: YouTubeWeb.Correction, original: String, onSearch: (String) -> Unit) {
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+        val lead = if (fix.applied) "Showing results for " else "Did you mean "
+        Text(
+            text = androidx.compose.ui.text.buildAnnotatedString {
+                append(lead)
+                pushStyle(androidx.compose.ui.text.SpanStyle(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic))
+                append(fix.query)
+                pop()
+            },
+            fontSize = 14.sp,
+            color = if (fix.applied) OriginalColors.TextPrimary else OriginalColors.Accent,
+            modifier = if (fix.applied) Modifier else Modifier.clickable { onSearch(fix.query) }
+        )
+        if (fix.applied) {
+            Text(
+                text = "Search instead for $original",
+                fontSize = 13.sp,
+                color = OriginalColors.Accent,
+                modifier = Modifier.padding(top = 2.dp).clickable { onSearch("\"$original\"") }
+            )
+        }
+    }
 }

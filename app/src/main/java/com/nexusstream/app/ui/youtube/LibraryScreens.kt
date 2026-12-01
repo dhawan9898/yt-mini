@@ -28,6 +28,9 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PauseCircle
 import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.PlaylistPlay
@@ -356,6 +359,7 @@ fun LocalPlaylistScreen(
     val playlist = playlists.firstOrNull { it.id == route.id }
     var showRename by remember { mutableStateOf(false) }
     var showDelete by remember { mutableStateOf(false) }
+    var showPrivacy by remember { mutableStateOf(false) }
 
     // The playlist was deleted: leave the page.
     LaunchedEffect(playlist == null) { if (playlist == null) nav.back() }
@@ -366,6 +370,20 @@ fun LocalPlaylistScreen(
         onBack = nav.back,
         miniPlayer = miniPlayer,
         actions = {
+            // Visibility of a playlist on the account (Public / Unlisted / Private), as on YouTube.
+            if (playlist.remoteId.isNotEmpty()) {
+                IconButton(onClick = { showPrivacy = true }) {
+                    Icon(
+                        when (playlist.privacy) {
+                            "PUBLIC" -> Icons.Outlined.Public
+                            "UNLISTED" -> Icons.Outlined.Link
+                            else -> Icons.Outlined.Lock
+                        },
+                        "Visibility: ${privacyLabel(playlist.privacy)}",
+                        tint = OriginalColors.TextPrimary
+                    )
+                }
+            }
             IconButton(onClick = { showRename = true }) { Icon(Icons.Outlined.Edit, "Rename", tint = OriginalColors.TextPrimary) }
             IconButton(onClick = { showDelete = true }) { Icon(Icons.Outlined.Delete, "Delete playlist", tint = OriginalColors.TextPrimary) }
         }
@@ -423,6 +441,45 @@ fun LocalPlaylistScreen(
         }
     }
 
+    if (showPrivacy) {
+        AlertDialog(
+            onDismissRequest = { showPrivacy = false },
+            containerColor = OriginalColors.Sheet,
+            title = { Text("Visibility", color = OriginalColors.TextPrimary) },
+            text = {
+                Column {
+                    LibraryRepository.PLAYLIST_PRIVACY.forEach { option ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    LibraryRepository.setPlaylistPrivacy(playlist.id, option)
+                                    showPrivacy = false
+                                }
+                                .padding(vertical = 10.dp)
+                        ) {
+                            androidx.compose.material3.RadioButton(selected = playlist.privacy == option, onClick = null)
+                            Spacer(Modifier.width(12.dp))
+                            Column {
+                                Text(privacyLabel(option), color = OriginalColors.TextPrimary)
+                                Text(
+                                    when (option) {
+                                        "PUBLIC" -> "Anyone can search for and view"
+                                        "UNLISTED" -> "Anyone with the link can view"
+                                        else -> "Only you can view"
+                                    },
+                                    color = OriginalColors.TextSecondary,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showPrivacy = false }) { Text("Close", color = OriginalColors.Accent) } }
+        )
+    }
     if (showRename) {
         TextInputDialog(
             title = "Rename playlist",
@@ -628,4 +685,10 @@ internal fun ConfirmDialog(
         confirmButton = { TextButton(onClick = onConfirm) { Text(confirmLabel, color = OriginalColors.Accent) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = OriginalColors.TextSecondary) } }
     )
+}
+
+private fun privacyLabel(privacy: String): String = when (privacy) {
+    "PUBLIC" -> "Public"
+    "UNLISTED" -> "Unlisted"
+    else -> "Private"
 }

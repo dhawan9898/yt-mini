@@ -243,6 +243,11 @@ object AccountApi {
         playlistId, JSONObject().put("action", "ACTION_SET_PLAYLIST_NAME").put("playlistName", name)
     )
 
+    /** Sets who can see a playlist: "PUBLIC", "UNLISTED" or "PRIVATE". */
+    fun setPrivacy(playlistId: String, privacy: String) = edit(
+        playlistId, JSONObject().put("action", "ACTION_SET_PLAYLIST_PRIVACY").put("playlistPrivacy", privacy)
+    )
+
     /** Uses the add/remove request YouTube itself attached to a "Save to playlist" option. */
     fun toggle(option: AccountPlaylist, videoId: String) {
         requireSignedIn()

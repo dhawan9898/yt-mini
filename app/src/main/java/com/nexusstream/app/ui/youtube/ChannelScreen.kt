@@ -22,6 +22,12 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.ui.focus.focusRequester
+import com.nexusstream.app.ui.theme.GlassIconButton as IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -212,7 +218,88 @@ fun ChannelScreen(
     }
 
     val title = (page as? FeedState.Data)?.value?.name ?: route.name
-    PageScaffold(title = title, onBack = nav.back, miniPlayer = miniPlayer, music = route.music) {
+    // Search inside this channel (the magnifier in the top bar), as on YouTube's channel pages.
+    var searching by remember(route.url) { mutableStateOf(false) }
+    var searchText by remember(route.url) { mutableStateOf("") }
+    var searchQuery by remember(route.url) { mutableStateOf<String?>(null) }
+    var searchResults by remember(route.url) { mutableStateOf<FeedState<List<MediaItemModel>>?>(null) }
+    LaunchedEffect(searchQuery) {
+        val q = searchQuery ?: return@LaunchedEffect
+        searchResults = FeedState.Loading
+        val url = (page as? FeedState.Data)?.value?.url ?: route.url
+        searchResults = YouTubeRepository.channelSearch(url, q).fold(
+            onSuccess = { FeedState.Data(it.videos) },
+            onFailure = { FeedState.Error(com.nexusstream.app.ui.components.FriendlyError.message(it)) }
+        )
+    }
+    androidx.activity.compose.BackHandler(enabled = searching) {
+        searching = false
+        searchText = ""
+        searchQuery = null
+        searchResults = null
+    }
+    PageScaffold(
+        title = title,
+        onBack = nav.back,
+        miniPlayer = miniPlayer,
+        music = route.music,
+        actions = {
+            if (!route.music && !searching) {
+                IconButton(onClick = { searching = true }) {
+                    Icon(Icons.Outlined.Search, "Search this channel", tint = OriginalColors.TextPrimary)
+                }
+            }
+        },
+        header = if (searching) ({
+            val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+            LaunchedEffect(Unit) { focus.requestFocus() }
+            androidx.compose.foundation.text.BasicTextField(
+                value = searchText,
+                onValueChange = { searchText = it },
+                singleLine = true,
+                textStyle = androidx.compose.ui.text.TextStyle(color = OriginalColors.TextPrimary, fontSize = 16.sp),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(OriginalColors.TextPrimary),
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = {
+                    searchText.trim().takeIf { it.isNotEmpty() }?.let { searchQuery = it }
+                }),
+                decorationBox = { inner ->
+                    Box(contentAlignment = Alignment.CenterStart) {
+                        if (searchText.isEmpty()) Text("Search $title", color = OriginalColors.TextSecondary, fontSize = 16.sp, maxLines = 1)
+                        inner()
+                    }
+                },
+                modifier = Modifier.weight(1f).focusRequester(focus)
+            )
+            IconButton(onClick = {
+                searching = false
+                searchText = ""
+                searchQuery = null
+                searchResults = null
+            }) { Icon(Icons.Outlined.Close, "Close search", tint = OriginalColors.TextPrimary) }
+        }) else null
+    ) {
+        val results = searchResults
+        if (results != null) {
+            when (results) {
+                is FeedState.Loading -> OriginalLoading()
+                is FeedState.Error -> OriginalError(results.message, onRetry = { val q = searchQuery; searchQuery = null; searchQuery = q })
+                is FeedState.Data -> if (results.value.isEmpty()) {
+                    com.nexusstream.app.ui.components.OriginalEmptyState("No results", "This channel has no videos matching \"${searchQuery.orEmpty()}\".")
+                } else {
+                    LazyColumn(
+                        contentPadding = PaddingValues(top = 8.dp, bottom = 96.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        items(results.value, key = { "cs_${it.id}" }) { video ->
+                            YouTubeVideoCard(item = video, onClick = { onSelectVideo(video, listOf(video)) })
+                        }
+                    }
+                }
+            }
+            return@PageScaffold
+        }
         when (val state = page) {
             is FeedState.Loading -> OriginalLoading()
             is FeedState.Error -> OriginalError(state.message, onRetry = { reloadKey++ })

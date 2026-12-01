@@ -22,6 +22,8 @@ sealed interface Route {
     data object TimeWatched : Route
     /** Your clips: clips saved on this device, plus a link to the account's own clips. */
     data object Clips : Route
+    /** Several live streams at once (up to four), one of them audible. */
+    data class Multiview(val items: List<MediaItemModel>) : Route
     /** An account page YouTube serves by browse id (Your clips "FEclips", Your movies "FEstorefront"). */
     data class AccountFeed(val browseId: String, val title: String, val emptyMessage: String) : Route
     /**

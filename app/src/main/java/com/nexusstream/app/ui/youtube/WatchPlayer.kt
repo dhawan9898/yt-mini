@@ -22,6 +22,10 @@ import androidx.compose.material.icons.outlined.LockOpen
 import com.nexusstream.app.data.InnerTube
 import com.nexusstream.app.data.WatchExtras
 import com.nexusstream.app.ui.components.FrameGrabber
+import com.nexusstream.app.ui.components.seekSemantics
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -185,10 +189,14 @@ fun WatchPlayerViewport(
     // Ambient mode samples the picture itself every couple of seconds, like YouTube's glow.
     val sampled by FrameGrabber.ambient.collectAsState()
     val playingNow by rememberUpdatedState(state.isPlaying)
+    val glowContext = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(ambientMode, item.id) {
-        // The last glow stays until the new video's first picture is sampled, so it never flashes.
-        // Also in fullscreen, where it colours the bars beside the picture.
-        while (ambientMode) {
+        if (!ambientMode) return@LaunchedEffect
+        // A colour at once: the thumbnail's, until the first frame of the picture is sampled
+        // (it also stands in for audio-only playback and frames that can't be read).
+        FrameGrabber.thumbnailColor(glowContext, item.artworkUrl)?.let { FrameGrabber.ambient.value = it }
+        // Then the picture itself, also in fullscreen, where it colours the bars beside it.
+        while (true) {
             FrameGrabber.averageColor()?.let { FrameGrabber.ambient.value = it }
             delay(if (playingNow) 1000 else 4000)
         }
@@ -252,6 +260,17 @@ fun WatchPlayerViewport(
     Box(
         modifier = modifier
             .background(Color.Black)
+            // TalkBack: the double-tap seek and tap-to-pause gestures as named actions.
+            .then(
+                if (controlsEnabled) Modifier.semantics {
+                    contentDescription = "Video player: ${item.title}"
+                    customActions = listOf(
+                        androidx.compose.ui.semantics.CustomAccessibilityAction("Rewind $seekSeconds seconds") { seekBy(-seekSeconds * 1000L); true },
+                        androidx.compose.ui.semantics.CustomAccessibilityAction("Forward $seekSeconds seconds") { seekBy(seekSeconds * 1000L); true },
+                        androidx.compose.ui.semantics.CustomAccessibilityAction(if (state.isPlaying) "Pause" else "Play") { playbackService.togglePlayPause(); true }
+                    )
+                } else Modifier
+            )
             .then(
                 if (ambientMode) {
                     Modifier.drawBehind {
@@ -273,6 +292,8 @@ fun WatchPlayerViewport(
         VideoSurface(
             player = playbackService.getPlayer(),
             fill = fillScreen,
+            // Clear around the picture under ambient mode, so the glow behind shows in the bars.
+            background = if (ambientMode) Color.Transparent else Color.Black,
             modifier = Modifier.fillMaxSize()
         )
 
@@ -958,7 +979,7 @@ private fun PlayerCircleButton(size: androidx.compose.ui.unit.Dp, onClick: () ->
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(CircleShape)
             .background(Color.Black.copy(alpha = if (pressed) 0.55f else 0.35f))
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+            .clickable(interactionSource = interaction, indication = null, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) { content() }
 }
@@ -992,6 +1013,7 @@ private fun YouTubeSeekBar(
     )
     androidx.compose.foundation.Canvas(
         modifier = modifier
+            .seekSemantics("Video progress", fraction) { target -> onScrub(target); onScrubEnd() }
             .pointerInput(Unit) {
                 detectTapGestures { offset -> onScrub((offset.x / size.width).coerceIn(0f, 1f)); onScrubEnd() }
             }

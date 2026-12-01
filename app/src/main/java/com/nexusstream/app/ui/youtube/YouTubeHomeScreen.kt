@@ -469,15 +469,33 @@ fun YouTubeHomeScreen(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     modifier = Modifier.fillMaxSize()
                                 ) {
-                                    items(visible.distinctBy { it.id }, key = { "yt_${it.id}" }) { video ->
-                                        YouTubeVideoCard(
-                                            item = video,
-                                            onClick = { onSelectVideo(video, visible) },
-                                            onChannelClick = video.channelUrl.takeIf { it.isNotBlank() }
-                                                ?.let { { nav.openChannelOf(video) } },
-                                            previewing = previewAllowed && video.id == previewId,
-                                            modifier = Modifier.animateItem()
-                                        )
+                                    val cells = visible.distinctBy { it.id }
+                                    // YouTube's Home mixes shelves into the feed: Shorts, Live now and
+                                    // Posts from your channels (on "All" only; topic feeds stay plain).
+                                    val withShelves = selectedCategory == "All"
+                                    fun videoCells(from: Int, until: Int) {
+                                        val slice = cells.subList(from.coerceAtMost(cells.size), until.coerceAtMost(cells.size))
+                                        items(slice, key = { "yt_${it.id}" }) { video ->
+                                            YouTubeVideoCard(
+                                                item = video,
+                                                onClick = { onSelectVideo(video, visible) },
+                                                onChannelClick = video.channelUrl.takeIf { it.isNotBlank() }
+                                                    ?.let { { nav.openChannelOf(video) } },
+                                                previewing = previewAllowed && video.id == previewId,
+                                                modifier = Modifier.animateItem()
+                                            )
+                                        }
+                                    }
+                                    if (withShelves) {
+                                        videoCells(0, SHORTS_SHELF_AFTER)
+                                        item(key = "shelf_shorts", span = { GridItemSpan(maxLineSpan) }) { HomeShortsShelf(onOpenShorts = { selectTab(1) }) }
+                                        videoCells(SHORTS_SHELF_AFTER, LIVE_SHELF_AFTER)
+                                        item(key = "shelf_live", span = { GridItemSpan(maxLineSpan) }) { HomeLiveShelf(nav, onSelectVideo) }
+                                        videoCells(LIVE_SHELF_AFTER, POSTS_SHELF_AFTER)
+                                        item(key = "shelf_posts", span = { GridItemSpan(maxLineSpan) }) { HomePostsShelf(nav, onSelectVideo) }
+                                        videoCells(POSTS_SHELF_AFTER, cells.size)
+                                    } else {
+                                        videoCells(0, cells.size)
                                     }
                                     if (loadingMore) {
                                         item(key = "loading_more", span = { GridItemSpan(maxLineSpan) }) {
@@ -568,6 +586,8 @@ fun YouTubeHomeScreen(
                     onTogglePlay = onTogglePlayPause,
                     onClose = onClosePlayer,
                     backdrop = backdrop,
+                    // A docked video shows its live picture in the bar (Settings: floating mini player off).
+                    videoPlayer = if (homeVideoMode && playbackService != null) playbackService.getPlayer() else null,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                 )
             }

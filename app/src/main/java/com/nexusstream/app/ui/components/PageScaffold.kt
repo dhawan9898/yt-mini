@@ -73,7 +73,9 @@ class MiniPlayerHooks(
     val onTogglePlay: () -> Unit,
     val onClose: (() -> Unit)? = null,
     /** Set while a video plays: pages then show the floating picture-in-picture window, as the home screen does. */
-    val floating: FloatingHooks? = null
+    val floating: FloatingHooks? = null,
+    /** A video minimised into the docked bar (floating window off): the bar shows its live picture. */
+    val videoPlayer: androidx.media3.common.Player? = null
 )
 
 /** The floating window reads the player state itself, so pages never recompose on position ticks. */
@@ -162,6 +164,7 @@ fun PageScaffold(
                         onTogglePlay = miniPlayer.onTogglePlay,
                         onClose = miniPlayer.onClose,
                         backdrop = backdrop,
+                        videoPlayer = miniPlayer.videoPlayer,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
                     )
                 }

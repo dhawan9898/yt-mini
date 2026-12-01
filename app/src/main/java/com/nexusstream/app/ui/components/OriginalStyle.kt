@@ -174,7 +174,9 @@ fun OriginalMiniPlayer(
     onTogglePlay: () -> Unit,
     modifier: Modifier = Modifier,
     onClose: (() -> Unit)? = null,
-    backdrop: HazeState? = null
+    backdrop: HazeState? = null,
+    /** A video playing minimised: its live picture replaces the artwork (16:9), as in YouTube's mini player. */
+    videoPlayer: androidx.media3.common.Player? = null
 ) {
     val currentOnExpand by rememberUpdatedState(onExpand)
     val currentOnClose by rememberUpdatedState(onClose)
@@ -234,11 +236,13 @@ fun OriginalMiniPlayer(
         ) {
             Box(
                 modifier = Modifier
-                    .size(42.dp)
+                    .then(if (videoPlayer != null) Modifier.size(width = 76.dp, height = 43.dp) else Modifier.size(42.dp))
                     .clip(RoundedCornerShape(10.dp))
                     .background(item.dominantColor)
             ) {
-                if (item.artworkUrl.isNotEmpty()) {
+                if (videoPlayer != null) {
+                    VideoSurface(player = videoPlayer, fill = true, modifier = Modifier.fillMaxSize())
+                } else if (item.artworkUrl.isNotEmpty()) {
                     AsyncImage(
                         model = item.artworkUrl,
                         contentDescription = item.title,

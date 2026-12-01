@@ -321,7 +321,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
      * A small extra player for [ShortsPlayers]: short buffers (little memory), loops by itself, and
      * takes audio focus only while it plays. Owned and released by whoever creates it.
      */
-    fun createShortsPlayer(): ExoPlayer {
+    fun createShortsPlayer(handleAudioFocus: Boolean = true): ExoPlayer {
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(/* min */ 2_500, /* max */ 15_000, /* start */ 500, /* after stall */ 1_000)
             .setPrioritizeTimeOverSizeThresholds(true)
@@ -330,11 +330,21 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
             .setLoadControl(loadControl)
             .setAudioAttributes(
                 AudioAttributes.Builder().setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).setUsage(C.USAGE_MEDIA).build(),
-                /* handleAudioFocus = */ true
+                // Multiview runs several at once: they must not take audio focus from each other.
+                handleAudioFocus
             )
             .setHandleAudioBecomingNoisy(true)
             .build()
             .also { it.repeatMode = Player.REPEAT_MODE_ONE }
+    }
+
+    /** A live stream's source for a Multiview tile: its HLS playlist from the live edge, else the separate streams. */
+    fun buildLiveSource(resolved: ResolvedStream, id: String): MediaSource? {
+        resolved.hlsUrl?.let { hls ->
+            return HlsMediaSource.Factory(adBlockPipeline.createDataSourceFactory()).setLoadErrorHandlingPolicy(loadPolicy)
+                .createMediaSource(MediaItem.Builder().setMediaId(id).setUri(hls).build())
+        }
+        return buildShortSource(resolved, id)
     }
 
     /** The video + audio source of a short, from the same data sources and link policy as normal playback. */

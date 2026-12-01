@@ -27,7 +27,14 @@ enum class NotifyLevel { NONE, PERSONALIZED, ALL }
  * A playlist. Items keep the order they were added in. [remoteId] is the YouTube playlist id once
  * the playlist exists on the signed-in account (edits are then mirrored there).
  */
-data class Playlist(val id: String, val name: String, val items: List<MediaItemModel>, val remoteId: String = "")
+data class Playlist(
+    val id: String,
+    val name: String,
+    val items: List<MediaItemModel>,
+    val remoteId: String = "",
+    /** YouTube visibility of an account playlist: "PUBLIC", "UNLISTED" or "PRIVATE" (empty: on this device only). */
+    val privacy: String = ""
+)
 
 /**
  * Small on-device library: saved items, play history and finished downloads,
@@ -346,7 +353,7 @@ object LibraryRepository {
         persistPlaylists()
         remote("Couldn't create \"${playlist.name}\" on your account; it is saved on this device") {
             val remoteId = AccountApi.createPlaylist(playlist.name, items.map { it.id })
-            updatePlaylist(playlist.id) { it.copy(remoteId = remoteId) }
+            updatePlaylist(playlist.id) { it.copy(remoteId = remoteId, privacy = "PRIVATE") }
         }
         return playlist
     }
@@ -360,6 +367,18 @@ object LibraryRepository {
             updatePlaylist(id) { it.copy(name = old.name) }
         }) { AccountApi.rename(old.remoteId, trimmed) }
     }
+
+    /** Changes who can see an account playlist (Public / Unlisted / Private), mirrored to YouTube. */
+    fun setPlaylistPrivacy(id: String, privacy: String) {
+        val old = _playlists.value.firstOrNull { it.id == id } ?: return
+        if (old.remoteId.isEmpty() || privacy !in PLAYLIST_PRIVACY || privacy == old.privacy) return
+        updatePlaylist(id) { it.copy(privacy = privacy) }
+        remote("Couldn't change who can see \"${old.name}\"", key = "privacy:$id", undo = {
+            updatePlaylist(id) { it.copy(privacy = old.privacy) }
+        }) { AccountApi.setPrivacy(old.remoteId, privacy) }
+    }
+
+    val PLAYLIST_PRIVACY = listOf("PUBLIC", "UNLISTED", "PRIVATE")
 
     fun deletePlaylist(id: String) {
         val old = _playlists.value.firstOrNull { it.id == id } ?: return
@@ -441,6 +460,7 @@ object LibraryRepository {
                     .put("id", playlist.id)
                     .put("name", playlist.name)
                     .put("remote", playlist.remoteId)
+                    .put("privacy", playlist.privacy)
                     .put("items", JSONArray(playlist.items.map(::toJson)))
             })
             store.edit().putString("playlists", json.toString()).apply()
@@ -450,7 +470,7 @@ object LibraryRepository {
     private fun readPlaylists(json: String?): List<Playlist> = runCatching {
         val arr = JSONArray(json ?: "[]")
         (0 until arr.length()).map { arr.getJSONObject(it) }.map { o ->
-            Playlist(o.getString("id"), o.getString("name"), read(o.getJSONArray("items").toString()), o.optString("remote"))
+            Playlist(o.getString("id"), o.getString("name"), read(o.getJSONArray("items").toString()), o.optString("remote"), o.optString("privacy"))
         }
     }.getOrDefault(emptyList())
 
@@ -807,11 +827,11 @@ object LibraryRepository {
         val byRemote = _playlists.value.filter { it.remoteId.isNotEmpty() }.associateBy { it.remoteId }
         val pulled = remote.map { r ->
             val items = keepLocal(AccountApi.playlistEntries(r.id))
-            byRemote[r.id]?.copy(name = r.title, items = items) ?: Playlist("yt:${r.id}", r.title, items, r.id)
+            byRemote[r.id]?.copy(name = r.title, items = items, privacy = r.privacy) ?: Playlist("yt:${r.id}", r.title, items, r.id, r.privacy)
         }
         // Playlists that only live on this device go up to the account.
         val pushed = _playlists.value.filter { it.remoteId.isEmpty() }.map { local ->
-            runCatching { local.copy(remoteId = AccountApi.createPlaylist(local.name, local.items.map { it.id })) }
+            runCatching { local.copy(remoteId = AccountApi.createPlaylist(local.name, local.items.map { it.id }), privacy = "PRIVATE") }
                 .getOrDefault(local)
         }
         _playlists.value = pulled + pushed
