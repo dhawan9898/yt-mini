@@ -226,6 +226,9 @@ private fun levelLabel(level: NotifyLevel) = when (level) {
     NotifyLevel.ALL -> "All"
 }
 
+private val QUIET_OPTIONS = listOf("Off" to (-1 to 7 * 60)) +
+    listOf(21 * 60 to 7 * 60, 22 * 60 to 7 * 60, 23 * 60 to 8 * 60, 0 to 6 * 60).map { (s, e) -> "${Bedtime.label(s)} – ${Bedtime.label(e)}" to (s to e) }
+
 /** Upload notifications on/off, per-channel bell level, take-a-break and bedtime reminders. */
 @Composable
 fun NotificationSettingsScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
@@ -329,6 +332,30 @@ fun NotificationSettingsScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
                     labels = BEDTIME_OPTIONS.map { it.first },
                     selected = BEDTIME_OPTIONS.firstOrNull { it.second == bedtime }?.first ?: "Off",
                     onSelect = { label -> LibraryRepository.setBedtimeMinute(BEDTIME_OPTIONS.first { it.first == label }.second) },
+                    unselectedColor = OriginalColors.Chip
+                )
+                Spacer(modifier = Modifier.height(24.dp))
+            }
+
+            item(key = "h_quiet") { Header("Quiet hours") }
+            item(key = "quiet") {
+                val quietStart by com.nexusstream.app.data.AppSettings.quietStartMinute.collectAsState()
+                val quietEnd by com.nexusstream.app.data.AppSettings.quietEndMinute.collectAsState()
+                Text(
+                    "New-upload notifications arrive silently during these hours (they still show in the inbox).",
+                    fontSize = 12.sp,
+                    color = OriginalColors.TextSecondary,
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+                OriginalFilterChips(
+                    labels = QUIET_OPTIONS.map { it.first },
+                    selected = QUIET_OPTIONS.firstOrNull { it.second == quietStart to quietEnd }?.first
+                        ?: if (quietStart < 0) "Off" else "${Bedtime.label(quietStart)} – ${Bedtime.label(quietEnd)}",
+                    onSelect = { label ->
+                        QUIET_OPTIONS.firstOrNull { it.first == label }?.second?.let { (start, end) ->
+                            com.nexusstream.app.data.AppSettings.setQuietHours(start, end)
+                        }
+                    },
                     unselectedColor = OriginalColors.Chip
                 )
                 Spacer(modifier = Modifier.height(24.dp))

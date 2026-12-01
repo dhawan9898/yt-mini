@@ -329,6 +329,7 @@ fun NexusApp() {
     // video surface currently shows the picture; pausing, audio-only music or closing the player
     // lets the screen time out normally again.
     val keepAwake = isPlayingState && videoMode
+    val floatingMiniPlayerPref by AppSettings.floatingMiniPlayer.collectAsState()
     val hostWindow = remember(context) { context.hostActivity()?.window }
     DisposableEffect(keepAwake, hostWindow) {
         if (keepAwake) hostWindow?.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -433,7 +434,7 @@ fun NexusApp() {
         onExpand = expandPlayer,
         onTogglePlay = { activeService?.togglePlayPause() },
         onClose = closePlayer,
-        floating = if (activeService != null && videoMode)
+        floating = if (activeService != null && videoMode && floatingMiniPlayerPref)
             com.nexusstream.app.ui.components.FloatingHooks(activeService) else null
     )
     // Music tracks (albums, artist pages) play as audio in the now-playing screen.
@@ -591,6 +592,11 @@ fun NexusApp() {
                                     is Route.SignIn -> GoogleSignInScreen(nav)
                                     is Route.Upload -> UploadScreen(nav, miniPlayer)
                                     is Route.TimeWatched -> TimeWatchedScreen(nav, miniPlayer)
+                                    is Route.Clips -> com.nexusstream.app.ui.youtube.ClipsScreen(nav, onPlayClip = { clip ->
+                                        currentMode = AppMode.YOUTUBE_VIDEO
+                                        activeService?.playClip(clip.item, clip.startMs, clip.endMs)
+                                        currentScreen = AppScreen.WATCH
+                                    }, miniPlayer = miniPlayer)
                                     is Route.AccountFeed -> AccountFeedScreen(route, nav, playVideo, miniPlayer)
                                     is Route.MusicBrowse -> MusicBrowseScreen(route, nav, playTrack, miniPlayer) { fallback ->
                                         when (fallback) {

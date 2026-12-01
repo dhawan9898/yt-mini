@@ -89,6 +89,25 @@ object LyricsRepository {
         durationMs: Long = 0L,
         videoId: String? = null
     ): Result<Lyrics> = withContext(Dispatchers.IO) {
+        val key = "${videoId.orEmpty()}|$title|$artist"
+        cache[key]?.let { return@withContext Result.success(it) }
+        fetchUncached(title, artist, durationMs, videoId).onSuccess { lyrics ->
+            synchronized(cache) {
+                if (cache.size >= 24) cache.keys.firstOrNull()?.let { cache.remove(it) }
+                cache[key] = lyrics
+            }
+        }
+    }
+
+    /** Recent results: Now playing and the lock-screen line ask for the same song at the same time. */
+    private val cache = java.util.Collections.synchronizedMap(LinkedHashMap<String, Lyrics>())
+
+    private fun fetchUncached(
+        title: String,
+        artist: String,
+        durationMs: Long,
+        videoId: String?
+    ): Result<Lyrics> = run {
         runCatching {
             // YT Music's own live lyrics from the label come first, as in the app.
             videoId?.let { YouTubeRepository.musicTimedLyrics(it) }?.let { (lines, source) ->

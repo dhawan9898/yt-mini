@@ -167,6 +167,22 @@ fun SettingsScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
                 SwitchRow("Ambient mode", "Glow around the video player that follows the picture's colours", ambientMode) { AppSettings.setAmbientMode(it) }
             }
 
+            item(key = "mini_player_style") {
+                val floatingMini by AppSettings.floatingMiniPlayer.collectAsState()
+                SwitchRow(
+                    "Floating mini player",
+                    "A minimised video floats as a small window you can move and resize. Off: it docks in the bar above the tabs, as on YouTube",
+                    floatingMini
+                ) { AppSettings.setFloatingMiniPlayer(it) }
+            }
+            item(key = "lock_screen_lyrics") {
+                val lockLyrics by AppSettings.lockScreenLyrics.collectAsState()
+                SwitchRow(
+                    "Lyrics on the lock screen",
+                    "While a song with time-synced lyrics plays, the line being sung shows in the notification and on the lock screen",
+                    lockLyrics
+                ) { AppSettings.setLockScreenLyrics(it) }
+            }
             item(key = "haptics") {
                 SwitchRow("Haptic feedback", "A light vibration on taps, seeks and when switching apps", haptics) { AppSettings.setHapticsEnabled(it) }
             }

@@ -184,6 +184,39 @@ internal class AutoLibrary(
         override fun addMediaItems(mediaItems: MutableList<MediaItem>) {
             if (!play(mediaItems.map { it.mediaId }, 0)) super.addMediaItems(mediaItems)
         }
+
+        // Lyrics on the lock screen: while a synced line is being sung it takes the artist line of
+        // the metadata the session shows (notification, lock screen, Auto, Wear).
+        private val listeners = java.util.concurrent.CopyOnWriteArraySet<Player.Listener>()
+
+        init {
+            service.lyricsListener = {
+                val metadata = mediaMetadata
+                val events = Player.Events(
+                    androidx.media3.common.FlagSet.Builder().add(Player.EVENT_MEDIA_METADATA_CHANGED).build()
+                )
+                listeners.forEach { listener ->
+                    listener.onMediaMetadataChanged(metadata)
+                    listener.onEvents(this, events)
+                }
+            }
+        }
+
+        override fun addListener(listener: Player.Listener) {
+            listeners.add(listener)
+            super.addListener(listener)
+        }
+
+        override fun removeListener(listener: Player.Listener) {
+            listeners.remove(listener)
+            super.removeListener(listener)
+        }
+
+        override fun getMediaMetadata(): MediaMetadata {
+            val base = super.getMediaMetadata()
+            val line = service.lyricLine ?: return base
+            return base.buildUpon().setArtist(line).setSubtitle(line).build()
+        }
     }
 
     private fun itemsFor(parentId: String): List<MediaItemModel> = when {

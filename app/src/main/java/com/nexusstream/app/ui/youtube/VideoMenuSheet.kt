@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.FileDownload
@@ -145,6 +146,21 @@ fun VideoMenuSheet(
             }
             MenuRow(Icons.Outlined.Block, "Don't recommend channel") {
                 LibraryRepository.hideChannel(item.artistOrChannel, item.id)
+                onDismiss()
+            }
+            MenuRow(Icons.Outlined.Flag, "Report") {
+                // Reports go through YouTube's own signed-in form; the video's page has the Report entry.
+                // Opened in a browser, not back in this app (which handles YouTube links itself).
+                val open = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(item.watchUrl)).apply {
+                    selector = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_BROWSER)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                val opened = runCatching { context.startActivity(open) }.isSuccess
+                Toast.makeText(
+                    context,
+                    if (opened) "Use \"Report\" in the video's menu on youtube.com" else "No browser found to open the report page",
+                    Toast.LENGTH_LONG
+                ).show()
                 onDismiss()
             }
         }

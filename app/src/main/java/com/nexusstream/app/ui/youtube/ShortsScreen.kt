@@ -51,6 +51,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -428,6 +432,10 @@ private fun ShortPage(
             )
         }
 
+        if (isActive && started && slot != null && error == null) {
+            ShortSeekBar(slot.player, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bottomInset))
+        }
+
         // Bottom gradient so the text stays readable over bright videos.
         Box(
             modifier = Modifier
@@ -549,6 +557,73 @@ private fun ShortPage(
     if (showSave) AddToPlaylistSheet(item = item, onDismiss = { showSave = false })
     if (showComments) ShortComments(item, onDismiss = { showComments = false })
 }
+
+/**
+ * The thin progress line along the bottom of a playing short, as on YouTube Shorts. Drag along it
+ * to scrub (it thickens and shows the time); letting go seeks there. The line is drawn from the
+ * player's position while drawing, so it moves without recomposing the page.
+ */
+@OptIn(UnstableApi::class)
+@Composable
+private fun ShortSeekBar(player: androidx.media3.exoplayer.ExoPlayer, modifier: Modifier = Modifier) {
+    val fraction = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    var drag by remember { mutableStateOf<Float?>(null) }
+    LaunchedEffect(player) {
+        while (true) {
+            val duration = player.duration
+            if (drag == null && duration > 0) fraction.floatValue = (player.currentPosition.toFloat() / duration).coerceIn(0f, 1f)
+            kotlinx.coroutines.delay(100)
+        }
+    }
+    val dragging = drag != null
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(28.dp)
+            .pointerInput(player) {
+                detectHorizontalDragGestures(
+                    onDragStart = { offset -> drag = (offset.x / size.width).coerceIn(0f, 1f) },
+                    onDragEnd = {
+                        drag?.let { f ->
+                            val duration = player.duration
+                            if (duration > 0) player.seekTo((f * duration).toLong())
+                            fraction.floatValue = f
+                        }
+                        drag = null
+                    },
+                    onDragCancel = { drag = null },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        drag = (change.position.x / size.width).coerceIn(0f, 1f)
+                    }
+                )
+            }
+    ) {
+        if (dragging) {
+            val duration = player.duration.coerceAtLeast(0L)
+            Text(
+                text = "${formatVideoDuration(((drag ?: 0f) * duration).toLong())} / ${formatVideoDuration(duration)}",
+                color = Color.White,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.align(Alignment.TopCenter).offset(y = (-36).dp)
+            )
+        }
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .height(if (dragging) 5.dp else 2.dp)
+                .background(Color.White.copy(alpha = 0.3f))
+                .drawBehind {
+                    val f = drag ?: fraction.floatValue
+                    drawRect(if (dragging) Color.White else OriginalRed, size = androidx.compose.ui.geometry.Size(size.width * f, size.height))
+                }
+        )
+    }
+}
+
+private val OriginalRed = com.nexusstream.app.ui.components.OriginalColors.Red
 
 /** The small number under a Shorts action icon. */
 @Composable

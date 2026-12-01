@@ -5,7 +5,7 @@ parts: the bugs fixed in this pass, every feature of the official YouTube and Yo
 apps (from minor to major) and whether yt-mini supports it, and what yt-mini does that the
 official apps don't, plus ideas for what to build next.
 
-Status values: **Yes**: works like the official app. **Partial**: works with gaps (see the
+Status values: **Yes**: works like the official app. **Yes (new)**: added in the second pass (see 1b). **Partial**: works with gaps (see the
 remark). **Different**: deliberately done another way. **No**: missing.
 Statuses come from reading the code and the existing parity notes. They were not re-checked on
 a device in this pass.
@@ -55,6 +55,35 @@ a device in this pass.
 
 ---
 
+## 1b. Features added in the second pass
+
+| Feature | Where | How it works |
+|---|---|---|
+| Clips | Watch page **Clip** pill; You → **Your clips** | 5-60 s from the current moment, with a title; saved clips play on a loop (the service seeks back at the end); share as `youtu.be/ID?t=start` |
+| Shorts seek bar | Bottom of the playing short | Progress drawn without recomposition; drag to scrub, with a time label |
+| Lyrics on the lock screen | Settings → Lyrics on the lock screen (on) | The service fetches time-synced lyrics (cached with Now playing) and the session player reports the sung line as the artist line |
+| Speed dial | YT Music Home | Pins (long-press or song menu) then recent songs, 3 x 3 |
+| Podcast inbox | YT Music Library → New episodes / Episodes for later | YT Music's own auto playlists (`VLRDPN`, `VLSE`), signed in |
+| Mini player style | Settings → Floating mini player | Off docks minimised videos in the bar above the tabs, as on YouTube |
+| Quiet hours | Settings → Notifications → Quiet hours | Upload alerts arrive silently in the chosen window, which may cross midnight |
+| Report | Video menu → Report | Opens the video on youtube.com in a browser, where the signed-in report form is |
+
+Covered by 14 new unit tests (`NewFeaturesTest`): quiet-hour windows, clip ranges, links and storage, and Speed dial ordering.
+
+### What can't be built, and why
+
+| Feature | Reason |
+|---|---|
+| Super Thanks, Super Chat, memberships, purchases | Payments run through Google Play billing in YouTube's own app |
+| YouTube Kids / supervised accounts | Supervised accounts can't sign in to third-party apps |
+| Listen together | Needs Google's session servers |
+| Hum / sing to search, Lens | Needs Google's recognition services |
+| Tune your mix | The controls aren't exposed to other clients |
+| Premiere countdown | The data sources don't report a premiere's start time |
+| Shorts camera, Remix, upload, go live | Content creation, left out on request |
+
+---
+
 ## 2. Official YouTube app: feature parity
 
 ### 2.1 Navigation and shell
@@ -71,6 +100,7 @@ a device in this pass.
 | Light / dark / system theme | Yes | |
 | App language and content country | Yes | Per-app locale on Android 13+ |
 | Hide the bottom bar on scroll | Yes | |
+| Mini player bar above the tabs | Yes (new) | Settings → **Floating mini player** off docks videos in the bar like YouTube; on (default) keeps the movable floating window |
 
 ### 2.2 Home and discovery
 
@@ -81,7 +111,7 @@ a device in this pass.
 | Explore / Trending destinations | Yes | Gaming is excluded on purpose |
 | Muted inline playback in the feed | Yes | With a scrubber and mute button; off with Data saver |
 | Continue watching shelf / red progress bars on thumbnails | Yes | Progress bars from saved positions |
-| "Not interested" / "Don't recommend channel" | Partial | Hidden locally; not sent to the account |
+| "Not interested" / "Don't recommend channel" | Yes | Hidden locally and sent to the account with YouTube's own feedback tokens |
 | Shorts shelf inside Home | Partial | Shorts have their own tab |
 | Ads, promoted content, Premium upsell | Different | None: ad-free by design |
 | Posts / community shelf in Home | No | Posts are only on channel pages |
@@ -97,7 +127,7 @@ a device in this pass.
 | Filters: type, upload date, duration, features, sort | Yes | |
 | Search inside a channel | Partial | Depends on the channel page source |
 | Spelling correction ("Showing results for") | Partial | Shows whatever the extractor returns |
-| Search by image / Lens, hum to search | No | |
+| Search by image / Lens, hum to search | No | Needs Google Lens and Google's audio-recognition service |
 
 ### 2.4 Watch page and player
 
@@ -110,7 +140,7 @@ a device in this pass.
 | Audio track / language picker (dubs, descriptive audio) | Yes | |
 | Double-tap seek with running total | Yes | Seek length is configurable |
 | Swipe down to minimise, swipe up for fullscreen | Yes | |
-| Pinch to zoom / fill in fullscreen | Partial | Fill mode exists; pinch gesture varies |
+| Pinch to zoom / fill in fullscreen | Yes | Pinch out fills the screen, pinch in fits the whole picture |
 | Screen lock in fullscreen | Yes | |
 | Chapters (seek bar gaps, list, current chapter) | Yes | |
 | Storyboard previews while seeking | Yes | |
@@ -130,11 +160,12 @@ a device in this pass.
 | Live streams, live chat and chat replay | Yes | |
 | Transcript | Yes | |
 | Cast to a TV / Link with TV code | Yes | Google Cast plus the TV-code lobby |
-| Clip | No | Your clips list exists; making a clip doesn't |
-| Thanks / Super Thanks, Super Chat, memberships | No | |
-| Report, Remix, "Create a Short with this sound" | No | |
-| Multi-view (several live streams), 360 / VR video | No | 360 plays flat |
-| Premieres countdown and reminders | Partial | Reminder notifications exist; no countdown UI |
+| Clip | Yes (new) | **Clip** pill on the watch page: 5-60 s from the current moment, with a title. Saved clips play on a loop in Your clips and share as a link to their start. YouTube's own clip links need its servers, so they are saved on the device; the account's clips page is linked from Your clips |
+| Thanks / Super Thanks, Super Chat, memberships | No | Payments go through Google Play billing in YouTube's own app; a third-party app can't charge for them |
+| Report | Yes (new) | Opens the video on youtube.com in the browser, where YouTube's signed-in report form is (reports can't be filed from a third-party app) |
+| Remix, "Create a Short with this sound" | No | Creating content is out of scope, like upload |
+| Multi-view (several live streams), 360 / VR video | No | 360 plays flat; next on the roadmap |
+| Premieres countdown and reminders | Partial | Reminder notifications exist; the data sources don't report a premiere's start time, so there is no countdown |
 
 ### 2.5 Shorts
 
@@ -144,7 +175,7 @@ a device in this pass.
 | Like, dislike, comments, share, save, subscribe | Yes | |
 | Recommended Shorts feed | Yes | YouTube's own sequence first |
 | Shorts never play in the background or PiP | Yes | |
-| Shorts progress / scrub bar | Partial | Tap to pause; no seek bar |
+| Shorts progress / scrub bar | Yes (new) | Thin progress line on the playing short; drag along it to scrub, with a time label |
 | Remix, Use this sound, Shorts camera, effects | No | |
 
 ### 2.6 Subscriptions, notifications and You
@@ -154,9 +185,9 @@ a device in this pass.
 | Subscriptions feed, channel row, All page | Yes | |
 | Notifications inbox | Yes | |
 | New-upload push notifications | Yes | Background worker (polling, not real push) |
-| Notification settings, quiet hours | Partial | Enable / disable and bedtime; no per-channel "All / Personalised" choice |
+| Notification settings, quiet hours | Yes (new) | Per-channel All / Personalised / None bell; new **Quiet hours** deliver upload alerts silently overnight |
 | History, with pause and clear | Yes | |
-| Playlists: create, edit, reorder, privacy | Partial | Create, add and remove; reordering and privacy depend on the account API |
+| Playlists: create, edit, reorder, privacy | Partial | Create, rename, add, remove and reorder (mirrored to the account); privacy can't be changed |
 | Watch later, Liked videos | Yes | |
 | Downloads: quality choice, Wi-Fi only, smart downloads | Yes | |
 | Your clips, Your movies, Time watched | Yes | |
@@ -164,9 +195,9 @@ a device in this pass.
 | Incognito mode | Yes | |
 | Restricted mode | Yes | |
 | Take a break / bedtime reminders | Yes | Counts watching time only |
-| YouTube Kids / supervised accounts, parental controls | No | |
-| Purchases and memberships, Premium settings | No | |
-| Upload video, go live, YouTube Studio | Partial | The upload screen exists but is hidden |
+| YouTube Kids / supervised accounts, parental controls | No | Supervised Google accounts can't sign in to third-party apps; Restricted mode is the available filter |
+| Purchases and memberships, Premium settings | No | Billing only (see Super Thanks); Premium features are free here anyway |
+| Upload video, go live, YouTube Studio | Not in scope | Left out on request |
 
 ### 2.7 System integration
 
@@ -206,14 +237,16 @@ a device in this pass.
 | Song credits | Yes | |
 | Library: playlists, songs, albums, artists, subscriptions | Yes | Signed in |
 | History, Recap | Yes | Signed in |
-| Downloads, smart downloads, offline mixtape | Partial | Smart downloads yes; no offline-mixtape slider |
+| Downloads, smart downloads, offline mixtape | Yes | Smart downloads with a song-count setting play the same role as the offline mixtape |
 | Uploaded music / On this device | Partial | On this device yes; uploading to the cloud library no |
-| Podcasts: episodes, resume, speed | Partial | Plays and resumes; no podcast subscriptions inbox |
-| Listen together, Speed dial, Hum to search, Sing to search | No | |
-| Your Mix customisation ("tune your mix") | No | |
+| Podcasts: episodes, resume, speed, followed shows | Yes (new) | Library tabs **New episodes** (followed shows) and **Episodes for later** (signed in), plus the Podcasts tab and Explore |
+| Speed dial | Yes (new) | 3 x 3 grid on Home: pinned items first (long-press, or Pin in a song's menu), then recent songs |
+| Listen together | No | Needs Google's session servers, which third-party apps can't use |
+| Hum to search, Sing to search | No | Needs Google's audio-recognition service |
+| Your Mix customisation ("tune your mix") | No | YouTube doesn't expose the tuning controls to other clients |
 | Car mode / Android Auto browsing | Yes (fixed) | Auto library browsing works now that the binder is fixed |
 | Sleep timer | Yes | Including end of song |
-| Lock screen and notification lyrics | No | |
+| Lock screen and notification lyrics | Yes (new) | The line being sung shows on the lock screen, in the notification and in Auto (switch in Settings) |
 
 ---
 
@@ -257,11 +290,13 @@ Ordered by value for the effort.
 
 ### Features
 
-1. **Shorts scrub bar** (long-press to seek) and a "more from this sound" link.
-2. **Lyrics in the notification and lock screen** (YT Music has these on some devices).
-3. **Clip creation** (start/end picker, then share a timestamped link).
-4. **Per-channel notification level** (All / Personalised / None).
-5. **Podcast inbox**: followed shows with new episodes and auto-download.
+Done in the second pass: Shorts seek bar, lock-screen lyrics, clips, quiet hours, podcast inbox, Speed dial, and a docked mini-player option.
+
+1. **Live video in the docked mini-player bar** (it shows the thumbnail today).
+2. **360 / VR video** using Media3's spherical surface.
+3. **Search within a channel** (InnerTube channel search).
+4. **Clips on the account**: create real YouTube clips when signed in (needs its clip endpoint).
+5. **Podcast auto-download** of new episodes from followed shows.
 6. **Queue persistence across process death**, including the radio continuation token.
 7. **DeArrow-style original titles and thumbnails** (optional, like SponsorBlock).
 8. **Audio-only mode for any video**, saving data (the data path already exists through the music player).

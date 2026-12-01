@@ -233,6 +233,49 @@ object AppSettings {
         _captionBackground.value = p.getInt("caption_background", 1)
         // On unless switched off (it used to start off, so most people never felt anything).
         _hapticsEnabled.value = p.getBoolean("haptics_enabled", true)
+        _floatingMiniPlayer.value = p.getBoolean("floating_mini_player", true)
+        _lockScreenLyrics.value = p.getBoolean("lock_screen_lyrics", true)
+        _quietStartMinute.value = p.getInt("quiet_start_minute", -1)
+        _quietEndMinute.value = p.getInt("quiet_end_minute", 7 * 60)
+    }
+
+    /** Minimised videos float as a small movable window (true) or sit in the bar above the tabs, as on YouTube (false). */
+    private val _floatingMiniPlayer = MutableStateFlow(true)
+    val floatingMiniPlayer: StateFlow<Boolean> = _floatingMiniPlayer.asStateFlow()
+
+    fun setFloatingMiniPlayer(enabled: Boolean) {
+        _floatingMiniPlayer.value = enabled
+        prefs?.edit()?.putBoolean("floating_mini_player", enabled)?.apply()
+    }
+
+    /** The current line of time-synced lyrics shows in the media notification and on the lock screen. */
+    private val _lockScreenLyrics = MutableStateFlow(true)
+    val lockScreenLyrics: StateFlow<Boolean> = _lockScreenLyrics.asStateFlow()
+
+    fun setLockScreenLyrics(enabled: Boolean) {
+        _lockScreenLyrics.value = enabled
+        prefs?.edit()?.putBoolean("lock_screen_lyrics", enabled)?.apply()
+    }
+
+    /**
+     * Quiet hours for new-upload notifications, as minutes of the day (start -1 = off). Uploads
+     * found in that window are still added to the inbox, just without a sound or banner.
+     */
+    private val _quietStartMinute = MutableStateFlow(-1)
+    val quietStartMinute: StateFlow<Int> = _quietStartMinute.asStateFlow()
+    private val _quietEndMinute = MutableStateFlow(7 * 60)
+    val quietEndMinute: StateFlow<Int> = _quietEndMinute.asStateFlow()
+
+    fun setQuietHours(startMinute: Int, endMinute: Int) {
+        _quietStartMinute.value = startMinute
+        _quietEndMinute.value = endMinute
+        prefs?.edit()?.putInt("quiet_start_minute", startMinute)?.putInt("quiet_end_minute", endMinute)?.apply()
+    }
+
+    /** True when [minuteOfDay] falls in the quiet hours (the window may run past midnight). */
+    fun isQuietAt(minuteOfDay: Int, start: Int = _quietStartMinute.value, end: Int = _quietEndMinute.value): Boolean {
+        if (start < 0 || start == end) return false
+        return if (start < end) minuteOfDay in start until end else minuteOfDay >= start || minuteOfDay < end
     }
 
     private val _hapticsEnabled = MutableStateFlow(true)

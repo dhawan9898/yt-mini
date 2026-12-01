@@ -80,6 +80,7 @@ import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.SentimentSatisfied
 import androidx.compose.material.icons.rounded.Podcasts
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.PlayCircle
 import com.nexusstream.app.media.MediaPlaybackService
 import androidx.compose.material.icons.rounded.History
@@ -301,7 +302,7 @@ fun YTMusicHomeScreen(
                 )
             } else if (selectedTab == 3) {
                 val tabs = remember(signedIn) {
-                    (if (signedIn) YTMusicPages.LibraryTab.entries.map { it.label } + listOf("History", "Recap") else emptyList()) +
+                    (if (signedIn) YTMusicPages.LibraryTab.entries.map { it.label } + listOf("History", "Recap", "New episodes", "Episodes for later") else emptyList()) +
                         listOf("Downloads", "On this device")
                 }
                 val current = libraryTab.takeIf { it in tabs } ?: tabs.first()
@@ -316,6 +317,10 @@ fun YTMusicHomeScreen(
                     val accountBrowse = accountTab?.browseId ?: when (current) {
                         "History" -> YTMusicPages.HISTORY
                         "Recap" -> YTMusicPages.RECAP
+                        // Podcasts: YT Music's own auto playlists of new episodes from the shows
+                        // you follow, and of episodes saved for later.
+                        "New episodes" -> YTMusicPages.NEW_EPISODES
+                        "Episodes for later" -> YTMusicPages.EPISODES_FOR_LATER
                         else -> null
                     }
                     if (accountBrowse != null) {
@@ -360,6 +365,7 @@ fun YTMusicHomeScreen(
                     showChips = true,
                     reloadKey = reloadKey,
                     leading = {
+                        item(key = "speed-dial") { SpeedDial(onPlay = playOrOpen) }
                         item(key = "your-mix") { YourMixCard(onPlay = onSelectTrack) }
                         if (!signedIn && listenAgain.items.isNotEmpty()) {
                             item(key = "listen-again") {
@@ -437,6 +443,73 @@ fun YTMusicHomeScreen(
 }
 
 /** Explore's top buttons, as in the app: New releases, Charts, Moods & genres, Podcasts. */
+/**
+ * Speed dial, as on YT Music's Home: a 3 x 3 grid of what you play most, one tap from playing.
+ * Pinned items come first (long-press a tile, or "Pin to Speed dial" in a song's menu), then the
+ * songs played most recently. Hidden until there is something to show.
+ */
+@kotlin.OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun SpeedDial(onPlay: (MediaItemModel, List<MediaItemModel>) -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val pins by LibraryRepository.speedDial.collectAsState()
+    val history by LibraryRepository.history.collectAsState()
+    val items = remember(pins, history) { LibraryRepository.speedDialItems(pins, history) }
+    if (items.isEmpty()) return
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 20.dp)) {
+        Text("Speed dial", color = OriginalColors.TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(12.dp))
+        items.chunked(3).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+                row.forEach { item ->
+                    val pinned = pins.any { it.id == item.id }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .aspectRatio(1f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(OriginalColors.MusicChip)
+                            .combinedClickable(
+                                onClick = { onPlay(item, items) },
+                                onLongClick = {
+                                    LibraryRepository.togglePin(item)
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        if (pinned) "Unpinned from Speed dial" else "Pinned to Speed dial",
+                                        android.widget.Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            )
+                    ) {
+                        AsyncImage(
+                            model = item.artworkUrl,
+                            contentDescription = item.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .fillMaxWidth()
+                                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.75f))))
+                                .padding(horizontal = 6.dp, vertical = 6.dp)
+                        ) {
+                            Text(item.title, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                        if (pinned) {
+                            Icon(
+                                Icons.Rounded.PushPin, "Pinned", tint = Color.White,
+                                modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(16.dp)
+                            )
+                        }
+                    }
+                }
+                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
 @Composable
 private fun ExploreButtons(nav: YouTubeNav, signedIn: Boolean) {
     val entries = listOf(
@@ -671,7 +744,7 @@ private fun YTMusicShelfCarousel(
     }
 }
 
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@kotlin.OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun YTMusicAlbumCard(
     item: MediaItemModel,

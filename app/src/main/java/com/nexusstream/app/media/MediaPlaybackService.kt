@@ -186,6 +186,32 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
     private var lastErrorAtMs = 0L
     /** The pending automatic retry after a playback error; any new load cancels it. */
     private var retryJob: Job? = null
+    /** Time-synced lyrics of the current song, for the lock screen / notification line. */
+    private var lyricLines: List<com.nexusstream.app.model.LyricLine> = emptyList()
+    private var lyricsJob: Job? = null
+    /** The lyric line being sung now (null: none, or the setting is off). Read by the session's player wrapper. */
+    @Volatile var lyricLine: String? = null
+        private set
+    /** Set by the session's player wrapper: tells media controllers the shown metadata changed. */
+    var lyricsListener: (() -> Unit)? = null
+    /** A saved clip playing on a loop: its video id and range. Any other video clears it. */
+    private var clipLoop: Triple<String, Long, Long>? = null
+    private val _clipRange = MutableStateFlow<LongRange?>(null)
+    /** The range of the clip playing on a loop (null when a whole video plays), for the seek bar. */
+    val clipRange: StateFlow<LongRange?> = _clipRange.asStateFlow()
+
+    /** Plays a saved clip: the video from the clip's start, looping back at its end, like a YouTube clip. */
+    fun playClip(item: MediaItemModel, startMs: Long, endMs: Long) {
+        playQueue(listOf(item), 0, startInVideoMode = true, resumeAtMs = startMs.coerceAtLeast(1L))
+        clipLoop = Triple(item.id, startMs, endMs)
+        _clipRange.value = startMs..endMs
+    }
+
+    /** Leaves clip mode; the video keeps playing normally from where it is. */
+    fun exitClip() {
+        clipLoop = null
+        _clipRange.value = null
+    }
     /** The order of the queue before shuffle was turned on, so turning it off restores it. */
     private var unshuffledQueue: List<MediaItemModel>? = null
 
@@ -492,6 +518,42 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
         serviceScope.launch(Dispatchers.IO) { InnerTube.reportWatchtime(extras, cpn, seconds) }
     }
 
+    /**
+     * Lyrics on the lock screen, as in YT Music: fetches the song's time-synced lyrics (shared with
+     * Now playing through the lyrics cache) so the line being sung replaces the artist line of the
+     * media notification and lock screen controls. Songs only; videos keep their channel name.
+     */
+    private fun loadLockScreenLyrics(item: MediaItemModel) {
+        lyricsJob?.cancel()
+        lyricLines = emptyList()
+        setLyricLine(null)
+        val song = musicSession || item.contentType == MediaContentType.MUSIC_TRACK
+        if (!song || item.isShort || !AppSettings.lockScreenLyrics.value) return
+        lyricsJob = serviceScope.launch {
+            // Let the stream start first; lyrics are not needed for the first seconds.
+            delay(1_500L)
+            val lyrics = com.nexusstream.app.data.LyricsRepository
+                .fetch(item.title, item.artistOrChannel, item.durationMs, item.id).getOrNull()
+            if (_playbackState.value.currentItem?.id == item.id) lyricLines = lyrics?.lines.orEmpty()
+        }
+    }
+
+    private fun setLyricLine(line: String?) {
+        if (line == lyricLine) return
+        lyricLine = line
+        runCatching { lyricsListener?.invoke() }
+        if (_playbackState.value.currentItem != null) updateForegroundNotification()
+    }
+
+    /** The line at [positionMs] (a gap between lines shows nothing). */
+    private fun updateLyricLine(positionMs: Long) {
+        if (!AppSettings.lockScreenLyrics.value) { setLyricLine(null); return }
+        val line = lyricLines.lastOrNull { it.startTimeMs <= positionMs }
+            ?.takeIf { it.endTimeMs <= 0L || positionMs < it.endTimeMs }
+            ?.text?.takeIf { it.isNotBlank() }
+        setLyricLine(line)
+    }
+
     /** Video quality cap when the user hasn't picked one: the Wi-Fi or mobile-data setting. */
     private fun networkDefaultHeight(): Int? {
         val metered = runCatching {
@@ -761,6 +823,8 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
             // Shorts are short: progressive streams start sooner and match what was precached.
             dashDisabled = item.isShort
             reportWatchtimeOfCurrent()
+            loadLockScreenLyrics(item)
+            if (clipLoop?.first != item.id) exitClip()
             currentLoudnessDb = null
             currentExtras = null
             loudnessJob?.cancel()
@@ -1314,6 +1378,10 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
         loadJob?.cancel()
         retryJob?.cancel()
         sleepJob?.cancel()
+        lyricsJob?.cancel()
+        lyricLines = emptyList()
+        setLyricLine(null)
+        exitClip()
         currentResolved = null
         unshuffledQueue = null
         autoplayQueue = emptyList()
@@ -1669,6 +1737,12 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
                                 exoPlayer.seekTo(seg.endMs)
                             }
                         }
+                        if (lyricLines.isNotEmpty() || lyricLine != null) updateLyricLine(currentPos)
+                        clipLoop?.let { (id, start, end) ->
+                            if (_playbackState.value.currentItem?.id == id && (currentPos >= end || currentPos < start - 1_500L)) {
+                                exoPlayer.seekTo(start)
+                            }
+                        }
                         val playerDur = exoPlayer.duration
                         val dur = if (playerDur > 0 && playerDur != C.TIME_UNSET) {
                             playerDur
@@ -1774,7 +1848,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
 
         val notification = NotificationCompat.Builder(this, NOTIFICATION_CHANNEL_ID)
             .setContentTitle(item.title)
-            .setContentText(item.artistOrChannel)
+            .setContentText(lyricLine ?: item.artistOrChannel)
             .setSmallIcon(android.R.drawable.ic_media_play)
             .setOngoing(isPlaying)
             .setContentIntent(openAppIntent())

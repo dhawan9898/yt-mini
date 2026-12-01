@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Album
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.PlaylistAdd
@@ -157,6 +158,11 @@ fun SongMenuSheet(
                 onDismiss()
             }
             MenuRow(Icons.Outlined.PlaylistAdd, "Save to playlist") { sub = SongSubSheet.PLAYLISTS }
+            val pinned = LibraryRepository.isPinned(item.id)
+            MenuRow(Icons.Outlined.PushPin, if (pinned) "Unpin from Speed dial" else "Pin to Speed dial") {
+                LibraryRepository.togglePin(item)
+                onDismiss()
+            }
             MenuRow(Icons.Outlined.FileDownload, "Download") { sub = SongSubSheet.DOWNLOAD }
             if (onQuality != null) {
                 MenuRow(Icons.Outlined.Tune, "Audio quality") {

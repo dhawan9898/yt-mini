@@ -454,6 +454,72 @@ object LibraryRepository {
         }
     }.getOrDefault(emptyList())
 
+    // ---- clips ----
+    /** A part of a video ([startMs]..[endMs]) saved on this device; it plays on a loop and shares as a timestamped link. */
+    data class Clip(val id: String, val item: MediaItemModel, val startMs: Long, val endMs: Long, val title: String, val createdAtMs: Long)
+
+    private val _clips = MutableStateFlow<List<Clip>>(emptyList())
+    val clips: StateFlow<List<Clip>> = _clips.asStateFlow()
+
+    fun addClip(item: MediaItemModel, startMs: Long, endMs: Long, title: String): Clip {
+        val clip = Clip(
+            id = "clip_${System.currentTimeMillis()}",
+            item = item,
+            startMs = startMs.coerceAtLeast(0L),
+            endMs = endMs.coerceAtLeast(startMs + 1_000L),
+            title = title.ifBlank { item.title },
+            createdAtMs = System.currentTimeMillis()
+        )
+        _clips.value = listOf(clip) + _clips.value
+        persistClips()
+        return clip
+    }
+
+    fun removeClip(id: String) {
+        _clips.value = _clips.value.filter { it.id != id }
+        persistClips()
+    }
+
+    internal fun clipsToJson(list: List<Clip>): String = JSONArray(list.map { c ->
+        JSONObject().put("id", c.id).put("item", toJson(c.item)).put("start", c.startMs).put("end", c.endMs)
+            .put("title", c.title).put("at", c.createdAtMs)
+    }).toString()
+
+    internal fun clipsFromJson(json: String?): List<Clip> = runCatching {
+        val arr = JSONArray(json ?: "[]")
+        (0 until arr.length()).mapNotNull { i ->
+            val o = arr.getJSONObject(i)
+            val item = read(JSONArray().put(o.getJSONObject("item")).toString()).firstOrNull() ?: return@mapNotNull null
+            Clip(o.getString("id"), item, o.optLong("start"), o.optLong("end"), o.optString("title"), o.optLong("at"))
+        }
+    }.getOrDefault(emptyList())
+
+    private fun persistClips() {
+        val current = _clips.value
+        repoScope.launch { prefs?.edit()?.putString("clips", clipsToJson(current))?.apply() }
+    }
+
+    // ---- YT Music Speed dial ----
+    /** Songs, albums and playlists pinned to Speed dial on YT Music's Home (at most [SPEED_DIAL_SIZE]). */
+    private val _speedDial = MutableStateFlow<List<MediaItemModel>>(emptyList())
+    val speedDial: StateFlow<List<MediaItemModel>> = _speedDial.asStateFlow()
+    const val SPEED_DIAL_SIZE = 9
+
+    fun isPinned(id: String): Boolean = _speedDial.value.any { it.id == id }
+
+    fun togglePin(item: MediaItemModel) {
+        _speedDial.value = if (isPinned(item.id)) _speedDial.value.filter { it.id != item.id }
+        else (_speedDial.value + item).takeLast(SPEED_DIAL_SIZE)
+        persist("speed_dial", _speedDial.value)
+    }
+
+    /** What Speed dial shows: the pins, then the most recent distinct songs played, up to nine. */
+    fun speedDialItems(pins: List<MediaItemModel> = _speedDial.value, played: List<MediaItemModel> = _history.value): List<MediaItemModel> {
+        val recentSongs = played.filter { it.contentType == MediaContentType.MUSIC_TRACK && pins.none { p -> p.id == it.id } }
+            .distinctBy { it.id }
+        return (pins + recentSongs).take(SPEED_DIAL_SIZE)
+    }
+
     // ---- liked videos ----
     private val _liked = MutableStateFlow<List<MediaItemModel>>(emptyList())
     val liked: StateFlow<List<MediaItemModel>> = _liked.asStateFlow()
@@ -572,6 +638,8 @@ object LibraryRepository {
         _inboxSeenAtMs.value = 0L
         _searchHistory.value = emptyList()
         _hidden.value = Hidden()
+        _clips.value = emptyList()
+        _speedDial.value = emptyList()
     }
 
     /** Item list <-> JSON, shared with other repositories that persist media items. */
@@ -647,6 +715,8 @@ object LibraryRepository {
         _liked.value = read(p.getString("liked", null))
         _disliked.value = readStrings(p.getString("disliked", null)).toSet()
         _playlists.value = readPlaylists(p.getString("playlists", null))
+        _clips.value = clipsFromJson(p.getString("clips", null))
+        _speedDial.value = read(p.getString("speed_dial", null))
         _historyPaused.value = p.getBoolean("history_paused", false)
         _notificationsEnabled.value = p.getBoolean("notifications_enabled", true)
         _breakMinutes.value = p.getInt("break_minutes", 0)

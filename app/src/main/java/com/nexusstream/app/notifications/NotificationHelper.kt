@@ -69,8 +69,16 @@ object NotificationHelper {
             .setContentIntent(pending)
             .setAutoCancel(true)
             .setCategory(NotificationCompat.CATEGORY_SOCIAL)
+            // Quiet hours: the notification still arrives (and the inbox gets it), silently.
+            .setSilent(quietNow())
             .build()
         post(context, video.id.hashCode(), notification)
+    }
+
+    private fun quietNow(): Boolean {
+        val now = java.util.Calendar.getInstance()
+        val minute = now.get(java.util.Calendar.HOUR_OF_DAY) * 60 + now.get(java.util.Calendar.MINUTE)
+        return com.nexusstream.app.data.AppSettings.isQuietAt(minute)
     }
 
     fun notifyBedtime(context: Context) {

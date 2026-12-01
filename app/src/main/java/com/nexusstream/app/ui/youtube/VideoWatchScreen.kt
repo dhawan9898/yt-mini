@@ -70,6 +70,7 @@ import com.nexusstream.app.data.DislikeApi
 import com.nexusstream.app.data.AppSettings
 import com.nexusstream.app.cast.CastEffect
 import com.nexusstream.app.cast.CastButton
+import androidx.compose.material.icons.outlined.ContentCut
 import androidx.compose.material.icons.outlined.ThumbDown
 import androidx.compose.material.icons.filled.ThumbDown
 import com.nexusstream.app.ui.components.OriginalFilterChips
@@ -255,6 +256,7 @@ fun VideoWatchScreen(
     val likedItems by LibraryRepository.liked.collectAsState()
     val isLiked = likedItems.any { it.id == mediaItem.id }
     var showSaveSheet by remember { mutableStateOf(false) }
+    var showClipMaker by remember { mutableStateOf(false) }
     // A new video (autoplay, Up next) starts with its description folded, like YouTube.
     var isDescriptionExpanded by remember(mediaItem.id) { mutableStateOf(false) }
 
@@ -775,6 +777,11 @@ fun VideoWatchScreen(
                             modifier = Modifier.size(20.dp)
                         )
                     }
+                    if (!mediaItem.isLive) {
+                        WatchActionChip(label = "Clip", description = "Clip", onClick = { showClipMaker = true }) {
+                            Icon(Icons.Outlined.ContentCut, null, tint = OriginalColors.TextPrimary, modifier = Modifier.size(20.dp))
+                        }
+                    }
                     WatchActionChip(label = null, description = "More", onClick = { showOptions = true }) {
                         Icon(Icons.Rounded.MoreHoriz, null, tint = OriginalColors.TextPrimary, modifier = Modifier.size(20.dp))
                     }
@@ -921,6 +928,14 @@ fun VideoWatchScreen(
     }
     }
 
+    if (showClipMaker) {
+        ClipMakerDialog(
+            item = mediaItem,
+            positionMs = playbackService.getPlayer().currentPosition,
+            durationMs = playbackState.durationMs,
+            onDismiss = { showClipMaker = false }
+        )
+    }
     if (showSaveSheet) {
         AddToPlaylistSheet(item = mediaItem, onDismiss = { showSaveSheet = false })
     }

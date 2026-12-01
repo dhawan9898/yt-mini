@@ -280,8 +280,11 @@ fun YouTubeHomeScreen(
     val homeVideoMode by remember(homeStateHolder) {
         androidx.compose.runtime.derivedStateOf { homeStateHolder?.value?.playbackMode == PlaybackMode.VIDEO }
     }
+    // Settings: a minimised video floats as a window, or uses the bar above the tabs like audio.
+    val floatingPref by com.nexusstream.app.data.AppSettings.floatingMiniPlayer.collectAsState()
+    val floatsVideo = homeVideoMode && floatingPref
     val floatingVideo = currentPlayingItem != null && playbackService != null &&
-        homeVideoMode && selectedTab != 1 && !playerOpen && !pagesOpen
+        floatsVideo && selectedTab != 1 && !playerOpen && !pagesOpen
     // The bottom bar floats over the content. It slides away while scrolling down and returns on
     // scrolling up (or when switching tab).
     var navVisible by remember { mutableStateOf(true) }
@@ -382,7 +385,7 @@ fun YouTubeHomeScreen(
             label = "FloatingBottom"
         )
         // The audio mini player sits on top of the bar, so lists leave room for both.
-        val bottomSpace = navSpace + if (currentPlayingItem != null && selectedTab != 1 && !homeVideoMode) MINI_PLAYER_SPACE else 0.dp
+        val bottomSpace = navSpace + if (currentPlayingItem != null && selectedTab != 1 && !floatsVideo) MINI_PLAYER_SPACE else 0.dp
         val chrome = PaddingValues(top = if (selectedTab != 1) headerHeight else 0.dp, bottom = bottomSpace)
         Box(
             modifier = Modifier
@@ -552,7 +555,7 @@ fun YouTubeHomeScreen(
     // Bottom overlay: the mini player (audio) and the navigation bar float over the scrolling content.
     Column(modifier = Modifier.align(Alignment.BottomCenter)) {
         AnimatedVisibility(
-            visible = currentPlayingItem != null && selectedTab != 1 && !homeVideoMode && !playerOpen,
+            visible = currentPlayingItem != null && selectedTab != 1 && !floatsVideo && !playerOpen,
             enter = slideInVertically(GlassMotion.smooth()) { it / 2 } + fadeIn(GlassMotion.smooth()),
             exit = slideOutVertically(GlassMotion.smooth()) { it / 2 } + fadeOut(GlassMotion.smooth())
         ) {
@@ -862,12 +865,12 @@ private fun YouTab(nav: YouTubeNav, onSelectVideo: (MediaItemModel, List<MediaIt
         }
         item(key = "row_watch_later") { LibraryRow(Icons.Outlined.WatchLater, "Watch later", saved.size) { nav.open(Route.WatchLater) } }
         item(key = "row_liked") { LibraryRow(Icons.Outlined.ThumbUp, "Liked videos", LibraryRepository.likedVideos(liked).size) { nav.open(Route.Liked) } }
+        // Clips saved on this device work signed out too; the page links to the account's clips.
+        item(key = "row_clips") {
+            val clipCount by LibraryRepository.clips.collectAsState()
+            LibraryRow(Icons.Outlined.ContentCut, "Your clips", clipCount.size.takeIf { it > 0 }) { nav.open(Route.Clips) }
+        }
         if (com.nexusstream.app.data.GoogleAccount.isSignedIn()) {
-            item(key = "row_clips") {
-                LibraryRow(Icons.Outlined.ContentCut, "Your clips", null) {
-                    nav.open(Route.AccountFeed("FEclips", "Your clips", "Clips you make on YouTube show up here."))
-                }
-            }
             item(key = "row_movies") {
                 LibraryRow(Icons.Outlined.Movie, "Your movies", null) {
                     nav.open(Route.AccountFeed("FEstorefront", "Your movies", "Movies and shows you buy or rent on YouTube show up here."))

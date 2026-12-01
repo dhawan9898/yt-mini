@@ -16,6 +16,9 @@ object YTMusicPages {
     const val CHARTS = "FEmusic_charts"
     const val MOODS = "FEmusic_moods_and_genres"
     const val PODCASTS = "FEmusic_podcasts"
+    /** YT Music's automatic podcast playlists: new episodes of followed shows, and episodes saved for later. */
+    const val NEW_EPISODES = "VLRDPN"
+    const val EPISODES_FOR_LATER = "VLSE"
     const val RECAP = "FEmusic_listening_review"
     const val HISTORY = "FEmusic_history"
 
