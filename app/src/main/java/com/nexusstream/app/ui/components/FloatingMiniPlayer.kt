@@ -27,6 +27,10 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -43,7 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.media3.common.util.UnstableApi
 import coil.compose.AsyncImage
 import com.nexusstream.app.media.MediaPlaybackService
-import com.nexusstream.app.media.PlaybackState
+
 import com.nexusstream.app.model.MediaItemModel
 import com.nexusstream.app.model.PlaybackMode
 import kotlin.math.min
@@ -75,7 +79,6 @@ private fun clampWidth(widthDp: Float, maxDp: Float): Float =
 @Composable
 fun FloatingMiniPlayer(
     item: MediaItemModel,
-    state: PlaybackState,
     playbackService: MediaPlaybackService,
     onExpand: () -> Unit,
     onClose: () -> Unit,
@@ -83,6 +86,17 @@ fun FloatingMiniPlayer(
 ) {
     val shape = RoundedCornerShape(16.dp)
     val window = FloatingWindowState
+    // Only what this window shows is observed: the position changes several times a second, and
+    // reading the whole state here (or in the screen around it) recomposed everything on each tick.
+    val stateHolder = playbackService.playbackState.collectAsState()
+    val isVideo by remember(stateHolder) { derivedStateOf { stateHolder.value.playbackMode == PlaybackMode.VIDEO } }
+    val isPlaying by remember(stateHolder) { derivedStateOf { stateHolder.value.isPlaying } }
+    val progress = remember(stateHolder) {
+        derivedStateOf {
+            val s = stateHolder.value
+            if (s.durationMs > 0) (s.currentPositionMs.toFloat() / s.durationMs).coerceIn(0f, 1f) else 0f
+        }
+    }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val density = LocalDensity.current
@@ -144,7 +158,7 @@ fun FloatingMiniPlayer(
                     }
                     .clickable(onClick = onExpand)
             ) {
-                if (state.playbackMode == PlaybackMode.VIDEO) {
+                if (isVideo) {
                     VideoSurface(
                         player = playbackService.getPlayer(),
                         fill = true,
@@ -170,8 +184,8 @@ fun FloatingMiniPlayer(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = if (state.isPlaying) "Pause" else "Play",
+                        imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = if (isPlaying) "Pause" else "Play",
                         tint = Color.White,
                         modifier = Modifier.size(20.dp)
                     )
@@ -190,22 +204,17 @@ fun FloatingMiniPlayer(
                     Icon(Icons.Rounded.Close, "Close player", tint = Color.White, modifier = Modifier.size(18.dp))
                 }
 
-                // Progress line.
-                val fraction = if (state.durationMs > 0) (state.currentPositionMs.toFloat() / state.durationMs).coerceIn(0f, 1f) else 0f
+                // Progress line, read while drawing: a moving position only redraws these pixels.
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .fillMaxWidth()
                         .height(3.dp)
                         .background(Color.White.copy(alpha = 0.25f))
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(fraction)
-                            .height(3.dp)
-                            .background(OriginalColors.Red)
-                    )
-                }
+                        .drawBehind {
+                            drawRect(OriginalColors.Red, size = Size(size.width * progress.value, size.height))
+                        }
+                )
             }
             }
         }

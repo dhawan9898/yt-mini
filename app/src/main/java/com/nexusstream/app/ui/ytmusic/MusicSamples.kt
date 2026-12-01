@@ -153,7 +153,15 @@ private fun SamplesPager(
     bottomInset: Dp
 ) {
     val pagerState = rememberPagerState(initialPage = SamplesSession.page.coerceIn(0, songs.lastIndex), pageCount = { songs.size })
-    val playback = playbackService?.playbackState?.collectAsState()?.value
+    // Only the fields the pages show; the position ticks would otherwise recompose the pager.
+    val playbackHolder = playbackService?.playbackState?.collectAsState()
+    val playbackSnapshot by remember(playbackHolder) {
+        androidx.compose.runtime.derivedStateOf {
+            playbackHolder?.value?.let {
+                it.copy(currentPositionMs = 0L, bufferedPositionMs = 0L, durationMs = if (it.durationMs > 0) 1L else 0L)
+            }
+        }
+    }
 
     // The song that settled on screen plays from the middle of the song, 30 seconds, on a loop.
     LaunchedEffect(pagerState.settledPage, playbackService) {
@@ -180,6 +188,7 @@ private fun SamplesPager(
     VerticalPager(state = pagerState, beyondViewportPageCount = 1, modifier = Modifier.fillMaxSize()) { page ->
         val song = songs[page]
         val active = page == pagerState.settledPage
+        val playback = playbackSnapshot
         val current = playback?.currentItem?.id == song.id
         SamplePage(
             song = song,

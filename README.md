@@ -2,6 +2,7 @@
 
 An ad-free Android client for YouTube and YouTube Music (Kotlin, Jetpack Compose, Media3).
 How it compares with the two official apps, feature by feature: [YOUTUBE_PARITY_REVIEW_AND_MIGRATION_ROADMAP.md](YOUTUBE_PARITY_REVIEW_AND_MIGRATION_ROADMAP.md).
+Stability review, the full minor-to-major feature table, extras and the roadmap: [APP_REVIEW_AND_FEATURE_PARITY.md](APP_REVIEW_AND_FEATURE_PARITY.md).
 
 ## Where the data comes from
 

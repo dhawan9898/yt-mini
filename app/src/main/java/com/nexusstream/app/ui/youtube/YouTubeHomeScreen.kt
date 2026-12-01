@@ -274,9 +274,14 @@ fun YouTubeHomeScreen(
         )
     }
 
-    val homeState = playbackService?.playbackState?.collectAsState()?.value
-    val floatingVideo = currentPlayingItem != null && playbackService != null && homeState != null &&
-        homeState.playbackMode == PlaybackMode.VIDEO && selectedTab != 1 && !playerOpen && !pagesOpen
+    // Only the playback mode matters here. Reading the whole state recomposed all of Home (feed,
+    // header, bars) on every position tick, several times a second, while anything played.
+    val homeStateHolder = playbackService?.playbackState?.collectAsState()
+    val homeVideoMode by remember(homeStateHolder) {
+        androidx.compose.runtime.derivedStateOf { homeStateHolder?.value?.playbackMode == PlaybackMode.VIDEO }
+    }
+    val floatingVideo = currentPlayingItem != null && playbackService != null &&
+        homeVideoMode && selectedTab != 1 && !playerOpen && !pagesOpen
     // The bottom bar floats over the content. It slides away while scrolling down and returns on
     // scrolling up (or when switching tab).
     var navVisible by remember { mutableStateOf(true) }
@@ -377,7 +382,7 @@ fun YouTubeHomeScreen(
             label = "FloatingBottom"
         )
         // The audio mini player sits on top of the bar, so lists leave room for both.
-        val bottomSpace = navSpace + if (currentPlayingItem != null && selectedTab != 1 && homeState?.playbackMode != PlaybackMode.VIDEO) MINI_PLAYER_SPACE else 0.dp
+        val bottomSpace = navSpace + if (currentPlayingItem != null && selectedTab != 1 && !homeVideoMode) MINI_PLAYER_SPACE else 0.dp
         val chrome = PaddingValues(top = if (selectedTab != 1) headerHeight else 0.dp, bottom = bottomSpace)
         Box(
             modifier = Modifier
@@ -391,10 +396,9 @@ fun YouTubeHomeScreen(
                 com.nexusstream.app.ui.components.LocalOpenDownloads provides { nav.open(Route.Downloads) }
             ) {
             PopInFromCorner(visible = floatingVideo, modifier = Modifier.zIndex(2f)) {
-            if (currentPlayingItem != null && playbackService != null && homeState != null) {
+            if (currentPlayingItem != null && playbackService != null) {
                 FloatingMiniPlayer(
                     item = currentPlayingItem,
-                    state = homeState,
                     playbackService = playbackService,
                     onExpand = onExpandPlayer,
                     onClose = onClosePlayer,
@@ -548,7 +552,7 @@ fun YouTubeHomeScreen(
     // Bottom overlay: the mini player (audio) and the navigation bar float over the scrolling content.
     Column(modifier = Modifier.align(Alignment.BottomCenter)) {
         AnimatedVisibility(
-            visible = currentPlayingItem != null && selectedTab != 1 && homeState?.playbackMode != PlaybackMode.VIDEO && !playerOpen,
+            visible = currentPlayingItem != null && selectedTab != 1 && !homeVideoMode && !playerOpen,
             enter = slideInVertically(GlassMotion.smooth()) { it / 2 } + fadeIn(GlassMotion.smooth()),
             exit = slideOutVertically(GlassMotion.smooth()) { it / 2 } + fadeOut(GlassMotion.smooth())
         ) {

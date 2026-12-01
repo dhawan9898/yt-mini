@@ -437,7 +437,8 @@ object YouTubeRepository {
             mine.completeExceptionally(e)
             throw e
         } finally {
-            infoInFlight.remove(watchUrl)
+            // Only our own entry: a forced refresh must not drop another caller's request.
+            infoInFlight.remove(watchUrl, mine)
         }
     }
 
@@ -877,6 +878,8 @@ object YouTubeRepository {
         if (!refresh) cachedMusicPage(browseId, params)?.let { return@io it }
         YTMusicPages.browse(browseId, params).also {
             check(it.sections.isNotEmpty() || it.header != null) { "Nothing to show here yet" }
+            // Bounded: browsing many artists / albums in one session must not grow memory forever.
+            if (musicPageCache.size > 40) musicPageCache.clear()
             musicPageCache["$browseId|$params"] = System.currentTimeMillis() to it
         }
     }

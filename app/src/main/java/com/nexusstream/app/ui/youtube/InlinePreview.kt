@@ -120,7 +120,14 @@ object InlinePreview {
         loadingId = item.id
         // Resolved through the prefetch slot: opening the video afterwards starts at once.
         YouTubeRepository.prefetchStream(item.sourceUrl)
-        val resolved = YouTubeRepository.prefetchedStream(item.sourceUrl)
+        val resolved = try {
+            YouTubeRepository.prefetchedStream(item.sourceUrl)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            // Scrolled on while it loaded: forget it, or coming back to this card would never
+            // start its preview again (the "already loading" check above would skip it).
+            if (loadingId == item.id) loadingId = null
+            throw e
+        }
         if (loadingId != item.id) return
         // The combined stream (usually 360p) carries sound for "unmute"; else a small video-only one.
         val url = resolved?.muxedUrl ?: resolved?.pickVideo(PREVIEW_MAX_HEIGHT)?.url

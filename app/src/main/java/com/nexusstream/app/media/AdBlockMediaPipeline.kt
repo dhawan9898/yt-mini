@@ -92,8 +92,13 @@ class AdBlockMediaPipeline(
      * Inspects whether the URI targets an advertisement network or contains ad format payloads.
      */
     fun isAdUri(uri: Uri, fullUriString: String): Boolean {
-        // Fast host matching
         val host = uri.host.orEmpty()
+        // Hot path: every 4 MB chunk of every stream comes through here. Stream hosts only need the
+        // ad query check, not a dozen regular expressions over a long signed URL.
+        if (host.endsWith("googlevideo.com")) {
+            return uri.isHierarchical && AD_QUERY_PARAMS.any { uri.getQueryParameter(it) != null }
+        }
+        // Fast host matching
         for (pattern in AD_DOMAIN_PATTERNS) {
             if (pattern.matcher(host).matches() || pattern.matcher(fullUriString).matches()) {
                 return true

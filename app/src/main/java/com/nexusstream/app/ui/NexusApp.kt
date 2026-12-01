@@ -283,15 +283,27 @@ fun NexusApp() {
     }
 
     val activeService = playbackService
-    val playbackState = activeService?.playbackState?.collectAsState()?.value
+    // The player state changes several times a second (position). The app shell only needs a few
+    // of its fields, each derived on its own, so a position tick no longer recomposes the shell,
+    // both home screens and every open page (it used to, about 2.5 times a second while playing).
+    val stateHolder = activeService?.playbackState?.collectAsState()
+    val currentItem by remember(stateHolder) { androidx.compose.runtime.derivedStateOf { stateHolder?.value?.currentItem } }
+    val isPlayingState by remember(stateHolder) { androidx.compose.runtime.derivedStateOf { stateHolder?.value?.isPlaying == true } }
+    val videoMode by remember(stateHolder) {
+        androidx.compose.runtime.derivedStateOf { stateHolder?.value?.playbackMode == PlaybackMode.VIDEO }
+    }
 
     // Picture-in-picture: leaving the app while a video plays (on the watch page or minimised,
     // also while it is still loading) moves it into a floating window, as YouTube does. Not for
     // Shorts or the music player.
-    val pipEligible = playbackState != null && activeService != null &&
-        playbackState.playbackMode == PlaybackMode.VIDEO && !playbackState.hasError &&
-        playbackState.currentItem?.isShort != true && currentScreen != AppScreen.PLAYER &&
-        (playbackState.isPlaying || playbackState.isBuffering || playbackState.isResolving)
+    val pipEligible by remember(stateHolder) {
+        androidx.compose.runtime.derivedStateOf {
+            val s = stateHolder?.value
+            s != null && s.playbackMode == PlaybackMode.VIDEO && !s.hasError &&
+                s.currentItem?.isShort != true && currentScreen != AppScreen.PLAYER &&
+                (s.isPlaying || s.isBuffering || s.isResolving)
+        }
+    }
     androidx.compose.runtime.DisposableEffect(pipEligible) {
         com.nexusstream.app.PipController.canAutoEnter = pipEligible
         onDispose { com.nexusstream.app.PipController.canAutoEnter = false }
@@ -311,13 +323,12 @@ fun NexusApp() {
             activeService?.let { if (it.playbackState.value.isPlaying) it.togglePlayPause() }
         }
     }
-    val currentItem = playbackState?.currentItem
 
     // Keep the screen awake while a video plays (watch page, fullscreen, mini player, Shorts), like
     // YouTube. It is a window flag driven by the player's own state, so it does not depend on which
     // video surface currently shows the picture; pausing, audio-only music or closing the player
     // lets the screen time out normally again.
-    val keepAwake = playbackState?.isPlaying == true && playbackState.playbackMode == PlaybackMode.VIDEO
+    val keepAwake = isPlayingState && videoMode
     val hostWindow = remember(context) { context.hostActivity()?.window }
     DisposableEffect(keepAwake, hostWindow) {
         if (keepAwake) hostWindow?.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -411,19 +422,19 @@ fun NexusApp() {
         }
     }
     val expandPlayer: () -> Unit = {
-        currentScreen = if (playbackState?.playbackMode == PlaybackMode.VIDEO) AppScreen.WATCH else AppScreen.PLAYER
+        currentScreen = if (activeService?.playbackState?.value?.playbackMode == PlaybackMode.VIDEO) AppScreen.WATCH else AppScreen.PLAYER
     }
 
     val playerOpen = currentScreen != AppScreen.HOME
     val miniPlayer = MiniPlayerHooks(
         // Hidden while the player sheet covers the pages; it slides back in on minimise.
         item = currentItem.takeIf { !playerOpen },
-        isPlaying = playbackState?.isPlaying == true,
+        isPlaying = isPlayingState,
         onExpand = expandPlayer,
         onTogglePlay = { activeService?.togglePlayPause() },
         onClose = closePlayer,
-        floating = if (activeService != null && playbackState != null && playbackState.playbackMode == PlaybackMode.VIDEO)
-            com.nexusstream.app.ui.components.FloatingHooks(playbackState, activeService) else null
+        floating = if (activeService != null && videoMode)
+            com.nexusstream.app.ui.components.FloatingHooks(activeService) else null
     )
     // Music tracks (albums, artist pages) play as audio in the now-playing screen.
     val playTrack: (MediaItemModel, List<MediaItemModel>) -> Unit = { item, queue ->
@@ -465,7 +476,7 @@ fun NexusApp() {
     // "Remind me to take a break": after N minutes of watching. Like YouTube it counts time spent
     // playing, so pausing for a moment no longer starts the count over.
     var showBreakDialog by remember { mutableStateOf(false) }
-    val isPlayingNow by androidx.compose.runtime.rememberUpdatedState(playbackState?.isPlaying == true)
+    val isPlayingNow by androidx.compose.runtime.rememberUpdatedState(isPlayingState)
     LaunchedEffect(breakMinutes) {
         if (breakMinutes <= 0) return@LaunchedEffect
         var watchedMs = 0L
@@ -516,7 +527,7 @@ fun NexusApp() {
                             AppMode.YOUTUBE_VIDEO -> {
                                 YouTubeHomeScreen(
                                     currentPlayingItem = currentItem,
-                                    isPlaying = playbackState?.isPlaying == true,
+                                    isPlaying = isPlayingState,
                                     onSelectVideo = playVideo,
                                     onExpandPlayer = expandPlayer,
                                     onTogglePlayPause = { activeService?.togglePlayPause() },
@@ -531,7 +542,7 @@ fun NexusApp() {
                             AppMode.YT_MUSIC -> {
                                 YTMusicHomeScreen(
                                     currentPlayingItem = currentItem,
-                                    isPlaying = playbackState?.isPlaying == true,
+                                    isPlaying = isPlayingState,
                                     onSelectTrack = playTrack,
                                     onExpandPlayer = { currentScreen = AppScreen.PLAYER },
                                     onTogglePlayPause = { activeService?.togglePlayPause() },
@@ -649,7 +660,7 @@ fun NexusApp() {
                 },
                 confirmButton = {
                     TextButton(onClick = {
-                        if (playbackState?.isPlaying == true) activeService?.togglePlayPause()
+                        if (activeService?.playbackState?.value?.isPlaying == true) activeService.togglePlayPause()
                         showBreakDialog = false
                     }) { Text("Pause", color = OriginalColors.Accent) }
                 },

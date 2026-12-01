@@ -211,10 +211,19 @@ object FrameGrabber {
     val ambient = kotlinx.coroutines.flow.MutableStateFlow<Int?>(null)
 
     /** The average colour of the current frame, computed off the main thread. */
-    suspend fun averageColor(): Int? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-        val v = view ?: return@withContext null
-        if (!v.isAvailable) return@withContext null
-        val bmp = runCatching { v.getBitmap(16, 9) }.getOrNull() ?: return@withContext null
+    suspend fun averageColor(): Int? {
+        // TextureView may only be touched on the main thread: reading it from a background thread
+        // raced with the view being detached (leaving the watch page) and could crash natively.
+        // The 16x9 copy is tiny; only the colour maths runs in the background.
+        val bmp = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+            val v = view ?: return@withContext null
+            if (!v.isAvailable || !v.isAttachedToWindow) return@withContext null
+            runCatching { v.getBitmap(16, 9) }.getOrNull()
+        } ?: return null
+        return averageOf(bmp)
+    }
+
+    private suspend fun averageOf(bmp: android.graphics.Bitmap): Int? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
         var r = 0L; var g = 0L; var b = 0L
         var n = 0
         for (y in 0 until bmp.height) for (x in 0 until bmp.width) {

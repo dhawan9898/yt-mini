@@ -76,7 +76,8 @@ class MiniPlayerHooks(
     val floating: FloatingHooks? = null
 )
 
-class FloatingHooks(val state: PlaybackState, val service: MediaPlaybackService)
+/** The floating window reads the player state itself, so pages never recompose on position ticks. */
+class FloatingHooks(val service: MediaPlaybackService)
 
 /**
  * Full-screen page chrome: a glass top bar (back arrow + title) under the status bar, the content,
@@ -109,7 +110,6 @@ fun PageScaffold(
         if (hooks != null && item != null) {
             FloatingMiniPlayer(
                 item = item,
-                state = hooks.state,
                 playbackService = hooks.service,
                 onExpand = miniPlayer.onExpand,
                 onClose = miniPlayer.onClose ?: {},

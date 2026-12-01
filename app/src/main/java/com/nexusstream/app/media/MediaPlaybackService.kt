@@ -184,6 +184,10 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
     private val loadPolicy = PatientLoadPolicy()
     /** When the last playback error happened; a long stretch without one starts the retries over. */
     private var lastErrorAtMs = 0L
+    /** The pending automatic retry after a playback error; any new load cancels it. */
+    private var retryJob: Job? = null
+    /** The order of the queue before shuffle was turned on, so turning it off restores it. */
+    private var unshuffledQueue: List<MediaItemModel>? = null
 
     private val becomingNoisyReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -216,9 +220,11 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
         fun getService(): MediaPlaybackService = this@MediaPlaybackService
     }
 
-    override fun onBind(intent: Intent?): IBinder {
-        super.onBind(intent)
-        return binder
+    override fun onBind(intent: Intent?): IBinder? {
+        // Media controllers (Android Auto, Wear, the system media controls, Assistant) bind with a
+        // session action and need the session's own binder; only the app's UI gets the local one.
+        // Returning the local binder to everyone made every external controller fail to connect.
+        return super.onBind(intent) ?: binder
     }
 
     override fun onCreate() {
@@ -344,10 +350,14 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
     }
 
     override fun onAudioSessionIdChanged(audioSessionId: Int) {
-        // The effect belongs to one audio session: start over on the new one.
+        // The effects belong to one audio session: start over on the new one. The loudness
+        // enhancer used to stay attached to the old session (no effect, and a leaked native effect).
         runCatching { equalizer?.release() }
         equalizer = null
+        runCatching { loudnessEnhancer?.release() }
+        loudnessEnhancer = null
         applyEqualizer()
+        updateStableVolume(AppSettings.stableVolume.value)
     }
 
     /** The song that is fading out while the next one already plays (crossfade), on its own player. */
@@ -423,7 +433,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
             var factor = 1f
             if (active) {
                 val state = _playbackState.value
-                val next = if (state.repeatMode == StreamRepeatMode.ONE || state.shuffleEnabled) null
+                val next = if (state.repeatMode == StreamRepeatMode.ONE) null
                 else state.queue.getOrNull(state.queueIndex + 1)
                 val hasNext = state.repeatMode != StreamRepeatMode.ONE &&
                     (state.queueIndex < state.queue.lastIndex || state.autoplayNext)
@@ -431,7 +441,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
                 val position = exoPlayer.currentPosition
                 val remaining = duration - position
                 val overlapPossible = exoPlayer.isPlaying && currentMode == PlaybackMode.AUDIO_ONLY && tailPlayer == null &&
-                    state.repeatMode != StreamRepeatMode.ONE && !state.shuffleEnabled &&
+                    state.repeatMode != StreamRepeatMode.ONE &&
                     next != null && duration > 3 * fadeMs
                 if (overlapPossible && next != null) {
                     // Have the next song's link ready before it is needed.
@@ -653,8 +663,11 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
         radioContinuation = null
         radioJob?.cancel()
         radioIds.clear()
+        // A new queue starts in its own order (shuffle applies when switched on again).
+        unshuffledQueue = null
 
         _playbackState.value = _playbackState.value.copy(
+            shuffleEnabled = false,
             queue = items,
             queueIndex = validIndex,
             hasError = false,
@@ -738,6 +751,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
         } else requestedPositionMs
 
         loadJob?.cancel()
+        retryJob?.cancel()
         currentResolved = null
         if (!isRetry) {
             retryCount = 0
@@ -894,10 +908,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
             try {
                 val resolved = YouTubeRepository.prefetchedStream(watchUrl) ?: return@launch
                 val (heightCap, audioCap) = qualityCaps()
-                val videoTarget = resolved.pickVideo(heightCap)?.url; val audioTarget = resolved.pickAudio(audioCap, preferredAudioTrackId)?.url; val targets = if (videoTarget != null && videoTarget == audioTarget) listOf(videoTarget to PRECACHE_VIDEO_BYTES) else listOfNotNull(videoTarget?.let { it to PRECACHE_VIDEO_BYTES }, audioTarget?.let { it to PRECACHE_AUDIO_BYTES }); val unusedTargets = listOfNotNull(
-                    resolved.pickVideo(heightCap)?.url?.let { it to PRECACHE_VIDEO_BYTES },
-                    resolved.pickAudio(audioCap, preferredAudioTrackId)?.url?.let { it to PRECACHE_AUDIO_BYTES }
-                )
+                val videoTarget = resolved.pickVideo(heightCap)?.url; val audioTarget = resolved.pickAudio(audioCap, preferredAudioTrackId)?.url; val targets = if (videoTarget != null && videoTarget == audioTarget) listOf(videoTarget to PRECACHE_VIDEO_BYTES) else listOfNotNull(videoTarget?.let { it to PRECACHE_VIDEO_BYTES }, audioTarget?.let { it to PRECACHE_AUDIO_BYTES })
                 for ((url, bytes) in targets) {
                     val source = adBlockPipeline.createStreamingDataSourceFactory().createDataSource()
                         as? androidx.media3.datasource.cache.CacheDataSource ?: return@launch
@@ -1301,8 +1312,10 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
         saveCurrentPosition()
         reportWatchtimeOfCurrent()
         loadJob?.cancel()
+        retryJob?.cancel()
         sleepJob?.cancel()
         currentResolved = null
+        unshuffledQueue = null
         autoplayQueue = emptyList()
         radioJob?.cancel()
         musicSession = false
@@ -1343,10 +1356,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
         val queue = currentState.queue
         if (queue.isEmpty()) return
 
-        val nextIndex = if (currentState.shuffleEnabled) {
-            val remainingIndices = queue.indices.filter { it != currentState.queueIndex }
-            if (remainingIndices.isNotEmpty()) remainingIndices.random() else currentState.queueIndex
-        } else {
+        val nextIndex = run {
             if (currentState.queueIndex + 1 < queue.size) {
                 currentState.queueIndex + 1
             } else if (currentState.repeatMode == StreamRepeatMode.ALL) {
@@ -1387,9 +1397,32 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
         loadTrack(queue[prevIndex], currentMode == PlaybackMode.VIDEO)
     }
 
+    /**
+     * Shuffle, as in YT Music: turning it on shuffles everything after the playing track once (so
+     * no song repeats before the queue is through, and Up next shows the real order); turning it
+     * off puts the original order back, still on the same track.
+     */
     fun toggleShuffle() {
-        val newState = !_playbackState.value.shuffleEnabled
-        _playbackState.value = _playbackState.value.copy(shuffleEnabled = newState)
+        val state = _playbackState.value
+        val enable = !state.shuffleEnabled
+        val current = state.queue.getOrNull(state.queueIndex)
+        if (enable) {
+            unshuffledQueue = state.queue
+            val head = state.queue.take(state.queueIndex + 1)
+            val tail = state.queue.drop(state.queueIndex + 1).shuffled()
+            _playbackState.value = state.copy(shuffleEnabled = true, queue = head + tail)
+        } else {
+            val original = unshuffledQueue
+            unshuffledQueue = null
+            // Tracks added while shuffled (radio, Play next) stay, after the original ones.
+            val restored = if (original != null) {
+                val ids = state.queue.map { it.id }.toSet()
+                val kept = original.filter { it.id in ids }
+                kept + state.queue.filter { q -> kept.none { it.id == q.id } }
+            } else state.queue
+            val index = current?.let { c -> restored.indexOfFirst { it.id == c.id } }?.takeIf { it >= 0 } ?: state.queueIndex
+            _playbackState.value = state.copy(shuffleEnabled = false, queue = restored, queueIndex = index)
+        }
     }
 
     fun toggleRepeatMode() {
@@ -1405,9 +1438,11 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
     fun togglePlayPause() {
         if (!::exoPlayer.isInitialized) return
         // playWhenReady, not isPlaying: while buffering isPlaying is false but a tap must still pause.
-        if (exoPlayer.playWhenReady) {
+        if (exoPlayer.playWhenReady && exoPlayer.playbackState != Player.STATE_ENDED) {
             exoPlayer.pause()
         } else {
+            // At the end of a video, play starts it again (it used to do nothing).
+            if (exoPlayer.playbackState == Player.STATE_ENDED) exoPlayer.seekTo(0)
             exoPlayer.play()
         }
     }
@@ -1584,9 +1619,12 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
             retryCount++
             Log.i(TAG, "Retrying playback attempt $retryCount of $MAX_RETRY_ATTEMPTS...")
             val current = _playbackState.value.currentItem
-            serviceScope.launch {
+            retryJob?.cancel()
+            retryJob = serviceScope.launch {
                 delay(1000L * retryCount)
                 if (!::exoPlayer.isInitialized) return@launch
+                // The user moved on (or closed the player) while we waited: leave it alone.
+                if (_playbackState.value.currentItem?.id != current?.id) return@launch
                 if (current != null && current.sourceUrl.isNotEmpty()) {
                     // Stream URLs expire; fetch fresh ones and resume where we were.
                     loadTrack(
@@ -1773,6 +1811,21 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
             widgetArt = bitmap
             com.nexusstream.app.widget.NowPlayingWidget.update(this@MediaPlaybackService, item.title, item.artistOrChannel, _playbackState.value.isPlaying, bitmap)
         }
+    }
+
+    /**
+     * The app was swiped away from recents. Playing music / videos keep going in the background
+     * (as with Premium); a paused or empty player has no reason to stay, so the service and its
+     * notification go away instead of lingering until Android kills them.
+     */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        val playing = ::exoPlayer.isInitialized && exoPlayer.playWhenReady && exoPlayer.mediaItemCount > 0
+        if (!playing) {
+            saveCurrentPosition()
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+        }
+        super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {
