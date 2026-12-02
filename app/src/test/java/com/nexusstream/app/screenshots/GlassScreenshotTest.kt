@@ -225,7 +225,8 @@ private fun HomeScene() {
 private fun SheetScene() {
     val p = ThemeState.palette
     Box(modifier = Modifier.fillMaxSize().background(p.background)) {
-        Box(Modifier.fillMaxSize().blur(28.dp)) { FakeFeed() }
+        // Android's window blur behind the sheet (lighter with clear glass).
+        Box(Modifier.fillMaxSize().blur(if (ThemeState.clearGlass) 13.dp else 28.dp)) { FakeFeed() }
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f)))
         Column(
             modifier = Modifier

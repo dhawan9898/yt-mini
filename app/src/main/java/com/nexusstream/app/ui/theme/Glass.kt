@@ -120,7 +120,7 @@ fun Modifier.liquidGlass(
             // iOS-style liquid glass: you see straight through it. Only a light frost (a few dp,
             // enough to keep labels readable), a whisper of tint and no grain; the edge light below
             // is what gives it its shape.
-            val base = if (weight == GlassWeight.Bar) (if (p.isDark) 0.30f else 0.42f) else (if (p.isDark) 0.10f else 0.14f) * weight.tintScale
+            val base = if (weight == GlassWeight.Bar) (if (p.isDark) 0.20f else 0.28f) else (if (p.isDark) 0.05f else 0.07f) * weight.tintScale
             val tintAlpha = base * (1f - 0.8f * clear)
             HazeStyle(
                 backgroundColor = p.background,
@@ -198,7 +198,7 @@ fun Modifier.glassTile(shape: Shape, fill: Color? = null): Modifier {
     val clearMode = ThemeState.clearGlass
     // Clear: a see-through tile defined by its light (sheen and rim). Frosted: a solid frosted pane.
     val body = fill?.let { it.copy(alpha = it.alpha * (if (clearMode) 0.82f else 0.95f)) }
-        ?: if (clearMode) p.text.copy(alpha = if (dark) 0.055f else 0.035f)
+        ?: if (clearMode) p.text.copy(alpha = if (dark) 0.035f else 0.025f)
         else p.glassFallback.copy(alpha = 0.92f)
     val sheen = when {
         fill != null -> Color.White.copy(alpha = if (dark) 0.24f else 0.18f)
@@ -222,10 +222,10 @@ fun Modifier.glassTile(shape: Shape, fill: Color? = null): Modifier {
 
 /** Live blur of clear glass: a light frost, iOS-like, a little more on bigger panels. */
 private fun clearBlur(weight: GlassWeight): Dp = when (weight) {
-    GlassWeight.Thin -> 4.dp
-    GlassWeight.Regular -> 6.dp
-    GlassWeight.Thick -> 8.dp
-    GlassWeight.Bar -> 22.dp
+    GlassWeight.Thin -> 2.dp
+    GlassWeight.Regular -> 3.dp
+    GlassWeight.Thick -> 4.dp
+    GlassWeight.Bar -> 12.dp
 }
 
 /**
@@ -393,7 +393,9 @@ fun windowBlurSupported(view: View): Boolean {
 @Composable
 fun GlassWindowBlur(radius: Dp = 28.dp) {
     val view = LocalView.current
-    val px = with(LocalDensity.current) { radius.roundToPx() }
+    // Clear glass: a lighter blur behind sheets and dialogs, so the page stays recognisable.
+    val shown = if (ThemeState.clearGlass) radius * 0.45f else radius
+    val px = with(LocalDensity.current) { shown.roundToPx() }
     DisposableEffect(view, px) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             var v: Any? = view

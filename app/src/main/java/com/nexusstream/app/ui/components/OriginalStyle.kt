@@ -82,8 +82,8 @@ object OriginalColors {
             // Clear glass: sheets and dialogs are see-through. Where Android blurs the app behind
             // them (Android 12+, cross-window blur on) they can be very clear; without that blur a
             // little more body keeps their text readable over the page.
-            ThemeState.clearGlass && ThemeState.windowBlur -> it.surface.copy(alpha = if (it.isDark) 0.40f else 0.48f)
-            ThemeState.clearGlass -> it.surface.copy(alpha = if (it.isDark) 0.72f else 0.76f)
+            ThemeState.clearGlass && ThemeState.windowBlur -> it.surface.copy(alpha = if (it.isDark) 0.30f else 0.38f)
+            ThemeState.clearGlass -> it.surface.copy(alpha = if (it.isDark) 0.62f else 0.68f)
             ThemeState.windowBlur -> it.surface.copy(alpha = if (it.isDark) 0.90f else 0.92f)
             else -> it.surface
         }
