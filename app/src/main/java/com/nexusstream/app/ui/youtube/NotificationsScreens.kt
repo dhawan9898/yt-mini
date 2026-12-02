@@ -255,7 +255,7 @@ fun NotificationSettingsScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
                             color = OriginalColors.TextSecondary
                         )
                     }
-                    Switch(checked = enabled, onCheckedChange = { LibraryRepository.setNotificationsEnabled(it) })
+                    com.nexusstream.app.ui.theme.AppSwitch(checked = enabled, onCheckedChange = { LibraryRepository.setNotificationsEnabled(it) })
                 }
             }
             item(key = "check_now") {

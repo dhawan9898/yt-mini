@@ -662,12 +662,12 @@ private fun SwitchRow(title: String, subtitle: String, checked: Boolean, onChang
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(modifier = Modifier.weight(1f)) {
+        Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
             Text(title, fontSize = 16.sp, color = OriginalColors.TextPrimary)
-            Text(subtitle, fontSize = 12.sp, color = OriginalColors.TextSecondary)
+            Text(subtitle, fontSize = 12.sp, color = OriginalColors.TextSecondary, lineHeight = 16.sp)
         }
         // The whole row is the toggle; the switch only displays the state.
-        Switch(checked = checked, onCheckedChange = null)
+        com.nexusstream.app.ui.theme.AppSwitch(checked = checked, onCheckedChange = null)
     }
 }
 

@@ -189,17 +189,7 @@ private fun UpNextHeader(autoplay: Boolean, onAutoplayChange: (Boolean) -> Unit,
                     color = DarkPalette.textSecondary
                 )
             }
-            Switch(
-                checked = autoplay,
-                onCheckedChange = onAutoplayChange,
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = Color.Black,
-                    checkedTrackColor = Color.White,
-                    uncheckedThumbColor = DarkPalette.textSecondary,
-                    uncheckedTrackColor = Color.White.copy(alpha = 0.12f),
-                    uncheckedBorderColor = Color.Transparent
-                )
-            )
+            com.nexusstream.app.ui.theme.AppSwitch(checked = autoplay, onCheckedChange = onAutoplayChange)
         }
         Row(
             modifier = Modifier

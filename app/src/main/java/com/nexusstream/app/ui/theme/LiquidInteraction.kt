@@ -250,3 +250,32 @@ fun GlassButton(
 fun View.selectionTick() {
     Haptics.tick()
 }
+
+/**
+ * The app's switch, iOS style: a green track when on and a borderless grey one when off, always
+ * with a white thumb, in both themes. (The monochrome theme made "on" a white track in dark mode,
+ * which read as "highlighted" rather than "on".)
+ */
+@Composable
+fun AppSwitch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, modifier: Modifier = Modifier) {
+    val p = ThemeState.palette
+    val green = if (p.isDark) Color(0xFF30D158) else Color(0xFF34C759)
+    val offTrack = if (p.isDark) Color(0xFF39393D) else Color(0xFFE5E5EA)
+    androidx.compose.material3.Switch(
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        modifier = modifier,
+        colors = androidx.compose.material3.SwitchDefaults.colors(
+            checkedThumbColor = Color.White,
+            checkedTrackColor = green,
+            checkedBorderColor = Color.Transparent,
+            checkedIconColor = green,
+            uncheckedThumbColor = Color.White,
+            uncheckedTrackColor = offTrack,
+            uncheckedBorderColor = Color.Transparent,
+            uncheckedIconColor = offTrack
+        ),
+        // The thumb is always full size, as on iOS (Material shrinks it when off).
+        thumbContent = { androidx.compose.foundation.layout.Spacer(Modifier.size(androidx.compose.material3.SwitchDefaults.IconSize)) }
+    )
+}

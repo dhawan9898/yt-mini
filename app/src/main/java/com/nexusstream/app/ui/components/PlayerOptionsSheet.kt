@@ -650,15 +650,6 @@ private fun ToggleRow(icon: ImageVector, label: String, checked: Boolean, onChan
         Icon(icon, contentDescription = null, tint = OriginalColors.TextPrimary, modifier = Modifier.size(24.dp))
         Spacer(Modifier.width(20.dp))
         Text(label, fontSize = 15.sp, color = OriginalColors.TextPrimary, modifier = Modifier.weight(1f))
-        Switch(
-            checked = checked,
-            onCheckedChange = onChange,
-            colors = SwitchDefaults.colors(
-                checkedTrackColor = OriginalColors.Accent,
-                checkedThumbColor = Color.White,
-                uncheckedTrackColor = OriginalColors.Chip,
-                uncheckedBorderColor = OriginalColors.Divider
-            )
-        )
+        com.nexusstream.app.ui.theme.AppSwitch(checked = checked, onCheckedChange = onChange)
     }
 }

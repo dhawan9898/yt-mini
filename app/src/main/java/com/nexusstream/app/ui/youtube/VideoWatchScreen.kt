@@ -477,8 +477,8 @@ fun VideoWatchScreen(
                     // "1.2M views  3 days ago  #tag ...more": the channel and the likes have their own
                     // places below the title, as on YouTube.
                     val parts = listOfNotNull(
-                        (details?.views?.takeIf { it >= 0 }?.let { YouTubeRepository.formatCount(it) }
-                            ?: mediaItem.viewsOrPlays.takeIf { it.isNotBlank() })?.let { "$it views" },
+                        details?.views?.takeIf { it >= 0 }?.let { "${YouTubeRepository.formatCount(it)} views" }
+                            ?: viewsText(mediaItem).takeIf { it.isNotBlank() },
                         (details?.uploadedText?.takeIf { it.isNotBlank() } ?: mediaItem.publishDate.takeIf { it.isNotBlank() }),
                         tag?.let { "#${it.replace(" ", "")}" }
                     )

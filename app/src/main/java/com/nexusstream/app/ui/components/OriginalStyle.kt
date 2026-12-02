@@ -1,5 +1,10 @@
 package com.nexusstream.app.ui.components
 
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.WifiOff
+import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.foundation.layout.navigationBarsPadding
 import com.nexusstream.app.ui.theme.glassTile
 import com.nexusstream.app.ui.theme.GlassIconButton as IconButton
@@ -387,17 +392,37 @@ fun OriginalBottomNav(
  * Centered empty-state message for tabs with no content yet.
  */
 @Composable
-fun OriginalEmptyState(title: String, message: String, modifier: Modifier = Modifier) {
+fun OriginalEmptyState(
+    title: String,
+    message: String,
+    modifier: Modifier = Modifier,
+    icon: ImageVector = Icons.Outlined.VideoLibrary
+) {
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(32.dp),
+            .padding(horizontal = 40.dp, vertical = 32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Text(text = title, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = OriginalColors.TextPrimary)
+        StateBadge(icon)
+        Spacer(modifier = Modifier.height(16.dp))
+        Text(text = title, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = OriginalColors.TextPrimary, textAlign = TextAlign.Center)
         Spacer(modifier = Modifier.height(6.dp))
-        Text(text = message, fontSize = 14.sp, color = OriginalColors.TextSecondary)
+        Text(text = message, fontSize = 14.sp, lineHeight = 20.sp, color = OriginalColors.TextSecondary, textAlign = TextAlign.Center)
+    }
+}
+
+/** The soft round symbol above an empty or error message, as iOS shows above "No Results". */
+@Composable
+private fun StateBadge(icon: ImageVector) {
+    Box(
+        modifier = Modifier
+            .size(64.dp)
+            .glassTile(CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(icon, contentDescription = null, tint = OriginalColors.TextSecondary, modifier = Modifier.size(30.dp))
     }
 }
 
@@ -434,18 +459,23 @@ fun OriginalError(message: String, onRetry: () -> Unit, modifier: Modifier = Mod
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Text(text = "Couldn't load content", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = OriginalColors.TextPrimary)
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(text = message, fontSize = 13.sp, color = OriginalColors.TextSecondary, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        StateBadge(if (message == FriendlyError.OFFLINE) Icons.Outlined.WifiOff else Icons.Outlined.ErrorOutline)
         Spacer(modifier = Modifier.height(16.dp))
+        Text(text = "Couldn't load content", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = OriginalColors.TextPrimary, textAlign = TextAlign.Center)
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = message, fontSize = 14.sp, lineHeight = 20.sp, color = OriginalColors.TextSecondary,
+            maxLines = 4, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center
+        )
+        Spacer(modifier = Modifier.height(20.dp))
         Box(
             modifier = Modifier
                 .bouncyClickable(onClick = onRetry)
                 .clip(RoundedCornerShape(18.dp))
                 .glassTile(RoundedCornerShape(18.dp), fill = OriginalColors.TextPrimary)
-                .padding(horizontal = 20.dp, vertical = 8.dp)
+                .padding(horizontal = 28.dp, vertical = 10.dp)
         ) {
-            Text(text = "Retry", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = OriginalColors.OnInverse)
+            Text(text = "Retry", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = OriginalColors.OnInverse)
         }
         if (message == FriendlyError.OFFLINE && openDownloads != null) {
             Spacer(modifier = Modifier.height(12.dp))

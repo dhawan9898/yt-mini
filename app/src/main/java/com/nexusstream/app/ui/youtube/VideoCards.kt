@@ -1,5 +1,7 @@
 package com.nexusstream.app.ui.youtube
 
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.ui.draw.drawBehind
 import com.nexusstream.app.ui.theme.GlassIconButton as IconButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -199,8 +201,8 @@ internal fun CompactVideoRow(
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-                text = listOf(item.artistOrChannel, item.viewsOrPlays.takeIf { it.isNotBlank() }?.let { "$it views" })
-                    .filterNotNull().filter { it.isNotBlank() }.joinToString(" • "),
+                text = listOf(item.artistOrChannel, viewsText(item))
+                    .filter { it.isNotBlank() }.joinToString(" • "),
                 fontSize = 12.sp,
                 color = OriginalColors.TextSecondary,
                 maxLines = 1,
@@ -242,11 +244,15 @@ private fun Thumbnail(
             .then(if (inset || rounded) Modifier.clip(RoundedCornerShape(if (rounded) 10.dp else 16.dp)) else Modifier)
             .background(OriginalColors.Chip)
     ) {
+        // A soft shimmer sweeps the box until the picture arrives, so loading feels alive.
+        var loaded by remember(item.artworkUrl) { mutableStateOf(false) }
+        if (!loaded) LoadingShimmer()
         if (item.artworkUrl.isNotEmpty()) {
             AsyncImage(
                 model = item.artworkUrl,
                 contentDescription = item.title,
                 contentScale = ContentScale.Crop,
+                onSuccess = { loaded = true },
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -308,17 +314,51 @@ private fun MetaLine(item: MediaItemModel) {
     )
 }
 
+/** A light band sweeping across a loading picture, as iOS placeholders do. */
+@Composable
+internal fun LoadingShimmer(modifier: Modifier = Modifier) {
+    val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "shimmer")
+    val progress by transition.animateFloat(
+        initialValue = -1f,
+        targetValue = 2f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            androidx.compose.animation.core.tween<Float>(1400, easing = androidx.compose.animation.core.LinearEasing)
+        ),
+        label = "shimmerSweep"
+    )
+    val glow = OriginalColors.TextPrimary.copy(alpha = if (com.nexusstream.app.ui.theme.ThemeState.palette.isDark) 0.06f else 0.10f)
+    androidx.compose.foundation.layout.Box(
+        modifier = modifier
+            .fillMaxSize()
+            .drawBehind {
+                val x = size.width * progress
+                drawRect(
+                    androidx.compose.ui.graphics.Brush.linearGradient(
+                        listOf(androidx.compose.ui.graphics.Color.Transparent, glow, androidx.compose.ui.graphics.Color.Transparent),
+                        start = androidx.compose.ui.geometry.Offset(x - size.width * 0.5f, 0f),
+                        end = androidx.compose.ui.geometry.Offset(x + size.width * 0.5f, size.height)
+                    )
+                )
+            }
+    )
+}
+
+/**
+ * "977K views" / "1.2K watching": the count with its word added only when it doesn't already have
+ * one (sources give "977K" or "977K views"; lists showed "977K views views").
+ */
+internal fun viewsText(item: MediaItemModel): String = item.viewsOrPlays.trim().let { v ->
+    when {
+        v.isEmpty() -> ""
+        v.contains("watching", ignoreCase = true) || v.contains("view", ignoreCase = true) || v.contains("play", ignoreCase = true) -> v
+        item.isLive -> "$v watching"
+        else -> "$v views"
+    }
+}
+
 /** The channel, views and age joined with middle dots; anything unknown is left out. */
 internal fun videoMetaText(item: MediaItemModel): String {
-    val views = item.viewsOrPlays.trim().let { v ->
-        when {
-            v.isEmpty() -> ""
-            v.contains("watching", ignoreCase = true) || v.contains("view", ignoreCase = true) || v.contains("play", ignoreCase = true) -> v
-            item.isLive -> "$v watching"
-            else -> "$v views"
-        }
-    }
-    return listOf(item.artistOrChannel.trim(), views, item.publishDate.trim())
+    return listOf(item.artistOrChannel.trim(), viewsText(item), item.publishDate.trim())
         .filter { it.isNotEmpty() }
         .joinToString(" \u00b7 ")
 }

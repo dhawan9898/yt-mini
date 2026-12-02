@@ -79,6 +79,15 @@ class GlassScreenshotTest {
         theme = "android:Theme.Material.NoActionBar"
     )
 
+    /** Renders [content] inside the app's own theme (colours, typography, touch feel), as on a device. */
+    private fun snap(content: @androidx.compose.runtime.Composable () -> Unit) = paparazzi.snapshot {
+        com.nexusstream.app.ui.theme.NexusTheme(
+            dominantColor = androidx.compose.ui.graphics.Color(0xFF6C5CE7),
+            secondaryColor = androidx.compose.ui.graphics.Color(0xFFFF7675),
+            musicSide = false
+        ) { content() }
+    }
+
     @Test fun homeClearDark() = home(clear = true, dark = true)
     @Test fun homeFrostedDark() = home(clear = false, dark = true)
     @Test fun homeClearLight() = home(clear = true, dark = false)
@@ -86,6 +95,9 @@ class GlassScreenshotTest {
     @Test fun sheetFrostedDark() = sheet(clear = false, dark = true)
 
     private fun setTheme(clear: Boolean, dark: Boolean) {
+        paparazzi.unsafeUpdateConfig(
+            DeviceConfig.PIXEL_6.copy(softButtons = false, nightMode = if (dark) com.android.resources.NightMode.NIGHT else com.android.resources.NightMode.NOTNIGHT)
+        )
         ThemeState.palette = if (dark) DarkPalette else LightPalette
         ThemeState.clearGlass = clear
         // Sheets as on Android 12+ with cross-window blur.
@@ -94,12 +106,12 @@ class GlassScreenshotTest {
 
     private fun home(clear: Boolean, dark: Boolean) {
         setTheme(clear, dark)
-        paparazzi.snapshot { HomeScene() }
+        snap { HomeScene() }
     }
 
     private fun sheet(clear: Boolean, dark: Boolean) {
         setTheme(clear, dark)
-        paparazzi.snapshot { SheetScene() }
+        snap { SheetScene() }
     }
 }
 

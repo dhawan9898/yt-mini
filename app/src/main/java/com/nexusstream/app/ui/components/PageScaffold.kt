@@ -210,7 +210,8 @@ fun PageScaffold(
  */
 @Composable
 private fun PageTitle(title: String, modifier: Modifier = Modifier) {
-    val arrival = remember { Animatable(0f) }
+    // Already partly there when the page slides in, so the title never lags behind the page.
+    val arrival = remember { Animatable(0.45f) }
     LaunchedEffect(Unit) { arrival.animateTo(1f, spring(dampingRatio = 1f, stiffness = 260f)) }
     val density = LocalDensity.current
     AnimatedContent(
