@@ -255,6 +255,54 @@ internal fun chaptersFromDescription(description: String, durationMs: Long = 0L)
     return found
 }
 
+private val HTML_ANCHOR = Regex("""(?is)<a\s[^>]*?href\s*=\s*"([^"]*)"[^>]*>(.*?)</a>""")
+private val HTML_BREAK = Regex("""(?i)<br\s*/?>""")
+private val HTML_BLOCK_END = Regex("""(?i)</(p|div|li)>""")
+private val HTML_TAG = Regex("""<[^>]+>""")
+private val HTML_NUMERIC_ENTITY = Regex("""&#(x?)([0-9a-fA-F]+);""")
+
+/** Decodes the HTML entities YouTube descriptions use (`&amp;`, `&quot;`, `&#39;`, `&#x2F;`, ...). */
+internal fun decodeHtmlEntities(text: String): String = HTML_NUMERIC_ENTITY.replace(text) { m ->
+    val code = m.groupValues[2].toIntOrNull(if (m.groupValues[1].isEmpty()) 10 else 16)
+    if (code != null && Character.isValidCodePoint(code)) String(Character.toChars(code)) else m.value
+}
+    .replace("&quot;", "\"").replace("&apos;", "'").replace("&lt;", "<").replace("&gt;", ">")
+    .replace("&nbsp;", " ").replace("&amp;", "&")
+
+/**
+ * A video description as plain text with real line breaks. NewPipe hands the watch page's
+ * description over as HTML (`<br>`, `<a href>`, entities), which the watch page showed raw.
+ * A link whose text is a URL, or is cut short with "...", becomes its full target URL, so the
+ * watch page's link detection can make it tappable (YouTube's redirect links are unwrapped to
+ * where they lead). Other links (hashtags, timestamps, @mentions) keep their text, so timestamps
+ * still seek. Plain-text descriptions pass through with only entities decoded.
+ */
+internal fun descriptionToPlainText(html: String): String {
+    if (!html.contains('<') && !html.contains('&')) return html
+    var text = HTML_ANCHOR.replace(html) { m ->
+        val href = decodeHtmlEntities(m.groupValues[1]).trim()
+        val label = decodeHtmlEntities(m.groupValues[2].replace(HTML_TAG, "")).trim()
+        val target = redirectTarget(href)
+        val absolute = if (target.startsWith("/")) "https://www.youtube.com$target" else target
+        val labelIsUrl = label.startsWith("http://") || label.startsWith("https://") || label.startsWith("www.")
+        val truncated = label.endsWith("...") || label.endsWith("…")
+        when {
+            label.isEmpty() -> absolute
+            (labelIsUrl || truncated) && absolute.startsWith("http") -> absolute
+            else -> label
+        }
+    }
+    text = text.replace(HTML_BREAK, "\n").replace(HTML_BLOCK_END, "\n").replace(HTML_TAG, "")
+    return decodeHtmlEntities(text).trim()
+}
+
+/** youtube.com/redirect?...&q=<real url> leads to the real url. */
+private fun redirectTarget(href: String): String {
+    if (!href.contains("youtube.com/redirect")) return href
+    val q = Regex("""[?&]q=([^&]+)""").find(href)?.groupValues?.get(1) ?: return href
+    return runCatching { java.net.URLDecoder.decode(q, "UTF-8") }.getOrDefault(href)
+}
+
 /**
  * A downloadable file with a human label such as "720p video" or "128 kbps audio".
  * When [audioUrl] is set, [url] is a video-only stream and the two are merged after downloading.
@@ -1653,7 +1701,7 @@ object YouTubeRepository {
             likes = info.likeCount,
             views = info.viewCount,
             uploadedText = FeedParsing.uploadText(info.textualUploadDate),
-            description = info.description?.content.orEmpty(),
+            description = descriptionToPlainText(info.description?.content.orEmpty()),
             subscribers = info.uploaderSubscriberCount,
             tags = info.tags.orEmpty(),
             related = relatedFor(info),
@@ -1756,7 +1804,7 @@ object YouTubeRepository {
         return CommentModel(
             author = c.uploaderName.orEmpty(),
             avatarUrl = bestImage(c.uploaderAvatars),
-            text = c.commentText?.content.orEmpty(),
+            text = descriptionToPlainText(c.commentText?.content.orEmpty()),
             likes = c.likeCount,
             date = c.textualUploadDate.orEmpty(),
             pinned = c.isPinned,
