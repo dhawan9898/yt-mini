@@ -32,6 +32,8 @@ data class ReleaseInfo(
 object UpdateChecker {
     private const val LATEST_RELEASE = "https://api.github.com/repos/dhawan9898/yt-mini/releases/latest"
     private const val APK_FILE = "yt-mini-update.apk"
+    /** Names of side builds that must never be installed as an update. */
+    private val TEST_BUILD_MARKERS = listOf("test", "minified", "smaller", "debug")
 
     /** The trailing number of a version name or tag: "v1.0.37" -> 37. */
     fun versionNumber(version: String): Int? =
@@ -65,14 +67,16 @@ object UpdateChecker {
         var apk = ""
         var size = 0L
         if (assets != null) {
-            for (i in 0 until assets.length()) {
-                val asset = assets.getJSONObject(i)
-                val url = asset.optString("browser_download_url")
-                if (url.endsWith(".apk")) {
-                    apk = url
-                    size = asset.optLong("size", 0L)
-                    break
-                }
+            // The app itself, never a side build: GitHub lists assets alphabetically, so a
+            // "yt-mini-vX-smaller-test.apk" came before "yt-mini-vX.apk" and the updater installed
+            // the experimental minified build. Prefer the plain name, and skip test builds.
+            val candidates = (0 until assets.length()).mapNotNull { assets.optJSONObject(it) }
+                .filter { it.optString("browser_download_url").endsWith(".apk") }
+            val chosen = candidates.firstOrNull { it.optString("name") == "yt-mini-$tag.apk" }
+                ?: candidates.firstOrNull { asset -> TEST_BUILD_MARKERS.none { it in asset.optString("name").lowercase() } }
+            if (chosen != null) {
+                apk = chosen.optString("browser_download_url")
+                size = chosen.optLong("size", 0L)
             }
         }
         ReleaseInfo(tag, version, apk, release.optString("html_url"), size, release.optString("body"))

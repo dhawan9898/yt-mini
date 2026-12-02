@@ -155,7 +155,7 @@ Verification for this pass:
 |---|---|---|
 | 1 | One notification path | **Not changed, on purpose.** The app's notification and Media3's share id 1001, and the app relies on Media3 to drop foreground status on pause. Rewiring that wrongly crashes the service (foreground-service timeouts) or gets background playback killed, and it can only be checked on Android 12-15 devices. Still the top device task |
 | 2 | Position as its own flow | **Done.** `MediaPlaybackService.position` (`PlaybackPosition`) carries the 400 ms ticks. `PlaybackState` changes only on real events. The seek bars, time labels, lyrics, transcript, chapter row, end screens, cards and the mini-player progress read the position through `derivedStateOf`, the draw phase or small dedicated composables (`LiveSeekBar`) |
-| 3 | R8 | **Fixed and offered.** `-Pminify=true` did not build at all: R8 stopped on Rhino's JVM-only `jdk.dynalink` references. It now builds an 8.5 MB APK. Activity, service, workers, widgets, the Cast provider, NewPipe's YouTube service, Rhino and nanojson are confirmed present in the dex. CI attaches it to each release as `-smaller-test.apk`; the regular APK stays the default until it has been tried on a phone |
+| 3 | R8 | **Fixed and offered.** `-Pminify=true` did not build at all: R8 stopped on Rhino's JVM-only `jdk.dynalink` references. It now builds an 8.5 MB APK. Activity, service, workers, widgets, the Cast provider, NewPipe's YouTube service, Rhino and nanojson are confirmed present in the dex. It was briefly attached to releases as `-smaller-test.apk`, but the in-app updater picked it (it sorted first) and videos stopped playing for at least one user. **It is no longer published**, and the updater now only installs the regular APK. Minify stays opt-in until a minified build has been checked on a phone |
 | 4 | StrictMode | **Done** (debug builds only, log only) |
 | 5 | Client version | **Done.** Read at most once a day from the website's `ytcfg` (`sw.js_data`, then the home page) and saved; never goes back past the built-in version; the old fallback is kept |
 | 6 | `@handle` channels | **Done.** `ChannelIds` resolves each handle once and remembers it on disk. Handles now use the free feeds and the batched picture lookups |
@@ -171,8 +171,8 @@ Verification for this pass:
 ### Left for a device
 
 1. The notification path (item 1).
-2. A run of the `-smaller-test` APK: playback, downloads, sign-in, Cast, Android Auto. Then make
-   minify the default.
+2. A minified build (`./gradlew assembleRelease -Pminify=true`) installed by hand and checked on a phone: playback first,
+   then downloads, sign-in, Cast and Android Auto. Only then make minify the default.
 3. Check that the `UULF` long-uploads feed is served for every channel. If not, those channels
    fall back to the API automatically, at the old cost.
 4. A TalkBack walk-through of the main flows.

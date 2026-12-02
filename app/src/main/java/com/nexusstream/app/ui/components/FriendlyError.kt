@@ -58,10 +58,14 @@ object FriendlyError {
             "BAD_HTTP_STATUS" in c || "FILE_NOT_FOUND" in c -> "This video's stream stopped working. Tap Retry to load it again."
             "DECOD" in c || "FORMAT" in c || "AUDIO_TRACK" in c -> "This device couldn't play this video's format. Try another quality."
             "DRM" in c -> "This video is protected and can't be played here."
-            error != null -> message(error).let { if (it == GENERIC) "This video couldn't be played. Tap Retry to try again." else it }
-            else -> "This video couldn't be played. Tap Retry to try again."
+            error != null -> message(error).let { if (it == GENERIC) "This video couldn't be played. Tap Retry to try again.${codeNote(c)}" else it }
+            else -> "This video couldn't be played. Tap Retry to try again.${codeNote(c)}"
         }
     }
+
+    /** The player's error name, short ("IO_UNSPECIFIED"), so a report says what actually failed. */
+    internal fun codeNote(code: String): String =
+        code.removePrefix("ERROR_CODE_").takeIf { it.isNotBlank() }?.let { "\n(Error: $it)" }.orEmpty()
 
     private fun readable(text: String): Boolean =
         text.isNotEmpty() && text.length <= 160 && !text.contains("://") && !text.contains("Exception") &&

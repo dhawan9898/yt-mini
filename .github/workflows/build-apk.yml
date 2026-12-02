@@ -79,18 +79,6 @@ jobs:
           echo "Found APK at: $APK_PATH"
           cp "$APK_PATH" "./yt-mini-v${{ env.VERSION_NAME }}.apk"
 
-      - name: Build smaller (minified) APK for testing
-        # The same app shrunk by R8 (about a third of the size). Optional while it is tried on
-        # devices: a failure here never blocks the release, and the regular APK stays the default.
-        continue-on-error: true
-        run: |
-          ./gradlew assembleRelease -Pminify=true \
-            -Pandroid.injected.version.code=${{ env.VERSION_CODE }} \
-            -Pandroid.injected.version.name=${{ env.VERSION_NAME }} \
-            --no-daemon --stacktrace
-          MIN_PATH=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
-          cp "$MIN_PATH" "./yt-mini-v${{ env.VERSION_NAME }}-smaller-test.apk"
-
       - name: Upload APK (branch check)
         if: github.ref != 'refs/heads/main'
         uses: actions/upload-artifact@v4
@@ -109,6 +97,8 @@ jobs:
             ## yt-mini v${{ env.VERSION_NAME }}
 
             ### New in this release
+            - Fix: videos wouldn't play after updating from inside the app. The updater had picked an experimental shrunk build; it now always installs the regular app, and the experimental build is no longer published.
+            - Video descriptions show as text again (no more raw <br> and links).
             - Opens with content: Home and Subscriptions show what you saw last time at once, then refresh.
             - Smoother playback screens: the watch page and music player no longer redraw several times a second while playing.
             - Placeholder cards while lists load, pull to refresh on Subscriptions and playlists, and a message when "load more" fails.
@@ -118,9 +108,6 @@ jobs:
             - Channel pictures are looked up 50 at a time.
             - A connection pill shows when you're offline, and failed screens load again by themselves when the connection returns.
             - Crash fixes: links no app can open, a player that sometimes didn't start, background jobs, Android Auto voice search, and odd shared links.
-
-            The `-smaller-test` APK is the same app shrunk to about a third of the size. It is
-            being tried out: if anything misbehaves in it, install the regular APK over it.
 
             ### New in 3.0: liquid glass
             - Fluid touch everywhere: buttons, chips and cards sink under your finger and spring back instead of rippling, with a light tick when you change tabs or pick a topic.
@@ -170,10 +157,8 @@ jobs:
             - Video upload is hidden for now.
 
             Built automatically by CI/CD on commit `${{ github.sha }}`.
-          fail_on_unmatched_files: false
           files: |
             yt-mini-v${{ env.VERSION_NAME }}.apk
-            yt-mini-v${{ env.VERSION_NAME }}-smaller-test.apk
           draft: false
           prerelease: ${{ env.PRERELEASE }}
           make_latest: true

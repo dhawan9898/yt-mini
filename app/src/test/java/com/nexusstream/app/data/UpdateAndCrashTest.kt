@@ -66,4 +66,25 @@ class UpdateAndCrashTest {
         assertEquals("India", ContentRegions.nameOf("IN"))
         assertEquals("ZZ", ContentRegions.nameOf("ZZ"))
     }
+
+    @Test
+    fun theUpdaterInstallsTheRegularApkNotATestBuild() {
+        // The exact order GitHub listed v3.0.26's assets in: alphabetical, the test build first.
+        val json = """{"tag_name":"v3.0.26","html_url":"https://github.com/x/y/releases/tag/v3.0.26","body":"","assets":[
+            {"name":"yt-mini-v3.0.26-smaller-test.apk","size":8563463,"browser_download_url":"https://github.com/x/y/releases/download/v3.0.26/yt-mini-v3.0.26-smaller-test.apk"},
+            {"name":"yt-mini-v3.0.26.apk","size":20769675,"browser_download_url":"https://github.com/x/y/releases/download/v3.0.26/yt-mini-v3.0.26.apk"}]}"""
+        val release = UpdateChecker.parseLatest(json)!!
+        assertEquals("https://github.com/x/y/releases/download/v3.0.26/yt-mini-v3.0.26.apk", release.downloadUrl)
+        assertEquals(20769675L, release.sizeBytes)
+
+        // Only a test build on offer: nothing is installed.
+        val onlyTest = """{"tag_name":"v3.0.27","assets":[{"name":"yt-mini-v3.0.27-smaller-test.apk","size":1,"browser_download_url":"https://h/yt-mini-v3.0.27-smaller-test.apk"}]}"""
+        assertEquals("", UpdateChecker.parseLatest(onlyTest)!!.downloadUrl)
+    }
+
+    @Test
+    fun anUnrecognisedPlaybackErrorNamesItsCode() {
+        val text = com.nexusstream.app.ui.components.FriendlyError.playback(RuntimeException("x"), "ERROR_CODE_IO_UNSPECIFIED")
+        assertTrue(text, text.endsWith("(Error: IO_UNSPECIFIED)"))
+    }
 }
