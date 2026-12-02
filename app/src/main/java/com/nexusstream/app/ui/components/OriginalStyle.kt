@@ -76,7 +76,14 @@ object OriginalColors {
     val MusicChip: Color get() = ThemeState.palette.musicChip
     val MiniPlayer: Color get() = ThemeState.palette.surface
     /** Sheets and dialogs: frosted glass where the window behind can be blurred, solid otherwise. */
-    val Sheet: Color get() = ThemeState.palette.let { if (ThemeState.windowBlur) it.surface.copy(alpha = if (it.isDark) 0.80f else 0.84f) else it.surface }
+    val Sheet: Color get() = ThemeState.palette.let {
+        when {
+            !ThemeState.windowBlur -> it.surface
+            // Clear glass: the blurred app shows through sheets and dialogs; frosted: barely.
+            ThemeState.clearGlass -> it.surface.copy(alpha = if (it.isDark) 0.68f else 0.74f)
+            else -> it.surface.copy(alpha = if (it.isDark) 0.90f else 0.92f)
+        }
+    }
     val Divider: Color get() = ThemeState.palette.divider
     val TextPrimary: Color get() = ThemeState.palette.text
     val TextSecondary: Color get() = ThemeState.palette.textSecondary

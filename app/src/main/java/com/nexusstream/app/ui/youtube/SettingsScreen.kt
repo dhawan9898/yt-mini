@@ -167,6 +167,14 @@ fun SettingsScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
                 SwitchRow("Ambient mode", "Glow around the video player that follows the picture's colours", ambientMode) { AppSettings.setAmbientMode(it) }
             }
 
+            item(key = "glass_style") {
+                val clearGlass by AppSettings.clearGlass.collectAsState()
+                SwitchRow(
+                    "Clear liquid glass",
+                    "On: see-through glass bars, tiles and sheets with a bright edge. Off: opaque frosted glass, calmer and easier to read",
+                    clearGlass
+                ) { AppSettings.setClearGlass(it) }
+            }
             item(key = "mini_player_style") {
                 val floatingMini by AppSettings.floatingMiniPlayer.collectAsState()
                 SwitchRow(

@@ -234,9 +234,19 @@ object AppSettings {
         // On unless switched off (it used to start off, so most people never felt anything).
         _hapticsEnabled.value = p.getBoolean("haptics_enabled", true)
         _floatingMiniPlayer.value = p.getBoolean("floating_mini_player", true)
+        _clearGlass.value = p.getBoolean("clear_glass", true)
         _lockScreenLyrics.value = p.getBoolean("lock_screen_lyrics", true)
         _quietStartMinute.value = p.getInt("quiet_start_minute", -1)
         _quietEndMinute.value = p.getInt("quiet_end_minute", 7 * 60)
+    }
+
+    /** Glass style: clear liquid glass (true) or opaque frosted glass (false). */
+    private val _clearGlass = MutableStateFlow(true)
+    val clearGlass: StateFlow<Boolean> = _clearGlass.asStateFlow()
+
+    fun setClearGlass(enabled: Boolean) {
+        _clearGlass.value = enabled
+        prefs?.edit()?.putBoolean("clear_glass", enabled)?.apply()
     }
 
     /** Minimised videos float as a small movable window (true) or sit in the bar above the tabs, as on YouTube (false). */

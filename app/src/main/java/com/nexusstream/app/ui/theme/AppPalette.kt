@@ -82,6 +82,11 @@ object ThemeState {
     var palette: AppPalette by mutableStateOf(DarkPalette)
     /** Sheets and dialogs can blur the app behind them (Android 12+ with cross-window blur on). */
     var windowBlur: Boolean by mutableStateOf(false)
+    /**
+     * Glass style (Settings): true = clear liquid glass (see-through tiles and bars with a bright
+     * rim), false = frosted glass (nearly opaque, heavily blurred, calmer to read).
+     */
+    var clearGlass: Boolean by mutableStateOf(true)
 }
 
 /** YouTube follows the theme setting; YouTube Music is always dark, like the real app ([musicSide]). */

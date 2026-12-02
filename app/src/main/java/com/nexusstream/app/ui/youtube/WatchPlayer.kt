@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.draw.blur
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -289,6 +290,8 @@ fun WatchPlayerViewport(
                 } else Modifier
             )
     ) {
+        // Ambient mode: the picture itself, stretched and blurred, fills the bars beside it.
+        if (ambientMode) AmbientBackdrop()
         VideoSurface(
             player = playbackService.getPlayer(),
             fill = fillScreen,
@@ -982,6 +985,36 @@ private fun PlayerCircleButton(size: androidx.compose.ui.unit.Dp, onClick: () ->
             .clickable(interactionSource = interaction, indication = null, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) { content() }
+}
+
+/**
+ * Ambient mode's backdrop: a tiny copy of the current frame (from [FrameGrabber]) stretched over
+ * the whole player and blurred, so the bars beside a video in fullscreen glow with the colours at
+ * the picture's own edges. It crossfades as the scene changes; a dark veil keeps it calm.
+ */
+@Composable
+private fun AmbientBackdrop() {
+    val frame by FrameGrabber.ambientFrame.collectAsState()
+    androidx.compose.animation.Crossfade(
+        targetState = frame,
+        animationSpec = androidx.compose.animation.core.tween(900),
+        label = "ambientFrame",
+        modifier = Modifier.fillMaxSize()
+    ) { picture ->
+        if (picture != null) {
+            androidx.compose.foundation.Image(
+                bitmap = picture,
+                contentDescription = null,
+                contentScale = androidx.compose.ui.layout.ContentScale.FillBounds,
+                filterQuality = androidx.compose.ui.graphics.FilterQuality.Low,
+                modifier = Modifier
+                    .fillMaxSize()
+                    // Real blur on Android 12+; elsewhere the stretched 32 x 18 picture is already soft.
+                    .blur(48.dp, androidx.compose.ui.draw.BlurredEdgeTreatment.Rectangle)
+            )
+        }
+    }
+    Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.28f)))
 }
 
 /** YouTube's seek bar: thin track, grey buffered part, red progress and a dot that grows on touch. */

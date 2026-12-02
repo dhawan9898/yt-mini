@@ -108,29 +108,33 @@ fun Modifier.liquidGlass(
     val backdrop = if (lowEnd) null else backdrop
     // Quantised so a fading bar rebuilds its style a few dozen times, not every frame.
     val clear = (clarity.coerceIn(0f, 1f) * 24).toInt() / 24f
-    val style = remember(p, weight, clear) {
-        val tintAlpha = (p.glassTint.alpha * weight.tintScale).coerceAtMost(1f) * (1f - 0.8f * clear)
+    // Settings: clear liquid glass (see-through, crisp rim) or opaque frosted glass.
+    val clearMode = ThemeState.clearGlass
+    val style = remember(p, weight, clear, clearMode) {
+        val modeTint = if (clearMode) 0.45f else 1.45f
+        val tintAlpha = (p.glassTint.alpha * weight.tintScale * modeTint).coerceAtMost(0.96f) * (1f - 0.8f * clear)
         HazeStyle(
             backgroundColor = p.background,
             tint = HazeTint(p.glassTint.copy(alpha = tintAlpha)),
-            blurRadius = weight.blur,
-            noiseFactor = if (p.isDark) 0.05f else 0.03f,
-            fallbackTint = HazeTint(p.glassFallback)
+            blurRadius = if (clearMode) weight.blur * 0.85f else weight.blur * 1.5f,
+            noiseFactor = if (clearMode) (if (p.isDark) 0.035f else 0.02f) else (if (p.isDark) 0.07f else 0.05f),
+            fallbackTint = HazeTint(p.glassFallback.copy(alpha = if (clearMode) p.glassFallback.alpha * 0.82f else 0.98f))
         )
     }
-    val rimBrush = remember(p) {
-        Brush.verticalGradient(
-            listOf(p.glassRim, p.glassRim.copy(alpha = p.glassRim.alpha * 0.2f), p.glassRim.copy(alpha = p.glassRim.alpha * 0.45f))
-        )
+    val rimBrush = remember(p, clearMode) {
+        // Clear glass catches the light: a brighter top edge and a refracted glint at the bottom.
+        val edge = if (clearMode) p.glassRim.copy(alpha = (p.glassRim.alpha * 1.8f).coerceAtMost(0.6f)) else p.glassRim
+        Brush.verticalGradient(listOf(edge, edge.copy(alpha = edge.alpha * 0.2f), edge.copy(alpha = edge.alpha * 0.55f)))
     }
-    val highlight = p.glassHighlight
+    val highlight = if (clearMode) p.glassHighlight.copy(alpha = (p.glassHighlight.alpha * 1.8f).coerceAtMost(0.3f)) else p.glassHighlight
     var m = this
     if (elevation > 0.dp) {
         val shadow = Color.Black.copy(alpha = if (p.isDark) 0.45f else 0.16f)
         m = m.shadow(elevation, shape, clip = false, ambientColor = shadow, spotColor = shadow)
     }
     m = m.clip(shape)
-    m = if (backdrop != null) m.hazeChild(backdrop, style) else m.background(p.glassFallback.copy(alpha = p.glassFallback.alpha * (1f - clear)))
+    val fallbackAlpha = if (clearMode) p.glassFallback.alpha * 0.82f else 0.98f
+    m = if (backdrop != null) m.hazeChild(backdrop, style) else m.background(p.glassFallback.copy(alpha = fallbackAlpha * (1f - clear)))
     m = m.drawBehind { drawSheen(highlight.copy(alpha = highlight.alpha * (1f - clear))) }
     if (rim) m = m.border(0.75.dp, rimBrush, shape)
     return m
@@ -142,7 +146,11 @@ fun Modifier.liquidGlass(
  */
 fun Modifier.frostedGlass(shape: Shape, pressed: Boolean = false, strength: Float = 1f): Modifier = this
     .clip(shape)
-    .background(Color.Black.copy(alpha = ((if (pressed) 0.42f else 0.28f) * strength).coerceIn(0f, 1f)))
+    .background(
+        Color.Black.copy(
+            alpha = ((if (pressed) 0.42f else 0.28f) * strength * (if (ThemeState.clearGlass) 0.8f else 1.9f)).coerceIn(0f, 0.85f)
+        )
+    )
     .drawBehind { drawSheen(Color.White.copy(alpha = 0.10f * strength)) }
     .border(
         0.75.dp,
@@ -159,17 +167,23 @@ fun Modifier.frostedGlass(shape: Shape, pressed: Boolean = false, strength: Floa
 fun Modifier.glassTile(shape: Shape, fill: Color? = null): Modifier {
     val p = ThemeState.palette
     val dark = p.isDark
-    val body = fill?.let { it.copy(alpha = it.alpha * 0.9f) }
-        ?: p.text.copy(alpha = if (dark) 0.085f else 0.05f)
+    val clearMode = ThemeState.clearGlass
+    // Clear: a see-through tile defined by its light (sheen and rim). Frosted: a solid frosted pane.
+    val body = fill?.let { it.copy(alpha = it.alpha * (if (clearMode) 0.82f else 0.95f)) }
+        ?: if (clearMode) p.text.copy(alpha = if (dark) 0.055f else 0.035f)
+        else p.glassFallback.copy(alpha = 0.92f)
     val sheen = when {
-        fill != null -> Color.White.copy(alpha = if (dark) 0.22f else 0.16f)
-        dark -> Color.White.copy(alpha = 0.07f)
-        else -> Color.White.copy(alpha = 0.55f)
+        fill != null -> Color.White.copy(alpha = if (dark) 0.24f else 0.18f)
+        clearMode && dark -> Color.White.copy(alpha = 0.11f)
+        clearMode -> Color.White.copy(alpha = 0.6f)
+        dark -> Color.White.copy(alpha = 0.04f)
+        else -> Color.White.copy(alpha = 0.35f)
     }
-    val rim = if (dark) {
-        listOf(Color.White.copy(alpha = 0.26f), Color.White.copy(alpha = 0.04f), Color.White.copy(alpha = 0.12f))
-    } else {
-        listOf(Color.White.copy(alpha = 0.95f), Color.Black.copy(alpha = 0.03f), Color.Black.copy(alpha = 0.09f))
+    val rim = when {
+        clearMode && dark -> listOf(Color.White.copy(alpha = 0.36f), Color.White.copy(alpha = 0.05f), Color.White.copy(alpha = 0.18f))
+        dark -> listOf(Color.White.copy(alpha = 0.16f), Color.White.copy(alpha = 0.03f), Color.White.copy(alpha = 0.08f))
+        clearMode -> listOf(Color.White.copy(alpha = 0.98f), Color.Black.copy(alpha = 0.03f), Color.Black.copy(alpha = 0.10f))
+        else -> listOf(Color.White.copy(alpha = 0.8f), Color.Black.copy(alpha = 0.04f), Color.Black.copy(alpha = 0.12f))
     }
     return this
         .clip(shape)
@@ -186,14 +200,19 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawSheen(color: Co
     )
 }
 
-/** Motion tuned to feel like iOS: critically damped springs, quick to settle, no wobble unless asked. */
+/**
+ * Liquid motion: soft springs that settle with a small overshoot, like a drop of liquid, instead of
+ * stopping dead. Pages and sheets glide in and land with a gentle bounce; small things jiggle.
+ */
 object GlassMotion {
-    /** Pages, sheets and big surfaces. */
-    fun <T> smooth(): FiniteAnimationSpec<T> = spring(dampingRatio = 1f, stiffness = 340f)
+    /** Pages, sheets and big surfaces: a glide with a gentle landing bounce. */
+    fun <T> smooth(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.82f, stiffness = 320f)
     /** Small state changes: chips, toggles, colours. */
-    fun <T> snappy(): FiniteAnimationSpec<T> = spring(dampingRatio = 1f, stiffness = Spring.StiffnessMedium)
-    /** Selections that land with a hint of overshoot. */
-    fun <T> bouncy(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.72f, stiffness = 420f)
+    fun <T> snappy(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium)
+    /** Selections that land with a clear overshoot. */
+    fun <T> bouncy(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.56f, stiffness = 420f)
+    /** Jelly: the settle after a press, wobbling a couple of times. */
+    fun <T> jelly(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.4f, stiffness = 300f)
 }
 
 /** Shrinks a little while pressed and springs back, like iOS buttons and cells. */
@@ -202,10 +221,14 @@ fun Modifier.pressScale(interaction: MutableInteractionSource, pressedScale: Flo
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed) pressedScale else 1f,
-        animationSpec = spring(dampingRatio = 0.6f, stiffness = 520f),
+        animationSpec = if (pressed) spring(dampingRatio = 1f, stiffness = 1200f) else GlassMotion.jelly(),
         label = "pressScale"
     )
-    return graphicsLayer { scaleX = scale; scaleY = scale }
+    // Jelly: squashes more in height than in width while pressed, and wobbles back on release.
+    return graphicsLayer {
+        scaleX = 1f - (1f - scale) * 0.6f
+        scaleY = scale
+    }
 }
 
 /** A click target that gives [pressScale] feedback instead of a ripple. */

@@ -22,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.Player
@@ -262,11 +263,21 @@ object FrameGrabber {
         if (target == null || current === target) {
             viewRef = null
             ambient.value = null
+            ambientFrame.value = null
         }
     }
 
     /** The last sampled colour (ARGB), shared by the glow and the watch page background. */
     val ambient = kotlinx.coroutines.flow.MutableStateFlow<Int?>(null)
+
+    /**
+     * A tiny copy of the current picture (32 x 18). Stretched and blurred, it fills the bars beside
+     * a video in fullscreen with the video's own colours, side by side, as ambient mode does.
+     */
+    val ambientFrame = kotlinx.coroutines.flow.MutableStateFlow<androidx.compose.ui.graphics.ImageBitmap?>(null)
+
+    private const val FRAME_W = 32
+    private const val FRAME_H = 18
 
     /**
      * The colour of a video's thumbnail, the same way as a frame: the glow has a colour the moment
@@ -284,12 +295,14 @@ object FrameGrabber {
         val source = (drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap ?: return null
         val small = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             runCatching {
-                val scaled = android.graphics.Bitmap.createScaledBitmap(source, 16, 9, true)
+                val scaled = android.graphics.Bitmap.createScaledBitmap(source, FRAME_W, FRAME_H, true)
                 // Same size already: createScaledBitmap hands back Coil's cached bitmap itself, which
-                // must not be recycled below. Work on a copy.
+                // must not be kept or changed. Work on a copy.
                 if (scaled === source) source.copy(android.graphics.Bitmap.Config.ARGB_8888, false) else scaled
             }.getOrNull()
         } ?: return null
+        // A new video: its thumbnail fills the fullscreen bars until its first frame is sampled.
+        ambientFrame.value = small.asImageBitmapSafe()
         return averageOf(small)
     }
 
@@ -301,10 +314,16 @@ object FrameGrabber {
         val bmp = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
             val v = view ?: return@withContext null
             if (!v.isAvailable || !v.isAttachedToWindow) return@withContext null
-            runCatching { v.getBitmap(16, 9) }.getOrNull()
+            runCatching { v.getBitmap(FRAME_W, FRAME_H) }.getOrNull()
         } ?: return null
-        return averageOf(bmp)
+        val color = averageOf(bmp)
+        // A black frame (fade, scene cut) keeps the previous picture in the bars too.
+        if (color != null) ambientFrame.value = bmp.asImageBitmapSafe()
+        return color
     }
+
+    private fun android.graphics.Bitmap.asImageBitmapSafe(): androidx.compose.ui.graphics.ImageBitmap? =
+        runCatching { asImageBitmap() }.getOrNull()
 
     private suspend fun averageOf(bmp: android.graphics.Bitmap): Int? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
         var r = 0L; var g = 0L; var b = 0L
@@ -314,7 +333,7 @@ object FrameGrabber {
             r += android.graphics.Color.red(c); g += android.graphics.Color.green(c); b += android.graphics.Color.blue(c)
             n++
         }
-        bmp.recycle()
+        // Not recycled: the same tiny bitmap is shown in the fullscreen bars (it is 2 KB).
         if (n == 0) return@withContext null
         ambientTint((r / n).toInt(), (g / n).toInt(), (b / n).toInt())
     }

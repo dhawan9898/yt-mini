@@ -267,6 +267,9 @@ fun NexusApp() {
     LaunchedEffect(smartDownloads) {
         if (smartDownloads > 0) BackgroundJobs.scheduleSmartDownloads(context) else BackgroundJobs.cancelSmartDownloads(context)
     }
+    // Glass style follows the setting at once, everywhere.
+    val clearGlass by AppSettings.clearGlass.collectAsState()
+    LaunchedEffect(clearGlass) { com.nexusstream.app.ui.theme.ThemeState.clearGlass = clearGlass }
     val appLanguage by AppSettings.appLanguage.collectAsState()
     LaunchedEffect(appLanguage) {
         YouTubeRepository.applyRegion(AppSettings.contentCountry.value)
@@ -532,8 +535,9 @@ fun NexusApp() {
                         targetState = currentMode,
                         transitionSpec = {
                             // YouTube <-> YT Music: a soft cross-dissolve with a little depth.
-                            (fadeIn(tween(260)) + scaleIn(GlassMotion.smooth(), initialScale = 0.985f)) togetherWith
-                                fadeOut(tween(180))
+                            // A liquid morph: the new app swells in from slightly smaller and settles with a bounce.
+                            (fadeIn(tween(260)) + scaleIn(GlassMotion.bouncy(), initialScale = 0.94f)) togetherWith
+                                (fadeOut(tween(180)) + scaleOut(GlassMotion.smooth(), targetScale = 1.03f))
                         },
                         label = "AppModeMorph"
                     ) { mode ->
@@ -716,6 +720,9 @@ private fun PageTransition(
     content: @Composable () -> Unit
 ) {
     val offset = remember { Animatable(1f) }
+    // The page lands like a drop of liquid: a little smaller while it slides in, then a springy settle.
+    val pop = remember { Animatable(0.94f) }
+    LaunchedEffect(Unit) { pop.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = 260f)) }
     val currentOnClosed by androidx.compose.runtime.rememberUpdatedState(onClosed)
     LaunchedEffect(closing) {
         if (closing) {
@@ -746,7 +753,10 @@ private fun PageTransition(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    translationX = offset.value * size.width
+                    // Never past the left edge: the springy settle comes from the scale, not the slide.
+                    translationX = offset.value.coerceAtLeast(0f) * size.width
+                    scaleX = pop.value
+                    scaleY = pop.value
                     shadowElevation = if (offset.value > 0.001f) 24.dp.toPx() else 0f
                 }
         ) { content() }
@@ -767,7 +777,9 @@ private fun Modifier.underPage(offsets: Map<Int, Float>, index: Int): Modifier =
 private fun PlayerSheet(visible: Boolean, content: @Composable () -> Unit) {
     AnimatedVisibility(
         visible = visible,
-        enter = slideInVertically(spring(dampingRatio = 0.86f, stiffness = 360f)) { it } +
+        // Rises from the mini player and lands with a soft bounce.
+        enter = slideInVertically(spring(dampingRatio = 0.74f, stiffness = 340f)) { it } +
+            scaleIn(spring(dampingRatio = 0.6f, stiffness = 300f), initialScale = 0.94f) +
             fadeIn(tween(160)),
         exit = slideOutVertically(spring(dampingRatio = 1f, stiffness = 420f)) { it } +
             fadeOut(tween(240, delayMillis = 120)),

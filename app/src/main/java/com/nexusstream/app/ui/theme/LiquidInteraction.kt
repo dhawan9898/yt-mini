@@ -51,8 +51,8 @@ import kotlinx.coroutines.launch
 /** Into the press: quick and fully damped, so the response feels immediate. */
 private val PressIn = spring<Float>(dampingRatio = 1f, stiffness = 1400f)
 
-/** Out of the press: a soft spring with a little overshoot (the "liquid" settle). */
-private val PressOut = spring<Float>(dampingRatio = 0.5f, stiffness = 320f)
+/** Out of the press: a soft, jelly spring that overshoots and wobbles back (the "liquid" settle). */
+private val PressOut = spring<Float>(dampingRatio = 0.38f, stiffness = 300f)
 
 /**
  * Drives [progress] (0 = rest, 1 = fully pressed) from this source's press interactions. A tap
@@ -111,14 +111,17 @@ private class LiquidIndicationNode(private val source: InteractionSource) : Node
         val minSide = size.minDimension.coerceAtLeast(1f)
         // Sinks by about 6dp on the shorter side, capped at 6% for small things.
         val shrink = (6.dp.toPx() / minSide).coerceAtMost(0.06f)
-        val scale = 1f - shrink * p
-        scale(scale) { this@draw.drawContent() }
+        // Jelly: it squashes more in height than in width, and on release overshoots (p < 0) into
+        // a small bulge before it settles.
+        val scaleY = 1f - shrink * p
+        val scaleX = 1f - shrink * p * 0.6f
+        scale(scaleX, scaleY) { this@draw.drawContent() }
 
         val glow = p.coerceIn(0f, 1f)
         if (glow > 0f) {
             val ink = ThemeState.palette.text
             val corner = minOf(14.dp.toPx(), size.minDimension / 2f)
-            scale(scale) {
+            scale(scaleX, scaleY) {
                 drawRoundRect(
                     color = ink.copy(alpha = 0.06f * glow),
                     cornerRadius = CornerRadius(corner)
