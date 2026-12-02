@@ -115,6 +115,22 @@ a TV-specific interface, VR headset mode, and a full accessibility audit.
 
 ---
 
+## 1d. Resume sync and the TV interface
+
+**Resume sync.** Signed-in feeds and history mark each video with how much of it the account has
+watched (YouTube's red bar, from any device). Both layouts are read: `percentDurationWatched` (classic) and
+`startPercent` (lockup). The share is merged into this device's resume points; a place saved here in
+the last 10 minutes wins because it hasn't reached the account yet. Videos finished elsewhere drop
+their resume point, and a share with no known length is kept until the video is played. So a video
+left on a TV or computer continues at the same place here (`ResumeSyncTest`, 10 tests).
+
+**TV interface.** On Android TV / Google TV the app opens a 10-foot layout instead of the phone
+screens. The rows are Continue watching, Recommended, Live now, subscriptions per channel, search with
+recent searches, Library (Watch later, Liked, History, Downloads, playlists) and YT Music shelves. The
+player and the account sync are shared with the phone app.
+
+---
+
 ## 2. Official YouTube app: feature parity
 
 ### 2.1 Navigation and shell
@@ -240,7 +256,7 @@ a TV-specific interface, VR headset mode, and a full accessibility audit.
 | Media notification, lock screen controls | Yes | Duplicate notification id risk noted above |
 | Android Auto | Yes (fixed) | Couldn't connect before this pass (binder bug) |
 | Wear OS / Assistant media control | Yes (fixed) | Same fix |
-| Google TV / Android TV app | Partial (new) | Installs and appears on the TV home screen, usable with the remote; the screens are still the phone layout, not a 10-foot TV interface |
+| Google TV / Android TV app | Yes (new) | Its own TV interface: side menu (Home, Subscriptions, Search, Library, Music), rows of large cards that grow when focused, and a full-screen remote-driven player (OK play/pause, left/right seek, Back to the menu). Settings and sign-in are still done on the phone layout |
 | Accessibility (TalkBack labels, large text) | Partial (improved) | Seek bars (video, music, Shorts) are now TalkBack sliders; the player has Rewind / Forward / Play actions in place of double-tap; player buttons announce as buttons. Not a full audit |
 
 ---

@@ -492,6 +492,20 @@ fun NexusApp() {
         }
     }
 
+    // Android TV / Google TV: the 10-foot interface (side menu, rows of cards, D-pad player). The
+    // player service, account sync and background work above are shared with the phone layout.
+    val tvLayout = remember(context) { com.nexusstream.app.ui.tv.isTvDevice(context) }
+    if (tvLayout) {
+        NexusTheme(
+            dominantColor = currentItem?.dominantColor ?: Color(0xFF6C5CE7),
+            secondaryColor = currentItem?.secondaryColor ?: Color(0xFFFF7675),
+            musicSide = false
+        ) {
+            com.nexusstream.app.ui.tv.TvApp(activeService)
+        }
+        return
+    }
+
     CompositionLocalProvider(LocalPlaybackService provides activeService, LocalNav provides nav, LocalPlayInOrder provides playInOrder) {
     NexusTheme(
         dominantColor = currentItem?.dominantColor ?: Color(0xFF6C5CE7),

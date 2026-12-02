@@ -819,7 +819,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
         if (!isRetry) saveCurrentPosition()
         // A video left part way resumes there, like YouTube; music and Shorts start over.
         val startPositionMs = if (requestedPositionMs == 0L && !isRetry && !musicSession && resumable(item)) {
-            com.nexusstream.app.data.WatchPositions.resumeAt(item.id)
+            com.nexusstream.app.data.WatchPositions.resumeAt(item.id, item.durationMs)
         } else requestedPositionMs
 
         loadJob?.cancel()

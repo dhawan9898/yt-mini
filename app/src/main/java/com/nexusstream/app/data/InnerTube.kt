@@ -348,10 +348,10 @@ object InnerTube {
         fun walk(node: Any?) {
             when (node) {
                 is JSONObject -> {
-                    node.optJSONObject("videoRenderer")?.let { v -> video(v)?.also { captureFeedback(it.id, v) }?.let(items::add) }
-                    node.optJSONObject("gridVideoRenderer")?.let { video(it)?.let(items::add) }
-                    node.optJSONObject("compactVideoRenderer")?.let { video(it)?.let(items::add) }
-                    node.optJSONObject("lockupViewModel")?.let { l -> lockup(l)?.also { captureFeedback(it.id, l) }?.let(items::add) }
+                    node.optJSONObject("videoRenderer")?.let { v -> video(v)?.also { captureFeedback(it.id, v); syncProgress(it, v) }?.let(items::add) }
+                    node.optJSONObject("gridVideoRenderer")?.let { g -> video(g)?.also { syncProgress(it, g) }?.let(items::add) }
+                    node.optJSONObject("compactVideoRenderer")?.let { c -> video(c)?.also { syncProgress(it, c) }?.let(items::add) }
+                    node.optJSONObject("lockupViewModel")?.let { l -> lockup(l)?.also { captureFeedback(it.id, l); syncProgress(it, l) }?.let(items::add) }
                     node.optJSONObject("playlistPanelVideoRenderer")?.let { playlistPanelVideo(it)?.let(items::add) }
                     node.optJSONObject("continuationItemRenderer")?.let {
                         continuation = it.optJSONObject("continuationEndpoint")
@@ -367,6 +367,37 @@ object InnerTube {
         }
         walk(root)
         return Page(items.distinctBy { it.id }, continuation)
+    }
+
+    /**
+     * Resume sync: signed-in feeds and history mark each video with how much of it the account has
+     * watched (the red bar under the thumbnail, from any device). That place is merged into this
+     * device's resume points, so a video left on the TV or a computer continues here.
+     */
+    private fun syncProgress(item: MediaItemModel, node: JSONObject) {
+        if (item.isLive || !GoogleAccount.isSignedIn()) return
+        val percent = watchedPercent(node) ?: return
+        WatchPositions.mergeRemote(item.id, percent, item.durationMs)
+    }
+
+    /**
+     * The watched share (0..100) in a video's thumbnail overlays: `percentDurationWatched` of the
+     * classic renderers, or `startPercent` of the newer lockup's progress bar. Null when there is none.
+     */
+    internal fun watchedPercent(node: Any?): Int? {
+        when (node) {
+            is JSONObject -> {
+                node.optJSONObject("thumbnailOverlayResumePlaybackRenderer")?.let { r ->
+                    if (r.has("percentDurationWatched")) return r.optInt("percentDurationWatched")
+                }
+                node.optJSONObject("thumbnailOverlayProgressBarViewModel")?.let { p ->
+                    if (p.has("startPercent")) return p.optInt("startPercent")
+                }
+                for (key in node.keys()) watchedPercent(node.opt(key))?.let { return it }
+            }
+            is JSONArray -> for (i in 0 until node.length()) watchedPercent(node.opt(i))?.let { return it }
+        }
+        return null
     }
 
     internal fun text(node: JSONObject?): String {

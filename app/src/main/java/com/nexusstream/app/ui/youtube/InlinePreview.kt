@@ -141,7 +141,7 @@ object InlinePreview {
         val source = ProgressiveMediaSource.Factory(factory).createMediaSource(MediaItem.fromUri(url))
         val player = player(context)
         player.volume = if (_muted.value) 0f else 1f
-        player.setMediaSource(source, WatchPositions.resumeAt(item.id))
+        player.setMediaSource(source, WatchPositions.resumeAt(item.id, item.durationMs))
         player.prepare()
         player.playWhenReady = true
     }
