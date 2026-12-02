@@ -160,7 +160,7 @@ private fun AccountNotificationsList(onSelectVideo: (MediaItemModel, List<MediaI
         (state as? FeedState.Data)?.value?.let { items = it.items.distinctBy { n -> "${n.id}_${n.videoId}" }; next = it.continuation }
     }
     when (val s = state) {
-        is FeedState.Loading -> OriginalLoading()
+        is FeedState.Loading -> com.nexusstream.app.ui.components.ListSkeleton(round = true)
         is FeedState.Error -> OriginalError(s.message, onRetry = { reload++ })
         is FeedState.Data -> if (items.isEmpty()) {
             OriginalEmptyState("No notifications", "Your YouTube notifications will appear here.")

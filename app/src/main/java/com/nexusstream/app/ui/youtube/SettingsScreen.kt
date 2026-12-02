@@ -446,8 +446,12 @@ fun SettingsScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
             item(key = "data_status") {
                 val api = com.nexusstream.app.data.YouTubeDataApi
                 SettingsHint(
-                    if (api.isAvailable) "Official YouTube API: on (about ${api.quotaRemaining} of today's requests left). Pages fall back to the extractor if it runs out."
-                    else "Official YouTube API: unavailable right now, using the extractor."
+                    "Pages load from YouTube's website first. " + when {
+                        api.isAvailable -> "The official API is the backup: ${api.quotaUsed} of ${api.quotaLimit} units used today (resets at midnight Pacific time)."
+                        !api.isConfigured -> "The official API backup is off in this build."
+                        api.quotaUsed >= api.quotaLimit -> "The official API backup has used today's units; it is back after midnight Pacific time."
+                        else -> "The official API backup isn't accepting this app's key right now."
+                    }
                 )
             }
 

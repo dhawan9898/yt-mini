@@ -102,6 +102,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -177,6 +178,9 @@ fun WatchPlayerViewport(
     var jumpAhead by remember { mutableStateOf<Long?>(null) }
     var cardsOpen by remember(item.id) { mutableStateOf(false) }
     var controlsVisible by remember { mutableStateOf(true) }
+    // The live position, read only through derived values below (or in the draw phase), so this
+    // large composable does not recompose on every position tick.
+    val position = playbackService.position.collectAsState()
     var interaction by remember { mutableIntStateOf(0) }
     var hud by remember { mutableStateOf<String?>(null) }
     var boosting by remember { mutableStateOf(false) }
@@ -301,7 +305,9 @@ fun WatchPlayerViewport(
         )
 
         // End screen tiles over the last seconds of the video, placed where the creator put them.
-        val endScreen = extras?.endScreen.orEmpty().filter { state.currentPositionMs in it.startMs..it.endMs }
+        val endScreen by remember(extras) {
+            derivedStateOf { extras?.endScreen.orEmpty().filter { position.value.positionMs in it.startMs..it.endMs } }
+        }
         if (endScreen.isNotEmpty() && controlsEnabled && !locked) {
             EndScreenOverlay(endScreen, onOpenEndScreen)
         }
@@ -450,8 +456,13 @@ fun WatchPlayerViewport(
             // Info cards: the creator's teaser shows for a few seconds, then stays as an "i" button.
             val cards = extras?.cards.orEmpty()
             if (cards.isNotEmpty()) {
-                val active = cards.lastOrNull { it.startMs <= state.currentPositionMs }
-                val teasing = active != null && state.currentPositionMs - active.startMs < 6000
+                val active by remember(cards) { derivedStateOf { cards.lastOrNull { it.startMs <= position.value.positionMs } } }
+                val teasing by remember(cards) {
+                    derivedStateOf { active?.let { position.value.positionMs - it.startMs < 6000 } ?: false }
+                }
+                val shownCards by remember(cards) {
+                    derivedStateOf { cards.filter { it.startMs <= position.value.positionMs }.ifEmpty { cards } }
+                }
                 Column(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
@@ -481,7 +492,7 @@ fun WatchPlayerViewport(
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(Color.Black.copy(alpha = 0.8f))
                         ) {
-                            cards.filter { it.startMs <= state.currentPositionMs }.ifEmpty { cards }.forEach { card ->
+                            shownCards.forEach { card ->
                                 Row(
                                     modifier = Modifier
                                         .clickable { cardsOpen = false; onOpenCard(card) }
@@ -504,7 +515,7 @@ fun WatchPlayerViewport(
             }
             // Thin progress line while the controls are hidden, like YouTube.
             if (!controlsVisible && state.durationMs > 0) {
-                val progress = (state.currentPositionMs.toFloat() / state.durationMs).coerceIn(0f, 1f)
+                val durationMs = state.durationMs
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
@@ -512,11 +523,14 @@ fun WatchPlayerViewport(
                         .height(2.dp)
                         .background(Color.White.copy(alpha = 0.25f))
                 ) {
+                    // Drawn in the draw phase from the live position: no recomposition per tick.
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth(progress)
-                            .height(2.dp)
-                            .background(OriginalColors.Red)
+                            .fillMaxSize()
+                            .drawBehind {
+                                val fraction = (position.value.positionMs.toFloat() / durationMs).coerceIn(0f, 1f)
+                                drawRect(OriginalColors.Red, size = size.copy(width = size.width * fraction))
+                            }
                     )
                 }
             }
@@ -558,7 +572,8 @@ internal fun PlaybackErrorOverlay(message: String?, compact: Boolean, onRetry: (
         modifier = modifier
             .background(Color.Black.copy(alpha = 0.82f))
             // Swallows taps so they don't toggle the (hidden) controls underneath.
-            .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {}
+            // (a gesture detector, not clickable: TalkBack would announce a button that does nothing).
+            .pointerInput(Unit) { detectTapGestures { } }
             .padding(horizontal = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
@@ -614,9 +629,11 @@ private fun WatchControls(
     bottomBar: (@Composable () -> Unit)?
 ) {
     var dragFraction by remember { mutableStateOf<Float?>(null) }
+    // Only while the controls are shown: the time label really changes every tick then.
+    val position by playbackService.position.collectAsState()
     val duration = state.durationMs.coerceAtLeast(1L)
-    val fraction = dragFraction ?: (state.currentPositionMs.toFloat() / duration).coerceIn(0f, 1f)
-    val shownMs = dragFraction?.let { (it * duration).toLong() } ?: state.currentPositionMs
+    val fraction = dragFraction ?: (position.positionMs.toFloat() / duration).coerceIn(0f, 1f)
+    val shownMs = dragFraction?.let { (it * duration).toLong() } ?: position.positionMs
     val captionsOn = state.selectedSubtitleTag != null
 
     // The dark scrim runs edge to edge; the buttons are inset so the camera cutout and the
@@ -772,14 +789,14 @@ private fun WatchControls(
                 HeatmapGraph(heatmap, state.durationMs, Modifier.fillMaxWidth().height(28.dp))
             }
             // Glides between the player's position updates; the scrubbed spot while dragging.
-            val smoothPosition = rememberSmoothPosition(state.currentPositionMs, state.isPlaying && !state.isBuffering && dragFraction == null)
+            val smoothPosition = rememberSmoothPosition(position.positionMs, state.isPlaying && !state.isBuffering && dragFraction == null)
             YouTubeSeekBar(
                 fraction = { dragFraction ?: (smoothPosition.value.toFloat() / duration).coerceIn(0f, 1f) },
                 chapterStarts = remember(chapters, duration) {
                     chapters.map { it.startMs.toFloat() / duration }.filter { it > 0f && it < 1f }
                 },
                 onPrecise = { precise -> onHud(if (precise) "Precise seeking" else null) },
-                bufferedFraction = (state.bufferedPositionMs.toFloat() / duration).coerceIn(0f, 1f),
+                bufferedFraction = (position.bufferedMs.toFloat() / duration).coerceIn(0f, 1f),
                 onScrub = {
                     onTouched()
                     dragFraction = it

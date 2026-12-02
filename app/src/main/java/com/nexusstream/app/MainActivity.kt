@@ -36,6 +36,7 @@ class MainActivity : FragmentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        if (BuildConfig.DEBUG) enableStrictModeLogging()
         super.onCreate(savedInstanceState)
         
         checkAndRequestPermissions()
@@ -58,6 +59,9 @@ class MainActivity : FragmentActivity() {
         ThemeState.clearGlass = AppSettings.clearGlass.value
 
         installImageLoader()
+        // Before the first frame: Home reads its saved snapshot while composing.
+        com.nexusstream.app.data.DiskCache.init(this)
+        com.nexusstream.app.data.ChannelAvatars.restore()
 
         PipController.enter = { enterPictureInPictureIfSupported() }
         // Android 12+: the system itself moves the playing video into PiP on the home gesture,
@@ -118,6 +122,30 @@ class MainActivity : FragmentActivity() {
         if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
             runCatching { coil.Coil.imageLoader(this).memoryCache?.clear() }
         }
+    }
+
+    /**
+     * Debug builds only: network or disk work on the main thread, and leaked closeables, are
+     * written to logcat (tag StrictMode) so jank sources show up during development. Logs only,
+     * never crashes; release builds are unaffected.
+     */
+    private fun enableStrictModeLogging() {
+        android.os.StrictMode.setThreadPolicy(
+            android.os.StrictMode.ThreadPolicy.Builder()
+                .detectNetwork()
+                .detectDiskReads()
+                .detectDiskWrites()
+                .detectCustomSlowCalls()
+                .penaltyLog()
+                .build()
+        )
+        android.os.StrictMode.setVmPolicy(
+            android.os.StrictMode.VmPolicy.Builder()
+                .detectLeakedClosableObjects()
+                .detectActivityLeaks()
+                .penaltyLog()
+                .build()
+        )
     }
 
     override fun onNewIntent(intent: Intent) {

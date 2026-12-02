@@ -1,5 +1,6 @@
 package com.nexusstream.app.ui.youtube
 
+import com.nexusstream.app.ui.components.LoadMoreFeedback
 import com.nexusstream.app.ui.components.FloatingSheetInsets
 import com.nexusstream.app.ui.components.floatingSheet
 import com.nexusstream.app.ui.components.FloatingSheetShape
@@ -190,17 +191,22 @@ fun SearchScreen(
         )
     }
 
+    val loadMoreContext = androidx.compose.ui.platform.LocalContext.current
     fun loadMore() {
         val current = cursor ?: return
         if (!current.hasMore || loadingMore) return
         loadingMore = true
         scope.launch {
-            current.next().onSuccess { next ->
-                val existing = (results as? FeedState.Data)?.value.orEmpty()
-                results = FeedState.Data(existing + next.items)
-                cursor = next
+            try {
+                current.next().onSuccess { next ->
+                    val existing = (results as? FeedState.Data)?.value.orEmpty()
+                    results = FeedState.Data(existing + next.items)
+                    cursor = next
+                }.onFailure { LoadMoreFeedback.failed(loadMoreContext, it) }
+            } finally {
+                // Also when the screen is left mid-load, so the list never stays stuck "loading".
+                loadingMore = false
             }
-            loadingMore = false
         }
     }
 
@@ -340,7 +346,7 @@ fun SearchScreen(
                     SearchCorrectionRow(fix, original = active, onSearch = { submit(it) })
                 }
                 when (val state = results) {
-                    is FeedState.Loading -> OriginalLoading()
+                    is FeedState.Loading -> com.nexusstream.app.ui.components.VideoFeedSkeleton()
                     is FeedState.Error -> OriginalError(state.message, onRetry = { reloadKey++ })
                     is FeedState.Data -> {
                         val visible = remember(state.value, hidden) {

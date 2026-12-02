@@ -156,12 +156,11 @@ object AccountApi {
     // ---- channels ----
 
     /** Resolves a channel URL (`/@handle`, `/c/name`, `/user/name`, `/channel/UC…`) to its UC id. */
-    fun channelId(channelUrl: String): String? {
-        Regex("""/channel/(UC[\w-]{22})""").find(channelUrl)?.let { return it.groupValues[1] }
-        if (channelUrl.isBlank()) return null
-        val url = if (channelUrl.startsWith("http")) channelUrl else "https://www.youtube.com$channelUrl"
+    fun channelId(channelUrl: String): String? = ChannelIds.resolve(channelUrl) { link ->
+        // Asked of the website only the first time for a handle; remembered on disk after that.
+        val url = if (link.startsWith("http")) link else "https://www.youtube.com$link"
         val res = InnerTube.web("navigation/resolve_url", JSONObject().put("url", url))
-        return res.optJSONObject("endpoint")?.optJSONObject("browseEndpoint")?.optString("browseId")
+        res.optJSONObject("endpoint")?.optJSONObject("browseEndpoint")?.optString("browseId")
             ?.takeIf { it.startsWith("UC") }
     }
 

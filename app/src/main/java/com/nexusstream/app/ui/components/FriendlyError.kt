@@ -72,3 +72,22 @@ object FriendlyError {
     const val SLOW = "That took too long. Check your connection and try again."
     const val GENERIC = "Something went wrong. Please try again."
 }
+
+/**
+ * Infinite scroll that failed to fetch the next page used to just stop growing, with no word
+ * why. This says so (in plain words, at most once every few seconds so a failing list doesn't
+ * spam), and scrolling to the end again retries.
+ */
+object LoadMoreFeedback {
+    @Volatile private var lastShownAt = 0L
+
+    fun failed(context: android.content.Context, error: Throwable) {
+        if (error is kotlinx.coroutines.CancellationException) return
+        val now = System.currentTimeMillis()
+        if (now - lastShownAt < 5_000L) return
+        lastShownAt = now
+        val reason = FriendlyError.message(error)
+        val text = if (reason == FriendlyError.GENERIC) "Couldn't load more. Scroll down to try again." else "Couldn't load more. $reason"
+        runCatching { android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).show() }
+    }
+}

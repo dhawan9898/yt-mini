@@ -104,6 +104,11 @@ class PlayerScreensScreenshotTest {
         val flow = MediaPlaybackService::class.java.getDeclaredField("_playbackState")
             .apply { isAccessible = true }.get(service) as MutableStateFlow<PlaybackState>
         flow.value = state
+        // The live position is published on its own flow (the seek bars and time labels read it).
+        @Suppress("UNCHECKED_CAST")
+        val position = MediaPlaybackService::class.java.getDeclaredField("_position")
+            .apply { isAccessible = true }.get(service) as MutableStateFlow<com.nexusstream.app.media.PlaybackPosition>
+        position.value = com.nexusstream.app.media.PlaybackPosition(state.currentPositionMs, state.bufferedPositionMs)
         return service
     }
 

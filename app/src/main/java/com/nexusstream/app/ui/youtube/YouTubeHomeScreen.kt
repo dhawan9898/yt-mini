@@ -1,5 +1,6 @@
 package com.nexusstream.app.ui.youtube
 
+import com.nexusstream.app.ui.components.LoadMoreFeedback
 import com.nexusstream.app.ui.theme.statusBarFade
 import com.nexusstream.app.ui.components.FLOATING_INSET
 import com.nexusstream.app.ui.components.FloatingBarShape
@@ -188,9 +189,13 @@ fun YouTubeHomeScreen(
     var refreshing by remember { mutableStateOf(false) }
     var loadingMore by remember { mutableStateOf(false) }
     var cursor by remember { mutableStateOf(YouTubeRepository.cachedVideoFeed(selectedCategory)) }
+    // Cold start: the feed saved on disk last time shows at once while the fresh one loads.
+    var showingSnapshot by remember { mutableStateOf(false) }
     var feed by remember {
         mutableStateOf<FeedState<List<MediaItemModel>>>(
-            cursor?.let { FeedState.Data(it.items) } ?: FeedState.Loading
+            cursor?.let { FeedState.Data(it.items) }
+                ?: YouTubeRepository.homeSnapshot(selectedCategory)?.let { showingSnapshot = true; FeedState.Data(it) }
+                ?: FeedState.Loading
         )
     }
     val hidden by LibraryRepository.hidden.collectAsState()
@@ -210,14 +215,18 @@ fun YouTubeHomeScreen(
             feed = FeedState.Data(cached.items)
             return@LaunchedEffect
         }
-        val quiet = quietRefresh
+        // A snapshot on screen stays up until the fresh feed arrives (it is replaced, not blanked).
+        val quiet = quietRefresh || (showingSnapshot && !force)
         quietRefresh = false
         if (!refreshing && !quiet) feed = FeedState.Loading
         YouTubeRepository.videoFeedPaged(selectedCategory, personalChannels(), refresh = force)
             .onSuccess {
                 cursor = it
                 feed = FeedState.Data(it.items)
-                if (quiet) runCatching { listState.scrollToItem(0) }
+                // Swapping a snapshot for the live feed keeps the reading position if the user
+                // already scrolled; a quiet refresh of a stale feed starts from the top.
+                if (quiet && !showingSnapshot) runCatching { listState.scrollToItem(0) }
+                showingSnapshot = false
             }
             .onFailure {
                 // Keep showing the old list if a pull-to-refresh fails, but say why it didn't change.
@@ -245,19 +254,24 @@ fun YouTubeHomeScreen(
         onDispose { homeLifecycle.lifecycle.removeObserver(observer) }
     }
 
+    val loadMoreContext = androidx.compose.ui.platform.LocalContext.current
     fun loadMore() {
         val current = cursor ?: return
         if (!current.hasMore || loadingMore) return
         loadingMore = true
         scope.launch {
-            current.next().onSuccess { next ->
-                // A topic chip tapped (or a refresh) while this page loaded: it belongs to the old list.
-                if (cursor !== current) return@onSuccess
-                val existing = (feed as? FeedState.Data)?.value.orEmpty()
-                feed = FeedState.Data((existing + next.items).distinctBy { it.id })
-                cursor = next
+            try {
+                current.next().onSuccess { next ->
+                    // A topic chip tapped (or a refresh) while this page loaded: it belongs to the old list.
+                    if (cursor !== current) return@onSuccess
+                    val existing = (feed as? FeedState.Data)?.value.orEmpty()
+                    feed = FeedState.Data((existing + next.items).distinctBy { it.id })
+                    cursor = next
+                }.onFailure { LoadMoreFeedback.failed(loadMoreContext, it) }
+            } finally {
+                // Also when the screen is left mid-load, so the list never stays stuck "loading".
+                loadingMore = false
             }
-            loadingMore = false
         }
     }
 
@@ -448,7 +462,7 @@ fun YouTubeHomeScreen(
                     modifier = Modifier.fillMaxSize()
                 ) {
                     when (val state = feed) {
-                        is FeedState.Loading -> OriginalLoading(Modifier.padding(chrome))
+                        is FeedState.Loading -> com.nexusstream.app.ui.components.VideoFeedSkeleton(contentPadding = chrome)
                         is FeedState.Error -> OriginalError(
                             message = state.message,
                             onRetry = {

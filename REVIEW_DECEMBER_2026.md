@@ -142,44 +142,38 @@ job and keeps the app running; `Error`s such as out-of-memory still go to the cr
 - The long-uploads feed URL is built correctly.
 - Counts read "1.2M" on a German locale.
 
-## 5. Plan for what is left
+## 5. The plan, second pass: what was done
 
-Ordered by value for the risk taken. Every item needs a device check, which is why none were done
-blind in this pass.
+Verification for this pass:
+- All JVM unit tests pass, 6 of them new.
+- All 16 Paparazzi screenshots match. 15 were unchanged, which confirms the watch page and music
+  player render exactly as before the position split. The new one is the loading skeleton.
+- The debug APK builds, and so does the minified release APK.
+- Still nothing was run on a device or against live YouTube.
 
-### Stability (next)
+| # | Item | Status |
+|---|---|---|
+| 1 | One notification path | **Not changed, on purpose.** The app's notification and Media3's share id 1001, and the app relies on Media3 to drop foreground status on pause. Rewiring that wrongly crashes the service (foreground-service timeouts) or gets background playback killed, and it can only be checked on Android 12-15 devices. Still the top device task |
+| 2 | Position as its own flow | **Done.** `MediaPlaybackService.position` (`PlaybackPosition`) carries the 400 ms ticks. `PlaybackState` changes only on real events. The seek bars, time labels, lyrics, transcript, chapter row, end screens, cards and the mini-player progress read the position through `derivedStateOf`, the draw phase or small dedicated composables (`LiveSeekBar`) |
+| 3 | R8 | **Fixed and offered.** `-Pminify=true` did not build at all: R8 stopped on Rhino's JVM-only `jdk.dynalink` references. It now builds an 8.5 MB APK. Activity, service, workers, widgets, the Cast provider, NewPipe's YouTube service, Rhino and nanojson are confirmed present in the dex. CI attaches it to each release as `-smaller-test.apk`; the regular APK stays the default until it has been tried on a phone |
+| 4 | StrictMode | **Done** (debug builds only, log only) |
+| 5 | Client version | **Done.** Read at most once a day from the website's `ytcfg` (`sw.js_data`, then the home page) and saved; never goes back past the built-in version; the old fallback is kept |
+| 6 | `@handle` channels | **Done.** `ChannelIds` resolves each handle once and remembers it on disk. Handles now use the free feeds and the batched picture lookups |
+| 7 | Disk caches | **Done.** `DiskCache` keeps snapshots of Home's first page (per signed-in state), the subscriptions feed and channel pictures. A cold start shows them at once and swaps in the live feed, without jumping if the user has scrolled. Signing in or out clears them |
+| 8 | Empty first search page | **Done.** The website's second page is tried before the 100-unit API search |
+| 9 | Units in Settings | **Done.** Shows units used today out of the cap, or why the API backup is off |
+| 10 | Load-more failures | **Done** on Home, Search, Shorts, channel, playlist and comments: a throttled message, and `loadingMore` can no longer get stuck when a screen is left mid-load |
+| 11 | Skeletons | **Done.** Card-shaped placeholders on Home, Search, Subscriptions, channel and playlist pages; row placeholders for comments and notifications |
+| 12 | Pull-to-refresh | **Done** on Subscriptions and playlists (Home already had it); the list stays up while refreshing |
+| 13 | TalkBack | **Checked.** Icon buttons are labelled and at least 48 dp. One fix: the playback-error overlay's tap blocker no longer reads as an unlabelled button. A full audit with TalkBack on a device is still worth doing |
+| 14 | Split large screens | **Started.** The comments UI and the transcript and live chat sheets moved out of `VideoWatchScreen` (1,623 to 1,206 lines) into `WatchComments.kt` and `WatchSheets.kt` |
 
-1. **One notification path.** Media3's automatic notification and the custom `startForeground`
-   notification share id 1001. Move next/previous into a `MediaNotification.Provider` and delete
-   the custom one. Test on Android 12, 13, 14 and 15.
-2. **Position as its own flow.** Split `currentPositionMs` out of `PlaybackState` into a separate
-   `StateFlow`, read only by seek bars and time labels. `VideoWatchScreen` and
-   `MusicPlayerScreen` stop recomposing 2.5 times a second (U8).
-3. **Turn on R8** (`-Pminify=true`) with keep rules for NewPipeExtractor and Rhino, after one
-   device run. The APK gets smaller and starts faster.
-4. **Strict mode in debug builds** to catch any disk or network work on the main thread.
-5. **Track the InnerTube client version** (`CLIENT_VERSION`): read the current one from the
-   website's `ytcfg` once a day instead of hard-coding it, and keep the fallback.
+### Left for a device
 
-### API and network
-
-6. Resolve `@handle` channel URLs to `UC…` ids once (website `resolve_url`) and remember them, so
-   handles also use the free feeds and batched pictures.
-7. Persist small caches (Home, subscriptions feed, channel pictures) to disk, so a cold start
-   shows content at once and needs no requests until the user refreshes.
-8. When the first page of a website search contains only filtered-out items, fetch the next
-   website page before falling back to the 100-unit API search.
-9. Show the day's remaining API units and the source used (website or API) in Settings, under
-   the self-test, to make field reports easier.
-
-### UX/UI
-
-10. Snackbars for silent failures, such as a "load more" page that failed, with a Retry action.
-11. Skeleton (shimmer) placeholders shaped like the cards, in place of the centred spinner on
-    Home, Search and channel pages, so content does not jump in.
-12. Pull-to-refresh on every list page (it is not on all of them yet).
-13. A full TalkBack audit: content descriptions on icon-only glass buttons, and touch targets of
-    at least 48 dp.
-14. Split the 1,000-line screens (`VideoWatchScreen`, `WatchPlayer`, `YouTubeHomeScreen`) into
-    smaller composables with previews and screenshot tests, so UI changes can be reviewed from
-    Paparazzi images.
+1. The notification path (item 1).
+2. A run of the `-smaller-test` APK: playback, downloads, sign-in, Cast, Android Auto. Then make
+   minify the default.
+3. Check that the `UULF` long-uploads feed is served for every channel. If not, those channels
+   fall back to the API automatically, at the old cost.
+4. A TalkBack walk-through of the main flows.
+5. Further splits of `WatchPlayer` and `YouTubeHomeScreen`, each with Paparazzi screenshots.

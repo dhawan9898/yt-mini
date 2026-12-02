@@ -916,6 +916,12 @@ object LibraryRepository {
         }
     }
 
+    /** Items as JSON text, in the same format as the library (used by [DiskCache] snapshots). */
+    internal fun itemsToJson(items: List<MediaItemModel>): String = JSONArray(items.map(::toJson)).toString()
+
+    /** Items back from [itemsToJson]; an empty list for anything unreadable. */
+    internal fun itemsFromJson(json: String?): List<MediaItemModel> = read(json)
+
     private fun toJson(i: MediaItemModel) = JSONObject().apply {
         put("id", i.id); put("title", i.title); put("artist", i.artistOrChannel)
         put("audioUrl", i.audioUrl); put("videoUrl", i.videoUrl)

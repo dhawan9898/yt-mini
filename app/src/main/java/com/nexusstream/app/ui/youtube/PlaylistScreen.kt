@@ -1,5 +1,6 @@
 package com.nexusstream.app.ui.youtube
 
+import com.nexusstream.app.ui.components.LoadMoreFeedback
 import com.nexusstream.app.ui.theme.glassTile
 import com.nexusstream.app.ui.theme.LocalChromePadding
 import com.nexusstream.app.ui.theme.plus
@@ -71,38 +72,51 @@ fun PlaylistScreen(
     var cursor by remember(route.url) { mutableStateOf<Paged<MediaItemModel>?>(null) }
     var loadingMore by remember { mutableStateOf(false) }
     var reloadKey by remember { mutableStateOf(0) }
+    var refreshing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
 
     LaunchedEffect(route.url, reloadKey) {
-        page = FeedState.Loading
+        // Pull-to-refresh keeps the list up under its spinner until the new one is in.
+        if (!refreshing || page !is FeedState.Data) page = FeedState.Loading
         YouTubeRepository.playlistPage(route.url, route.music).fold(
             onSuccess = {
                 videos = it.videos.items
                 cursor = it.videos
                 page = FeedState.Data(it)
             },
-            onFailure = { page = FeedState.Error(com.nexusstream.app.ui.components.FriendlyError.message(it)) }
+            onFailure = { if (page !is FeedState.Data) page = FeedState.Error(com.nexusstream.app.ui.components.FriendlyError.message(it)) }
         )
+        refreshing = false
     }
 
+    val loadMoreContext = androidx.compose.ui.platform.LocalContext.current
     fun loadMore() {
         val current = cursor ?: return
         if (!current.hasMore || loadingMore) return
         loadingMore = true
         scope.launch {
-            current.next().onSuccess { next ->
-                videos = (videos + next.items).distinctBy { it.id }
-                cursor = next
+            try {
+                current.next().onSuccess { next ->
+                    videos = (videos + next.items).distinctBy { it.id }
+                    cursor = next
+                }.onFailure { LoadMoreFeedback.failed(loadMoreContext, it) }
+            } finally {
+                // Also when the screen is left mid-load, so the list never stays stuck "loading".
+                loadingMore = false
             }
-            loadingMore = false
         }
     }
 
     PageScaffold(title = route.title, onBack = nav.back, miniPlayer = miniPlayer, music = route.music, scrollsUnderChrome = true) {
         val chrome = LocalChromePadding.current
+        com.nexusstream.app.ui.components.RefreshableBox(
+            refreshing = refreshing,
+            onRefresh = { refreshing = true; reloadKey++ },
+            indicatorTop = chrome.calculateTopPadding()
+        ) {
         when (val state = page) {
-            is FeedState.Loading -> OriginalLoading(Modifier.padding(chrome))
+            is FeedState.Loading -> com.nexusstream.app.ui.components.VideoFeedSkeleton(contentPadding = chrome)
             is FeedState.Error -> OriginalError(state.message, onRetry = { reloadKey++ }, modifier = Modifier.padding(chrome))
             is FeedState.Data -> {
                 if (videos.isEmpty()) {
@@ -135,6 +149,7 @@ fun PlaylistScreen(
                     OnReachEnd(listState) { loadMore() }
                 }
             }
+        }
         }
     }
 }

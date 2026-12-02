@@ -97,6 +97,7 @@ import androidx.media3.common.util.UnstableApi
 import coil.compose.AsyncImage
 import com.nexusstream.app.data.LibraryRepository
 import com.nexusstream.app.media.MediaPlaybackService
+import com.nexusstream.app.media.PlaybackState
 import com.nexusstream.app.model.PlaybackMode
 import com.nexusstream.app.model.StreamRepeatMode
 import com.nexusstream.app.ui.theme.DarkPalette
@@ -276,13 +277,13 @@ fun MusicPlayerScreen(
                         is FeedState.Error -> LyricsPanel(
                             lyrics = LyricsRepository.Lyrics(emptyList()),
                             message = "Couldn't load lyrics. ${l.message}",
-                            currentPositionMs = state.currentPositionMs,
+                            position = playbackService.position,
                             onSeek = {}
                         )
                         is FeedState.Data -> LyricsPanel(
                             lyrics = l.value,
                             message = "Lyrics aren't available for this song",
-                            currentPositionMs = state.currentPositionMs,
+                            position = playbackService.position,
                             onSeek = { playbackService.seekTo(it) },
                             isPlaying = state.isPlaying && !state.isBuffering
                         )
@@ -453,14 +454,7 @@ fun MusicPlayerScreen(
             }
         }
 
-        SeekBar(
-            positionMs = state.currentPositionMs,
-            durationMs = state.durationMs,
-            onSeek = { playbackService.seekTo(it) },
-            isPlaying = state.isPlaying && !state.isBuffering,
-            bufferedMs = state.bufferedPositionMs,
-            modifier = Modifier.padding(horizontal = 12.dp)
-        )
+        LiveSeekBar(playbackService, state, Modifier.padding(horizontal = 12.dp))
 
         // Transport controls
         Row(
@@ -656,14 +650,32 @@ private fun PanelTab(label: String, selected: Boolean, onClick: () -> Unit) {
     }
 }
 
+/**
+ * The seek bar with the live position. Its own composable, so the position ticks recompose just
+ * the bar and its time labels, not the whole now-playing screen.
+ */
+@Composable
+private fun LiveSeekBar(playbackService: MediaPlaybackService, state: PlaybackState, modifier: Modifier = Modifier) {
+    val position by playbackService.position.collectAsState()
+    SeekBar(
+        positionMs = position.positionMs,
+        durationMs = state.durationMs,
+        onSeek = { playbackService.seekTo(it) },
+        isPlaying = state.isPlaying && !state.isBuffering,
+        bufferedMs = position.bufferedMs,
+        modifier = modifier
+    )
+}
+
 @Composable
 private fun LyricsPanel(
     lyrics: LyricsRepository.Lyrics,
     message: String,
-    currentPositionMs: Long,
+    position: kotlinx.coroutines.flow.StateFlow<com.nexusstream.app.media.PlaybackPosition>,
     onSeek: (Long) -> Unit,
     isPlaying: Boolean = false
 ) {
+    val currentPositionMs = position.collectAsState().value.positionMs
     // Glides between the player's position updates so word-by-word lyrics fill smoothly.
     val smooth by rememberSmoothPosition(currentPositionMs, isPlaying, stepMs = 40L)
     when {

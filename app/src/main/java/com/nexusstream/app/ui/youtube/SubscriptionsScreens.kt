@@ -93,19 +93,29 @@ internal fun SubscriptionsTab(
     val hidden by LibraryRepository.hidden.collectAsState()
     var reloadKey by remember { mutableStateOf(0) }
     var forceRefresh by remember { mutableStateOf(false) }
+    var refreshing by remember { mutableStateOf(false) }
     var filter by remember { mutableStateOf("All") }
     var feed by remember {
         mutableStateOf<FeedState<List<MediaItemModel>>>(
-            YouTubeRepository.cachedSubscriptionFeed(subs)?.let { FeedState.Data(it) } ?: FeedState.Loading
+            (YouTubeRepository.cachedSubscriptionFeed(subs) ?: YouTubeRepository.subscriptionSnapshot(subs))
+                ?.let { FeedState.Data(it) } ?: FeedState.Loading
         )
     }
 
+    val subsContext = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(subs.map { it.name to it.channelUrl }, signedIn, reloadKey) {
         if (!signedIn && subs.isEmpty()) return@LaunchedEffect
         val force = forceRefresh
         forceRefresh = false
-        if (force || feed !is FeedState.Data) feed = FeedState.Loading
-        feed = YouTubeRepository.subscriptionFeed(subs, refresh = force).toFeedState()
+        // Pull-to-refresh keeps the list up under its spinner; Retry on an error shows loading.
+        if ((force && !refreshing) || feed !is FeedState.Data) feed = FeedState.Loading
+        val result = YouTubeRepository.subscriptionFeed(subs, refresh = force)
+        // A list already on screen (the saved one from last time) stays when the refresh fails.
+        if (result.isSuccess || feed !is FeedState.Data) feed = result.toFeedState()
+        else if (refreshing) result.exceptionOrNull()?.let {
+            android.widget.Toast.makeText(subsContext, com.nexusstream.app.ui.components.FriendlyError.message(it), android.widget.Toast.LENGTH_SHORT).show()
+        }
+        refreshing = false
     }
 
     val now = System.currentTimeMillis()
@@ -198,8 +208,16 @@ internal fun SubscriptionsTab(
             unselectedColor = OriginalColors.Chip
         )
 
+        com.nexusstream.app.ui.components.RefreshableBox(
+            refreshing = refreshing,
+            onRefresh = {
+                refreshing = true
+                forceRefresh = true
+                reloadKey++
+            }
+        ) {
         when (val state = feed) {
-            is FeedState.Loading -> OriginalLoading()
+            is FeedState.Loading -> com.nexusstream.app.ui.components.VideoFeedSkeleton()
             is FeedState.Error -> OriginalError(
                 message = state.message,
                 onRetry = {
@@ -228,6 +246,7 @@ internal fun SubscriptionsTab(
                     }
                 }
             }
+        }
         }
     }
 }

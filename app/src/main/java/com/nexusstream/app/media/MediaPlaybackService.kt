@@ -60,6 +60,14 @@ import kotlinx.coroutines.launch
 /**
  * State representing continuous playback, error conditions, and queue status for Jetpack Compose UI.
  */
+/**
+ * Where playback is, published on its own every 400 ms while playing. Kept out of [PlaybackState]
+ * so that the many screens collecting the playback state recompose only when something they show
+ * changes (item, play/pause, quality...), not 2.5 times a second. Only seek bars, time labels,
+ * lyrics and the like read this.
+ */
+data class PlaybackPosition(val positionMs: Long = 0L, val bufferedMs: Long = 0L)
+
 data class PlaybackState(
     val currentItem: MediaItemModel? = null,
     /**
@@ -170,6 +178,16 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
 
     private val _playbackState = MutableStateFlow(PlaybackState())
     val playbackState: StateFlow<PlaybackState> = _playbackState.asStateFlow()
+
+    private val _position = MutableStateFlow(PlaybackPosition())
+    /** The live playback position (see [PlaybackPosition]). */
+    val position: StateFlow<PlaybackPosition> = _position.asStateFlow()
+
+    /** Event-driven position change (load, seek): both the state and the live position move. */
+    private fun publishPosition(positionMs: Long, bufferedMs: Long) {
+        _position.value = PlaybackPosition(positionMs, bufferedMs)
+        _playbackState.value = _playbackState.value.copy(currentPositionMs = positionMs, bufferedPositionMs = bufferedMs)
+    }
 
     private var currentMode: PlaybackMode = PlaybackMode.AUDIO_ONLY
     private var isReceiverRegistered = false
@@ -802,7 +820,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
         retryCount = 0
         lastErrorAtMs = 0L
         waitingForNetwork = false
-        val resumeAt = if (current.isLive) 0L else state.currentPositionMs.coerceAtLeast(0L)
+        val resumeAt = if (current.isLive) 0L else _position.value.positionMs.coerceAtLeast(0L)
         loadTrack(current, startInVideoMode = currentMode == PlaybackMode.VIDEO, isRetry = true, requestedPositionMs = resumeAt)
     }
 
@@ -888,6 +906,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
 
         val validDuration = if (item.durationMs > 0) item.durationMs else 0L
 
+        _position.value = PlaybackPosition(startPositionMs, 0L)
         _playbackState.value = _playbackState.value.copy(
             currentItem = item,
             playbackMode = currentMode,
@@ -1406,6 +1425,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
             exoPlayer.setPlaybackSpeed(1f)
         }
         _playbackState.value = PlaybackState(autoplayNext = AppSettings.autoplay.value)
+        _position.value = PlaybackPosition()
         stopForeground(STOP_FOREGROUND_REMOVE)
     }
 
@@ -1528,7 +1548,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
     fun seekTo(positionMs: Long) {
         if (!::exoPlayer.isInitialized) return
         exoPlayer.seekTo(positionMs)
-        _playbackState.value = _playbackState.value.copy(currentPositionMs = positionMs)
+        publishPosition(positionMs, _position.value.bufferedMs)
     }
 
     fun getPlayer(): ExoPlayer = exoPlayer
@@ -1557,10 +1577,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
         reason: Int
     ) {
         if (!::exoPlayer.isInitialized) return
-        _playbackState.value = _playbackState.value.copy(
-            currentPositionMs = exoPlayer.currentPosition.coerceAtLeast(0L),
-            bufferedPositionMs = exoPlayer.bufferedPosition.coerceAtLeast(0L)
-        )
+        publishPosition(exoPlayer.currentPosition.coerceAtLeast(0L), exoPlayer.bufferedPosition.coerceAtLeast(0L))
     }
 
     override fun onPlaybackStateChanged(playbackState: Int) {
@@ -1760,11 +1777,12 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
                             (_playbackState.value.currentItem?.durationMs ?: 0L)
                         }
 
-                        _playbackState.value = _playbackState.value.copy(
-                            currentPositionMs = currentPos,
-                            bufferedPositionMs = bufferedPos,
-                            durationMs = dur
-                        )
+                        // The tick only moves the live position; the playback state changes (and
+                        // its collectors recompose) only when the duration becomes known.
+                        _position.value = PlaybackPosition(currentPos, bufferedPos)
+                        if (dur != _playbackState.value.durationMs) {
+                            _playbackState.value = _playbackState.value.copy(durationMs = dur)
+                        }
                     }
                 } catch (e: Exception) {
                     Log.w(TAG, "Position tracking loop error: ${e.message}")

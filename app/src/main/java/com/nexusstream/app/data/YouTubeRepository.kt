@@ -430,7 +430,11 @@ object YouTubeRepository {
 
     /** Loads the extractor in the background so the first screen does not pay for it. */
     suspend fun warmUp() {
-        io { initialized }
+        io {
+            initialized
+            // At most one small request a day: keeps the website client version current.
+            InnerTube.refreshClientVersion()
+        }
     }
 
     /** Switches the content country / language (Settings) and drops caches filled for the old one. */
@@ -524,6 +528,39 @@ object YouTubeRepository {
 
     private const val HOME_MAX_AGE_MS = 20 * 60_000L
 
+    /** How old a disk snapshot may be and still be shown while the fresh copy loads. */
+    private const val SNAPSHOT_MAX_AGE_MS = 3 * 24 * 60 * 60_000L
+
+    private fun homeSnapshotKey(category: String) = "home_" + (if (GoogleAccount.isSignedIn()) "in_" else "out_") + category
+
+    /**
+     * The last Home feed saved on disk for [category] (only "All" is saved), to show at once on a
+     * cold start while the fresh feed loads. It can't be paged; the fresh feed replaces it.
+     */
+    fun homeSnapshot(category: String): List<MediaItemModel>? {
+        if (category != "All") return null
+        return LibraryRepository.itemsFromJson(DiskCache.read(homeSnapshotKey(category), SNAPSHOT_MAX_AGE_MS))
+            .takeIf { it.size >= 4 }
+    }
+
+    private fun saveHomeSnapshot(category: String, items: List<MediaItemModel>) {
+        if (category != "All" || items.size < 4) return
+        DiskCache.write(homeSnapshotKey(category), LibraryRepository.itemsToJson(items.take(40)))
+    }
+
+    /** The last subscriptions feed saved on disk for exactly these channels (see [homeSnapshot]). */
+    fun subscriptionSnapshot(subs: List<LibraryRepository.ChannelSub>): List<MediaItemModel>? {
+        val raw = DiskCache.read("subs_feed", SNAPSHOT_MAX_AGE_MS) ?: return null
+        val key = raw.substringBefore('\n')
+        if (key != subKey(subs).hashCode().toString()) return null
+        return LibraryRepository.itemsFromJson(raw.substringAfter('\n')).takeIf { it.isNotEmpty() }
+    }
+
+    private fun saveSubscriptionSnapshot(subs: List<LibraryRepository.ChannelSub>, items: List<MediaItemModel>) {
+        if (items.isEmpty()) return
+        DiskCache.write("subs_feed", subKey(subs).hashCode().toString() + "\n" + LibraryRepository.itemsToJson(items.take(60)))
+    }
+
     /** Cached music shelves for [mood], if loaded earlier in this process. */
     fun cachedMusicShelves(mood: String): List<MusicShelf>? =
         shelfCache[mood]?.value
@@ -541,6 +578,15 @@ object YouTubeRepository {
         category: String,
         personalChannels: List<String>,
         refresh: Boolean = false
+    ): Result<Paged<MediaItemModel>> = loadVideoFeed(category, personalChannels, refresh).onSuccess {
+        // Off the main thread: the result is already back on the caller's dispatcher here.
+        withContext(Dispatchers.IO) { saveHomeSnapshot(category, it.items) }
+    }
+
+    private suspend fun loadVideoFeed(
+        category: String,
+        personalChannels: List<String>,
+        refresh: Boolean
     ): Result<Paged<MediaItemModel>> = io {
         if (!refresh) cachedVideoFeed(category)?.let { cached ->
             lastVideoFeed = cached.items
@@ -639,7 +685,8 @@ object YouTubeRepository {
      * (3 units) is only asked when the feed can't be read, e.g. for an @handle without a channel id.
      */
     private fun channelRecent(channelUrl: String, take: Int): List<MediaItemModel> {
-        FeedParsing.channelId(channelUrl)?.let { id ->
+        // Handles are resolved to their id once (remembered on disk), so they get the free feed too.
+        (FeedParsing.channelId(channelUrl) ?: runCatching { AccountApi.channelId(channelUrl) }.getOrNull())?.let { id ->
             val viaFeed = runCatching {
                 rssItems(FeedParsing.longUploadsFeedUrl(id), fallbackName = "", avatar = ChannelAvatars.get(channelUrl).orEmpty(), channelUrl = channelUrl)
             }.getOrNull().orEmpty()
@@ -729,6 +776,9 @@ object YouTubeRepository {
 
     /** Forget cached feeds, e.g. after signing in or out. */
     fun clearFeedCaches() {
+        // Signing in or out: the saved snapshots belong to the old account.
+        DiskCache.clear("home_")
+        DiskCache.clear("subs_")
         feedCache.clear()
         subFeedCache = null
         shortsCache.set(null)
@@ -736,12 +786,22 @@ object YouTubeRepository {
 
     suspend fun search(query: String, type: SearchType): Result<Paged<SearchResult>> = io {
         webFirst(
-            web = { searchPaged(query, type.filter) { toSearchResult(it, type.isMusic) } },
+            web = { skipEmptyFirstPage(searchPaged(query, type.filter) { toSearchResult(it, type.isMusic) }) },
             isUsable = { it.items.isNotEmpty() || !it.hasMore },
             // Search is the one expensive call (100 units): only when the website failed, and only
             // while the day's search budget allows it.
             api = { if (YouTubeDataApi.canSearch) YouTubeApiFallback.search(query, type, AppSettings.contentCountry.value)?.takeIf { it.items.isNotEmpty() } else null }
         )
+    }
+
+    /**
+     * A first page whose every item was filtered out (all Shorts, say) but that has more: the
+     * website's second page is tried before the search counts as empty, which would otherwise
+     * fall back to the 100-unit API search.
+     */
+    internal suspend fun <T> skipEmptyFirstPage(first: Paged<T>): Paged<T> {
+        if (first.items.isNotEmpty() || !first.hasMore) return first
+        return first.next().getOrNull()?.takeIf { it.items.isNotEmpty() } ?: first
     }
 
     private val shortsCache = java.util.concurrent.atomic.AtomicReference<Paged<MediaItemModel>?>(null)
@@ -1071,7 +1131,14 @@ object YouTubeRepository {
         val out = HashMap<String, String>()
         val urls = channelUrls.filter { it.isNotBlank() }.distinct()
         if (YouTubeDataApi.isAvailable) {
-            runCatching { YouTubeApiFallback.channelAvatars(urls) }.getOrNull()?.let { out.putAll(it) }
+            // Handles join the batch through their id (resolved once, then remembered).
+            val canonical = urls.associateWith { url ->
+                ChannelIds.idInUrl(url)?.let { url }
+                    ?: runCatching { AccountApi.channelId(url) }.getOrNull()?.let { "https://www.youtube.com/channel/$it" }
+            }
+            runCatching { YouTubeApiFallback.channelAvatars(canonical.values.filterNotNull()) }.getOrNull()?.let { byCanonical ->
+                canonical.forEach { (url, id) -> id?.let { byCanonical[it] }?.let { out[url] = it } }
+            }
         }
         urls.filter { it !in out }.forEach { url ->
             runCatching { bestImage(ChannelInfo.getInfo(youtube, url).avatars) }.getOrNull()
@@ -1173,6 +1240,7 @@ object YouTubeRepository {
                 }
                 val sorted = googleFeed.distinctBy { it.id }.sortedByDescending { it.publishedAtMs }
                 subFeedCache = subKey(subs) to sorted
+                saveSubscriptionSnapshot(subs, sorted)
                 return@io sorted
             }
         }
@@ -1186,7 +1254,10 @@ object YouTubeRepository {
                 async { runCatching { feedFor(sub) }.getOrDefault(emptyList()) }
             }.awaitAll().flatten()
         }.distinctBy { it.id }.sortedByDescending { it.publishedAtMs }
-            .also { subFeedCache = subKey(subs) to it }
+            .also {
+                subFeedCache = subKey(subs) to it
+                saveSubscriptionSnapshot(subs, it)
+            }
     }
 
     /** Forces a refresh of subscribed channels from Google Account into LibraryRepository. */

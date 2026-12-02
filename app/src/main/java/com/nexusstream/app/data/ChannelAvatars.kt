@@ -41,6 +41,36 @@ object ChannelAvatars {
         val k = key(channelUrl) ?: return
         if (avatarUrl.isEmpty() || _known.value[k] == avatarUrl) return
         _known.update { it + (k to avatarUrl) }
+        scheduleSave()
+    }
+
+    // ---- kept on disk, so pictures found once are not looked up again after a restart ----
+
+    private const val DISK_KEY = "channel_avatars"
+    private const val MAX_SAVED = 800
+    private val saveScheduled = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** Loads the saved pictures in the background (call once at start; entries found since win). */
+    fun restore() {
+        scope.launch {
+            val text = DiskCache.read(DISK_KEY, 14L * 24 * 60 * 60_000L) ?: return@launch
+            val saved = runCatching {
+                val o = org.json.JSONObject(text)
+                o.keys().asSequence().associateWith { o.optString(it) }.filterValues { it.isNotEmpty() }
+            }.getOrNull() ?: return@launch
+            _known.update { current -> saved + current }
+        }
+    }
+
+    private fun scheduleSave() {
+        if (!saveScheduled.compareAndSet(false, true)) return
+        scope.launch {
+            kotlinx.coroutines.delay(3_000)
+            saveScheduled.set(false)
+            val all = _known.value
+            val kept = if (all.size > MAX_SAVED) all.entries.toList().takeLast(MAX_SAVED).associate { it.key to it.value } else all
+            DiskCache.write(DISK_KEY, org.json.JSONObject(kept as Map<*, *>).toString())
+        }
     }
 
     /** Channels asked for in the last moment, looked up together (one API unit per 50 channels). */

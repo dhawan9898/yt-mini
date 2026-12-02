@@ -36,3 +36,16 @@
 
 # ---- Keep the JSON-backed data classes' constructors (named arguments are used in code only) ----
 -keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
+
+# ---- NewPipeExtractor's JSON parser and its protobuf-free helpers ----
+-keep class com.grack.nanojson.** { *; }
+-dontwarn com.grack.nanojson.**
+
+# ---- Crash reports should keep readable stack traces in minified builds ----
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
+
+# ---- Rhino's invokedynamic optimizer links against the JVM's jdk.dynalink, which Android does
+# not have; Rhino runs interpreted on Android and never loads those classes. Without this R8
+# refused the minified build outright. ----
+-dontwarn jdk.dynalink.**

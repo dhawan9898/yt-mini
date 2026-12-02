@@ -155,6 +155,13 @@ object YouTubeDataApi {
 
     val quotaRemaining: Int get() = quota.remaining()
 
+    /** True when the build has a key at all. */
+    val isConfigured: Boolean get() = apiKey.isNotEmpty()
+
+    /** Units spent today and the day's cap, for Settings. */
+    val quotaUsed: Int get() = quota.used()
+    val quotaLimit: Int get() = quota.dailyLimit
+
     /** Whether a call of [units] would be allowed right now (nothing is reserved). */
     fun canAfford(units: Int): Boolean = apiKey.isNotEmpty() && disabledReason == null && quota.canAfford(units)
 

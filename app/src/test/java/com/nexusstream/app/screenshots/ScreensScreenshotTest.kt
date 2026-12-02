@@ -109,6 +109,17 @@ class ScreensScreenshotTest {
             }
         }
     }
+
+    /** What a list looks like while it loads: card-shaped placeholders, not a lone spinner. */
+    @Test fun loadingSkeletonsDark() {
+        theme(dark = true)
+        snap {
+            Column(Modifier.fillMaxSize().background(OriginalColors.YouTubeBackground)) {
+                com.nexusstream.app.ui.components.VideoFeedSkeleton(Modifier.weight(1f), cards = 2)
+                com.nexusstream.app.ui.components.ListSkeleton(Modifier.weight(1f), rows = 4, round = true)
+            }
+        }
+    }
 }
 
 /** Screens that start other activities (file pickers, voice) need a result registry; this one does nothing. */

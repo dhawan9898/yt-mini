@@ -1,5 +1,6 @@
 package com.nexusstream.app.ui.youtube
 
+import com.nexusstream.app.ui.components.LoadMoreFeedback
 import com.nexusstream.app.ui.theme.glassTile
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -189,31 +190,36 @@ fun ChannelScreen(
         )
     }
 
+    val loadMoreContext = androidx.compose.ui.platform.LocalContext.current
     fun loadMore() {
         if (loadingMore) return
         loadingMore = true
         scope.launch {
-            val loaded = (page as? FeedState.Data)?.value
-            when {
-                tab == TAB_VIDEOS && sortedVideos != null -> sortedVideos?.continuation?.let { token ->
-                    YouTubeRepository.channelTab(loaded?.url.orEmpty(), YouTubeWeb.ChannelTab.VIDEOS, token).onSuccess { sortedVideos = sortedVideos?.plus(it) }
-                }
-                tab == TAB_VIDEOS -> videoCursor?.takeIf { it.hasMore }?.next()?.onSuccess { next ->
-                    videos = (videos + next.items).distinctBy { it.id }
-                    videoCursor = next
-                }
-                tab == TAB_PLAYLISTS -> playlistCursor?.takeIf { it.hasMore }?.next()?.onSuccess { next ->
-                    playlists = FeedState.Data(((playlists as? FeedState.Data)?.value.orEmpty()) + next.items)
-                    playlistCursor = next
-                }
-                webTab(tab) != null -> webTabs[tab]?.continuation?.let { token ->
-                    val web = webTab(tab) ?: return@let
-                    YouTubeRepository.channelTab(loaded?.url.orEmpty(), web, token).onSuccess { more ->
-                        webTabs[tab]?.let { webTabs = webTabs + (tab to it.plus(more)) }
+            try {
+                val loaded = (page as? FeedState.Data)?.value
+                when {
+                    tab == TAB_VIDEOS && sortedVideos != null -> sortedVideos?.continuation?.let { token ->
+                        YouTubeRepository.channelTab(loaded?.url.orEmpty(), YouTubeWeb.ChannelTab.VIDEOS, token).onSuccess { sortedVideos = sortedVideos?.plus(it) }
                     }
-                }
+                    tab == TAB_VIDEOS -> videoCursor?.takeIf { it.hasMore }?.next()?.onSuccess { next ->
+                        videos = (videos + next.items).distinctBy { it.id }
+                        videoCursor = next
+                    }
+                    tab == TAB_PLAYLISTS -> playlistCursor?.takeIf { it.hasMore }?.next()?.onSuccess { next ->
+                        playlists = FeedState.Data(((playlists as? FeedState.Data)?.value.orEmpty()) + next.items)
+                        playlistCursor = next
+                    }
+                    webTab(tab) != null -> webTabs[tab]?.continuation?.let { token ->
+                        val web = webTab(tab) ?: return@let null
+                        YouTubeRepository.channelTab(loaded?.url.orEmpty(), web, token).onSuccess { more ->
+                            webTabs[tab]?.let { webTabs = webTabs + (tab to it.plus(more)) }
+                        }
+                    }
+                    else -> null
+                }?.onFailure { LoadMoreFeedback.failed(loadMoreContext, it) }
+            } finally {
+                loadingMore = false
             }
-            loadingMore = false
         }
     }
 
@@ -282,7 +288,7 @@ fun ChannelScreen(
         val results = searchResults
         if (results != null) {
             when (results) {
-                is FeedState.Loading -> OriginalLoading()
+                is FeedState.Loading -> com.nexusstream.app.ui.components.VideoFeedSkeleton()
                 is FeedState.Error -> OriginalError(results.message, onRetry = { val q = searchQuery; searchQuery = null; searchQuery = q })
                 is FeedState.Data -> if (results.value.isEmpty()) {
                     com.nexusstream.app.ui.components.OriginalEmptyState("No results", "This channel has no videos matching \"${searchQuery.orEmpty()}\".")
@@ -301,7 +307,7 @@ fun ChannelScreen(
             return@PageScaffold
         }
         when (val state = page) {
-            is FeedState.Loading -> OriginalLoading()
+            is FeedState.Loading -> com.nexusstream.app.ui.components.VideoFeedSkeleton()
             is FeedState.Error -> OriginalError(state.message, onRetry = { reloadKey++ })
             is FeedState.Data -> {
                 val channel = state.value

@@ -529,10 +529,11 @@ private fun TvPlayer(service: MediaPlaybackService, onClose: () -> Unit) {
 @Composable
 private fun TvProgress(service: MediaPlaybackService) {
     val state by service.playbackState.collectAsState()
+    val position by service.position.collectAsState()
     val duration = state.durationMs
-    val fraction = if (duration > 0) (state.currentPositionMs.toFloat() / duration).coerceIn(0f, 1f) else 0f
+    val fraction = if (duration > 0) (position.positionMs.toFloat() / duration).coerceIn(0f, 1f) else 0f
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(com.nexusstream.app.ui.youtube.formatVideoDuration(state.currentPositionMs), color = Tv.Text, fontSize = 16.sp)
+        Text(com.nexusstream.app.ui.youtube.formatVideoDuration(position.positionMs), color = Tv.Text, fontSize = 16.sp)
         Box(
             modifier = Modifier
                 .weight(1f)

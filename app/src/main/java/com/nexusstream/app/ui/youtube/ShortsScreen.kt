@@ -1,5 +1,6 @@
 package com.nexusstream.app.ui.youtube
 
+import com.nexusstream.app.ui.components.LoadMoreFeedback
 import com.nexusstream.app.ui.components.FloatingSheetInsets
 import com.nexusstream.app.ui.components.floatingSheet
 import com.nexusstream.app.ui.components.FloatingSheetShape
@@ -199,20 +200,25 @@ fun ShortsScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    val loadMoreContext = androidx.compose.ui.platform.LocalContext.current
     fun loadMore() {
         val current = cursor ?: return
         if (!current.hasMore || loadingMore) return
         loadingMore = true
         scope.launch {
-            current.next().onSuccess { next ->
-                val existing = (feed as? FeedState.Data)?.value.orEmpty()
-                val all = (existing + next.items).distinctBy { it.id }
-                feed = FeedState.Data(all)
-                cursor = next
-                ShortsSession.items = all
-                ShortsSession.cursor = next
+            try {
+                current.next().onSuccess { next ->
+                    val existing = (feed as? FeedState.Data)?.value.orEmpty()
+                    val all = (existing + next.items).distinctBy { it.id }
+                    feed = FeedState.Data(all)
+                    cursor = next
+                    ShortsSession.items = all
+                    ShortsSession.cursor = next
+                }.onFailure { LoadMoreFeedback.failed(loadMoreContext, it) }
+            } finally {
+                // Also when the screen is left mid-load, so the list never stays stuck "loading".
+                loadingMore = false
             }
-            loadingMore = false
         }
     }
 

@@ -22,6 +22,45 @@ object InnerTube {
     private const val ORIGIN = "https://www.youtube.com"
     private const val CLIENT_VERSION = "2.20260301.00.00"
     private const val FALLBACK_CLIENT_VERSION = "2.20250101.00.00"
+
+    /**
+     * The WEB client version sent with every request. Starts as [CLIENT_VERSION] (or the one saved
+     * last time) and is refreshed at most once a day from the website's own config, so requests
+     * keep looking like the current website as YouTube moves on. The fixed fallback still covers
+     * a version YouTube rejects.
+     */
+    @Volatile private var webClientVersion: String = CLIENT_VERSION
+    private const val VERSION_KEY = "innertube_web_version"
+    private const val VERSION_MAX_AGE_MS = 24 * 60 * 60_000L
+    private val WEB_VERSION = Regex(""""INNERTUBE_CLIENT_VERSION"\s*:\s*"(2\.\d{8}\.\d{2}\.\d{2})"""")
+
+    /** The website's current WEB client version in its HTML (ytcfg), or null. Pure, for tests. */
+    internal fun parseWebClientVersion(html: String): String? = WEB_VERSION.find(html)?.groupValues?.get(1)
+
+    /** Only a version at least as new as the built-in one is used (never a downgrade). */
+    internal fun newerVersion(found: String?, current: String): String =
+        if (found != null && found.split('.').getOrNull(1).orEmpty() >= current.split('.').getOrNull(1).orEmpty()) found else current
+
+    /**
+     * Uses the saved version at once, and fetches the website's current one when the saved copy
+     * is older than a day. Blocks; called from the repository's warm-up on an IO thread. Never throws.
+     */
+    fun refreshClientVersion() {
+        DiskCache.read(VERSION_KEY, Long.MAX_VALUE)?.trim()?.let { webClientVersion = newerVersion(it, CLIENT_VERSION) }
+        if (DiskCache.read(VERSION_KEY, VERSION_MAX_AGE_MS) != null) return
+        runCatching {
+            val request = Request.Builder().url("$ORIGIN/sw.js_data").header("User-Agent", NewPipeDownloader.USER_AGENT).get().build()
+            val text = NewPipeDownloader.instance.client.newCall(request).execute().use { it.body?.string().orEmpty() }
+            val found = parseWebClientVersion(text) ?: run {
+                val home = Request.Builder().url(ORIGIN).header("User-Agent", NewPipeDownloader.USER_AGENT).get().build()
+                NewPipeDownloader.instance.client.newCall(home).execute().use { parseWebClientVersion(it.body?.string().orEmpty()) }
+            }
+            if (found != null) {
+                webClientVersion = newerVersion(found, CLIENT_VERSION)
+                DiskCache.write(VERSION_KEY, webClientVersion)
+            }
+        }
+    }
     private val JSON = "application/json".toMediaType()
     private val DURATION = Regex("""\d{1,2}(:\d{2}){1,2}""")
 
@@ -264,8 +303,8 @@ object InnerTube {
         val url = (baseUrl.replace("https://s.youtube.com", "https://www.youtube.com").toHttpUrlOrNull() ?: return).newBuilder()
             .setQueryParameter("ver", "2")
             .setQueryParameter("c", "web")
-            .setQueryParameter("cbrver", CLIENT_VERSION)
-            .setQueryParameter("cver", CLIENT_VERSION)
+            .setQueryParameter("cbrver", webClientVersion)
+            .setQueryParameter("cver", webClientVersion)
             .apply { params.forEach { (k, v) -> setQueryParameter(k, v) } }
             .build()
         val builder = Request.Builder().url(url).get().header("User-Agent", NewPipeDownloader.USER_AGENT)
@@ -311,7 +350,7 @@ object InnerTube {
     private fun browseRaw(extra: JSONObject): JSONObject = postEndpoint(ENDPOINT, extra)
 
     private fun postEndpoint(endpoint: String, extra: JSONObject): JSONObject =
-        post(endpoint, extra, ORIGIN, "WEB", "1", CLIENT_VERSION)
+        post(endpoint, extra, ORIGIN, "WEB", "1", webClientVersion)
 
     /** POSTs to `youtubei/v1/<path>` as the WEB client (account actions use this). */
     internal fun web(path: String, body: JSONObject): JSONObject =

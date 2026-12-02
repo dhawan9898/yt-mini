@@ -100,10 +100,11 @@ fun FloatingMiniPlayer(
     val stateHolder = playbackService.playbackState.collectAsState()
     val isVideo by remember(stateHolder) { derivedStateOf { stateHolder.value.playbackMode == PlaybackMode.VIDEO } }
     val isPlaying by remember(stateHolder) { derivedStateOf { stateHolder.value.isPlaying } }
-    val progress = remember(stateHolder) {
+    val positionHolder = playbackService.position.collectAsState()
+    val progress = remember(stateHolder, positionHolder) {
         derivedStateOf {
             val s = stateHolder.value
-            if (s.durationMs > 0) (s.currentPositionMs.toFloat() / s.durationMs).coerceIn(0f, 1f) else 0f
+            if (s.durationMs > 0) (positionHolder.value.positionMs.toFloat() / s.durationMs).coerceIn(0f, 1f) else 0f
         }
     }
 
