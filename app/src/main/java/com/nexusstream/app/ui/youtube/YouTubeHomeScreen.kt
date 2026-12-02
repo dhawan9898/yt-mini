@@ -1,5 +1,7 @@
 package com.nexusstream.app.ui.youtube
 
+import com.nexusstream.app.ui.components.FLOATING_INSET
+import com.nexusstream.app.ui.components.FloatingBarShape
 import com.nexusstream.app.ui.theme.glassTile
 import com.nexusstream.app.ui.theme.edgeHairline
 import com.nexusstream.app.ui.theme.rememberScrollEdge
@@ -530,9 +532,10 @@ fun YouTubeHomeScreen(
                     .align(Alignment.TopCenter)
                     .fillMaxWidth()
                     .onSizeChanged { headerHeight = with(density) { it.height.toDp() } }
-                    .liquidGlass(RectangleShape, backdrop, GlassWeight.Thick, rim = false, clarity = 1f - frost)
-                    .edgeHairline(frost)
+                    // A floating glass capsule, clear of the screen edges (iOS 26 style).
                     .statusBarsPadding()
+                    .padding(horizontal = FLOATING_INSET, vertical = 6.dp)
+                    .liquidGlass(FloatingBarShape, backdrop, GlassWeight.Thick, clarity = 1f - frost)
             ) {
                 YouTubeHeader(
                     unreadCount = inbox.count { it.publishedAtMs > inboxSeenAt },
@@ -605,7 +608,7 @@ fun YouTubeHomeScreen(
                 backdrop = backdrop,
                 modifier = Modifier
                     .navigationBarsPadding()
-                    .padding(horizontal = 28.dp, vertical = 8.dp)
+                    .padding(start = 28.dp, end = 28.dp, top = 8.dp, bottom = 12.dp)
             )
         }
     }
@@ -614,7 +617,7 @@ fun YouTubeHomeScreen(
 }
 
 /** Room kept under lists for the floating bar. */
-private val NAV_BAR_SPACE = 76.dp
+private val NAV_BAR_SPACE = 80.dp
 
 /** Height of the glass mini player plus its padding. */
 internal val MINI_PLAYER_SPACE = 72.dp

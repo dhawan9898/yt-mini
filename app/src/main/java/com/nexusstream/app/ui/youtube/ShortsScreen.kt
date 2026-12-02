@@ -1,5 +1,7 @@
 package com.nexusstream.app.ui.youtube
 
+import com.nexusstream.app.ui.components.floatingSheet
+import com.nexusstream.app.ui.components.FloatingSheetShape
 import com.nexusstream.app.ui.theme.GlassIconButton as IconButton
 import androidx.compose.foundation.shape.RoundedCornerShape
 import kotlinx.coroutines.flow.first
@@ -650,6 +652,8 @@ private fun ShortComments(item: MediaItemModel, onDismiss: () -> Unit) {
     androidx.compose.material3.ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = com.nexusstream.app.ui.components.OriginalColors.Sheet,
+        modifier = Modifier.floatingSheet(),
+        shape = FloatingSheetShape,
         contentColor = com.nexusstream.app.ui.components.OriginalColors.TextPrimary
     ) {
         com.nexusstream.app.ui.theme.GlassWindowBlur()

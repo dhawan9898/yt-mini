@@ -1,5 +1,7 @@
 package com.nexusstream.app.ui.youtube
 
+import com.nexusstream.app.ui.components.floatingSheet
+import com.nexusstream.app.ui.components.FloatingSheetShape
 import android.content.Intent
 import android.widget.Toast
 import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
@@ -97,6 +99,8 @@ fun VideoMenuSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = OriginalColors.Sheet,
+        modifier = Modifier.floatingSheet(),
+        shape = FloatingSheetShape,
         contentColor = OriginalColors.TextPrimary
     ) {
         com.nexusstream.app.ui.theme.GlassWindowBlur()

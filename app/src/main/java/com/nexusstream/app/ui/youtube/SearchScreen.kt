@@ -1,5 +1,7 @@
 package com.nexusstream.app.ui.youtube
 
+import com.nexusstream.app.ui.components.floatingSheet
+import com.nexusstream.app.ui.components.FloatingSheetShape
 import com.nexusstream.app.ui.theme.glassTile
 import com.nexusstream.app.ui.theme.GlassButton as Button
 import com.nexusstream.app.ui.theme.GlassTextButton as TextButton
@@ -548,7 +550,7 @@ internal fun PlaylistResultRow(playlist: PlaylistResult, onClick: () -> Unit) {
 @Composable
 private fun SearchFiltersSheet(initial: YouTubeWeb.SearchFilters, onApply: (YouTubeWeb.SearchFilters) -> Unit, onDismiss: () -> Unit) {
     var f by remember { mutableStateOf(initial) }
-    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, containerColor = OriginalColors.Sheet, contentColor = OriginalColors.TextPrimary) {
+    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, containerColor = OriginalColors.Sheet, contentColor = OriginalColors.TextPrimary, modifier = Modifier.floatingSheet(), shape = FloatingSheetShape) {
         com.nexusstream.app.ui.theme.GlassWindowBlur()
         LazyColumn(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(bottom = 24.dp)) {
             item { Text("Search filters", fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(16.dp)) }

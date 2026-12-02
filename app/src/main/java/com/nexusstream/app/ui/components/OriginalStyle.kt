@@ -301,6 +301,18 @@ fun OriginalMiniPlayer(
     }
 }
 
+/** Space between floating glass (bars, sheets) and the screen edges. */
+val FLOATING_INSET = 10.dp
+
+/** Shape of the floating top bars. */
+val FloatingBarShape = RoundedCornerShape(26.dp)
+
+/** Floating sheets: rounded on all sides, so they hover above the bottom edge instead of resting on it. */
+val FloatingSheetShape = RoundedCornerShape(30.dp)
+
+/** Lifts a bottom sheet off the screen edges (pass as the sheet's `modifier`, with [FloatingSheetShape]). */
+fun Modifier.floatingSheet(): Modifier = this.padding(start = FLOATING_INSET, end = FLOATING_INSET, bottom = FLOATING_INSET)
+
 data class BottomNavEntry(
     val label: String,
     val icon: ImageVector,

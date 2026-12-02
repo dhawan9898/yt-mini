@@ -1,5 +1,7 @@
 package com.nexusstream.app.ui.ytmusic
 
+import com.nexusstream.app.ui.components.floatingSheet
+import com.nexusstream.app.ui.components.FloatingSheetShape
 import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.background
@@ -127,6 +129,8 @@ fun SongMenuSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = OriginalColors.Sheet,
+        modifier = Modifier.floatingSheet(),
+        shape = FloatingSheetShape,
         contentColor = OriginalColors.TextPrimary
     ) {
         com.nexusstream.app.ui.theme.GlassWindowBlur()
@@ -255,6 +259,8 @@ private fun CreditsSheet(item: MediaItemModel, creditsBrowseId: String?, onDismi
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = OriginalColors.Sheet,
+        modifier = Modifier.floatingSheet(),
+        shape = FloatingSheetShape,
         contentColor = OriginalColors.TextPrimary
     ) {
         com.nexusstream.app.ui.theme.GlassWindowBlur()

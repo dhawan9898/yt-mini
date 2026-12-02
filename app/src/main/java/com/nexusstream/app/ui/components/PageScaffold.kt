@@ -131,9 +131,10 @@ fun PageScaffold(
         Row(
             modifier = barModifier
                 .fillMaxWidth()
-                .liquidGlass(RectangleShape, backdrop, GlassWeight.Thick, rim = false, clarity = 1f - frost)
-                .edgeHairline(frost)
+                // A floating glass capsule, clear of the screen edges (iOS 26 style).
                 .statusBarsPadding()
+                .padding(horizontal = FLOATING_INSET, vertical = 6.dp)
+                .liquidGlass(FloatingBarShape, backdrop, GlassWeight.Thick, clarity = 1f - frost)
                 .height(56.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {

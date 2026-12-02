@@ -47,6 +47,10 @@ import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
 import com.nexusstream.app.model.MediaItemModel
 import com.nexusstream.app.ui.components.BottomNavEntry
+import com.nexusstream.app.ui.components.FLOATING_INSET
+import com.nexusstream.app.ui.components.FloatingBarShape
+import com.nexusstream.app.ui.components.FloatingSheetShape
+import com.nexusstream.app.ui.components.floatingSheet
 import com.nexusstream.app.ui.components.GlassNavBar
 import com.nexusstream.app.ui.components.OriginalColors
 import com.nexusstream.app.ui.components.OriginalMiniPlayer
@@ -166,8 +170,10 @@ private fun HomeScene() {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .liquidGlass(RectangleShape, backdrop, GlassWeight.Thick, rim = false)
-                .padding(top = 28.dp, bottom = 8.dp)
+                .padding(top = 28.dp)
+                .padding(horizontal = FLOATING_INSET, vertical = 6.dp)
+                .liquidGlass(FloatingBarShape, backdrop, GlassWeight.Thick)
+                .padding(top = 10.dp, bottom = 8.dp)
         ) {
             Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(width = 30.dp, height = 21.dp).clip(RoundedCornerShape(6.dp)).background(OriginalColors.Red))
@@ -188,7 +194,7 @@ private fun HomeScene() {
                 }
             }
         }
-        Column(modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp)) {
+        Column(modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp)) {
             OriginalMiniPlayer(
                 item = nowPlaying,
                 isPlaying = true,
@@ -198,7 +204,11 @@ private fun HomeScene() {
                 backdrop = backdrop,
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
             )
-            GlassNavBar(entries = navEntries, selectedIndex = 0, onSelect = {}, backdrop = backdrop)
+            GlassNavBar(
+                entries = navEntries, selectedIndex = 0, onSelect = {}, backdrop = backdrop,
+                // As in the app: inset from the sides and lifted off the bottom edge.
+                modifier = Modifier.padding(start = 28.dp, end = 28.dp, top = 8.dp, bottom = 12.dp)
+            )
         }
     }
 }
@@ -217,7 +227,8 @@ private fun SheetScene() {
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                .floatingSheet()
+                .clip(FloatingSheetShape)
                 .background(OriginalColors.Sheet)
                 .padding(bottom = 24.dp)
         ) {

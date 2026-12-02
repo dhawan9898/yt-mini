@@ -107,6 +107,8 @@ fun PlayerOptionsSheet(
         // Fully open at once, so the Download button under the choices is never off screen.
         sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = OriginalColors.Sheet,
+        modifier = Modifier.floatingSheet(),
+        shape = FloatingSheetShape,
         contentColor = OriginalColors.TextPrimary
     ) {
         com.nexusstream.app.ui.theme.GlassWindowBlur()
