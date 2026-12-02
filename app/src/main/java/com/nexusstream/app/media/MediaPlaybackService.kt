@@ -114,7 +114,7 @@ data class PlaybackState(
 class MediaPlaybackService : MediaLibraryService(), Player.Listener {
 
     private val binder = LocalBinder()
-    private val serviceScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+    private val serviceScope = CoroutineScope(Dispatchers.Main + SupervisorJob() + com.nexusstream.app.data.SafeCoroutines.handler("MediaPlaybackService"))
     private var loadJob: Job? = null
     private var currentResolved: ResolvedStream? = null
     private var preferredVideoHeight: Int? = null
@@ -132,7 +132,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
     private var dashDisabled = false
     private val precaching = java.util.Collections.synchronizedSet(mutableSetOf<String>())
     @kotlin.OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    private val precacheScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(2))
+    private val precacheScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(2) + com.nexusstream.app.data.SafeCoroutines.handler("Precache"))
     /** The current video's loudness relative to YouTube's target (dB), for Stable volume. */
     private var currentLoudnessDb: Double? = null
     private var loudnessJob: Job? = null

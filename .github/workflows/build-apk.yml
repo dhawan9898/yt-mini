@@ -96,6 +96,13 @@ jobs:
           body: |
             ## yt-mini v${{ env.VERSION_NAME }}
 
+            ### New in this release
+            - Far lighter on the YouTube API: search, the watch page, channels, playlists and comments come from YouTube's website first, with the official API as the fallback. Search is no longer limited to about 60 a day.
+            - Opening a video makes fewer network requests: one shared request for Up next and Most replayed, and no extra searches for related videos.
+            - Channel pictures are looked up 50 at a time.
+            - A connection pill shows when you're offline, and failed screens load again by themselves when the connection returns.
+            - Crash fixes: links no app can open, a player that sometimes didn't start, background jobs, Android Auto voice search, and odd shared links.
+
             ### New in 3.0: liquid glass
             - Fluid touch everywhere: buttons, chips and cards sink under your finger and spring back instead of rippling, with a light tick when you change tabs or pick a topic.
             - Clear glass buttons, chips and tiles; headers stay clear at the top of a page and frost over as content scrolls underneath.
@@ -108,7 +115,7 @@ jobs:
             - Flat bottom bar (Home, Shorts, +, Subscriptions, You) with a Create sheet.
             - One-line video meta (channel · views · age) and a vertical menu on cards.
             - Watch page: channel row with subscriber count, pill actions (Like/Dislike, Share, Download, Save).
-            - Official YouTube Data API v3 first, with guarded scraping fallback.
+            - YouTube's own website endpoints first (no quota, fewer requests per video), the official Data API as the safety net.
 
             ### New look
             - Liquid glass design: the header, navigation bar, mini player, sheets and player controls are translucent glass that blurs what scrolls underneath (Android 12 and newer; older versions get a frosted tint).

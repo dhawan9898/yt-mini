@@ -163,7 +163,51 @@ object InnerTube {
      * YouTube's own suggestions under a video (the watch page's side column), personalised for the
      * signed-in account. Only the suggestion column is read, never the video's own info.
      */
-    fun watchNext(videoId: String): Page = parseWatchNext(postEndpoint(NEXT_ENDPOINT, JSONObject().put("videoId", videoId)), videoId)
+    fun watchNext(videoId: String): Page = parseWatchNext(nextResponse(videoId), videoId)
+
+    private const val NEXT_TTL_MS = 5 * 60_000L
+    private class TimedJson(val at: Long, val json: JSONObject)
+    private val nextCache = java.util.Collections.synchronizedMap(
+        object : java.util.LinkedHashMap<String, TimedJson>(16, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, TimedJson>?): Boolean = size > 12
+        }
+    )
+    private val nextInFlight = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.CompletableFuture<JSONObject>>()
+
+    /**
+     * The watch page's `next` answer for a video, shared by everything that reads it (Up next, the
+     * Most replayed graph, live chat). The watch page used to make the same request twice per video;
+     * now one request serves all of them for a few minutes, and a second caller waits for the first.
+     * The key includes the account and region, so switching either never serves a stale answer.
+     */
+    internal fun nextResponse(videoId: String): JSONObject {
+        val identity = GoogleAccount.identity.value
+        val key = listOf(
+            videoId, GoogleAccount.isSignedIn(), identity.authUser, identity.pageId,
+            AppSettings.contentCountry.value, AppSettings.restrictedMode.value
+        ).joinToString("|")
+        nextCache[key]?.takeIf { System.currentTimeMillis() - it.at < NEXT_TTL_MS }?.let { return it.json }
+        val mine = java.util.concurrent.CompletableFuture<JSONObject>()
+        val running = nextInFlight.putIfAbsent(key, mine)
+        if (running != null) {
+            return try {
+                running.get(60, java.util.concurrent.TimeUnit.SECONDS)
+            } catch (e: java.util.concurrent.ExecutionException) {
+                throw e.cause ?: e
+            }
+        }
+        try {
+            val json = postEndpoint(NEXT_ENDPOINT, JSONObject().put("videoId", videoId))
+            nextCache[key] = TimedJson(System.currentTimeMillis(), json)
+            mine.complete(json)
+            return json
+        } catch (e: Throwable) {
+            mine.completeExceptionally(e)
+            throw e
+        } finally {
+            nextInFlight.remove(key, mine)
+        }
+    }
 
     internal fun parseWatchNext(root: JSONObject, videoId: String): Page {
         val secondary = root.optJSONObject("contents")?.optJSONObject("twoColumnWatchNextResults")

@@ -67,7 +67,23 @@ class MainActivity : FragmentActivity() {
         if (savedInstanceState == null) handleLaunchIntent(intent)
 
         setContent {
-            NexusApp()
+            // Links in descriptions and comments open through this. Compose's own handler throws when
+            // no app can open a link (a malformed URL, no browser installed), which crashed the app
+            // on a single tap; this one shows a message instead.
+            val activity = this
+            val safeUriHandler = androidx.compose.runtime.remember {
+                object : androidx.compose.ui.platform.UriHandler {
+                    override fun openUri(uri: String) {
+                        val opened = runCatching {
+                            startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(uri.trim())))
+                        }.isSuccess
+                        if (!opened) android.widget.Toast.makeText(activity, "No app can open this link", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalUriHandler provides safeUriHandler) {
+                NexusApp()
+            }
         }
         com.nexusstream.app.ui.theme.Haptics.attach(window.decorView)
     }
@@ -113,6 +129,13 @@ class MainActivity : FragmentActivity() {
     /** Opens a video from a notification tap, an opened YouTube link, or shared text. */
     private fun handleLaunchIntent(intent: Intent?) {
         intent ?: return
+        // Intents come from other apps: a malformed extra (BadParcelableException) must not crash
+        // the app on launch.
+        runCatching { readLaunchIntent(intent) }
+            .onFailure { android.util.Log.w("MainActivity", "Unreadable launch intent: ${it.message}") }
+    }
+
+    private fun readLaunchIntent(intent: Intent) {
         intent.getStringExtra(EXTRA_DESTINATION)?.let {
             LaunchRequests.requestDestination(it)
             return
@@ -133,7 +156,13 @@ class MainActivity : FragmentActivity() {
             Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)
             else -> null
         } ?: return
-        DeepLinks.videoIdFrom(text)?.let { LaunchRequests.requestVideo(VideoLaunch(videoId = it)) }
+        val id = DeepLinks.videoIdFrom(text)
+        if (id != null) {
+            LaunchRequests.requestVideo(VideoLaunch(videoId = id))
+        } else if (intent.action == Intent.ACTION_SEND) {
+            // Shared text without a video in it used to do nothing at all.
+            android.widget.Toast.makeText(this, "No YouTube video in what was shared", android.widget.Toast.LENGTH_SHORT).show()
+        }
     }
 
     override fun onDestroy() {

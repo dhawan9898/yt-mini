@@ -110,13 +110,13 @@ object WatchExtras {
     class Next(val heatmap: List<HeatPoint>, val chat: LiveChat.Start?)
 
     fun watchNext(videoId: String): Next = runCatching {
-        val root = InnerTube.web("next", JSONObject().put("videoId", videoId))
+        val root = InnerTube.nextResponse(videoId)
         Next(parseHeatmap(root), runCatching { LiveChat.parseStart(root) }.getOrNull())
     }.getOrDefault(Next(emptyList(), null))
 
     /** The "Most replayed" graph from the watch page (`next`), empty when the video has none. */
     fun heatmap(videoId: String): List<HeatPoint> = runCatching {
-        parseHeatmap(InnerTube.web("next", JSONObject().put("videoId", videoId)))
+        parseHeatmap(InnerTube.nextResponse(videoId))
     }.getOrDefault(emptyList())
 
     internal fun parseHeatmap(root: JSONObject): List<HeatPoint> {

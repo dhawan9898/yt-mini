@@ -339,11 +339,15 @@ fun YourMixCard(onPlay: (MediaItemModel, List<MediaItemModel>) -> Unit, modifier
             .clickable(enabled = !building) {
                 building = true
                 scope.launch {
-                    YourMix.build().fold(
-                        onSuccess = { mix -> onPlay(mix.first(), mix) },
-                        onFailure = { android.widget.Toast.makeText(context, it.message ?: "Couldn't build your mix.", android.widget.Toast.LENGTH_LONG).show() }
-                    )
-                    building = false
+                    try {
+                        YourMix.build().fold(
+                            onSuccess = { mix -> mix.firstOrNull()?.let { onPlay(it, mix) } },
+                            onFailure = { android.widget.Toast.makeText(context, it.message ?: "Couldn't build your mix.", android.widget.Toast.LENGTH_LONG).show() }
+                        )
+                    } finally {
+                        // Also when the screen is left mid-build, so the tile never stays disabled.
+                        building = false
+                    }
                 }
             }
             .padding(horizontal = 14.dp),

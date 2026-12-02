@@ -23,7 +23,7 @@ object ChannelAvatars {
     private val asked: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(3))
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(3) + SafeCoroutines.handler("ChannelAvatars"))
 
     private val CHANNEL_ID = Regex("""channel/(UC[\w-]{22})""")
 
@@ -43,14 +43,31 @@ object ChannelAvatars {
         _known.update { it + (k to avatarUrl) }
     }
 
-    /** Looks the picture up in the background unless it is known or was already asked for. */
+    /** Channels asked for in the last moment, looked up together (one API unit per 50 channels). */
+    private val pending: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    private val flushScheduled = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** How long requests are gathered before one batched lookup: a screen of cards asks within it. */
+    private const val BATCH_WINDOW_MS = 250L
+
+    /**
+     * Looks the picture up in the background unless it is known or was already asked for. Requests
+     * made while a screen of cards appears are gathered into one batched lookup instead of one
+     * request (and one API unit) per card.
+     */
     fun request(channelUrl: String) {
         val k = key(channelUrl) ?: return
         if (_known.value.containsKey(k) || !asked.add(k)) return
-        scope.launch {
-            YouTubeRepository.channelAvatar(channelUrl).getOrNull()
-                ?.takeIf { it.isNotEmpty() }
-                ?.let { record(channelUrl, it) }
+        pending += channelUrl
+        if (flushScheduled.compareAndSet(false, true)) {
+            scope.launch {
+                kotlinx.coroutines.delay(BATCH_WINDOW_MS)
+                flushScheduled.set(false)
+                val batch = pending.toList()
+                pending.removeAll(batch.toSet())
+                if (batch.isEmpty()) return@launch
+                YouTubeRepository.channelAvatars(batch).getOrNull()?.forEach { (url, avatar) -> record(url, avatar) }
+            }
         }
     }
 }

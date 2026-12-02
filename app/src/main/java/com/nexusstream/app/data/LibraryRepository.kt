@@ -67,7 +67,7 @@ object LibraryRepository {
         val lastNotifiedMs: Long = 0L
     )
 
-    private val repoScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private val repoScope = CoroutineScope(Dispatchers.IO + SupervisorJob() + SafeCoroutines.handler("LibraryRepository"))
 
     private val _subscriptions = MutableStateFlow<List<ChannelSub>>(emptyList())
     val subscriptions: StateFlow<List<ChannelSub>> = _subscriptions.asStateFlow()

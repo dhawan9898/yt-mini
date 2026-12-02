@@ -365,12 +365,14 @@ fun SettingsScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
             item(key = "clear_images") {
                 ActionRow("Clear image cache", "Thumbnails are downloaded again when needed") {
                     scope.launch {
-                        withContext(Dispatchers.IO) {
-                            val loader = coil.Coil.imageLoader(context)
-                            loader.memoryCache?.clear()
-                            loader.diskCache?.clear()
+                        val ok = withContext(Dispatchers.IO) {
+                            runCatching {
+                                val loader = coil.Coil.imageLoader(context)
+                                loader.memoryCache?.clear()
+                                loader.diskCache?.clear()
+                            }.isSuccess
                         }
-                        Toast.makeText(context, "Image cache cleared", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, if (ok) "Image cache cleared" else "Couldn't clear the image cache", Toast.LENGTH_SHORT).show()
                     }
                 }
             }

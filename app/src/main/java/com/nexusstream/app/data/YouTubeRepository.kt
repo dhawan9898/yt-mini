@@ -379,7 +379,8 @@ object YouTubeRepository {
     }
 
     /**
-     * The official API is the primary source: [api] is tried first. When it is switched off, its
+     * Only for the few screens where the API is the better source (the 1-unit trending chart) and
+     * for last-resort fallbacks; everything else uses [webFirst]. [api] is tried first. When it is switched off, its
      * budget for the day is spent, or it fails or has nothing, [scrape] (the extractor / InnerTube)
      * answers instead. Cancellation is never swallowed. If scraping then fails too, its error is
      * what the caller sees.
@@ -395,6 +396,36 @@ object YouTubeRepository {
             }
         }
         return scrape()
+    }
+
+    /**
+     * The website (InnerTube / NewPipeExtractor, no quota) answers first; the official API is the
+     * fallback when scraping fails or finds nothing. This is the order for everything the website
+     * serves well, so the day's 10,000 API units go to the few screens where the API is the better
+     * source (the trending chart) and to rescuing screens when YouTube changes its pages.
+     * [api] runs only while the API is available; it may return null for "no answer". When both
+     * fail, the website's error is what the caller sees (it is the more telling one).
+     */
+    private inline fun <T> webFirst(web: () -> T, isUsable: (T) -> Boolean = { true }, api: () -> T?): T {
+        val webError: Throwable = try {
+            val value = web()
+            if (isUsable(value)) return value
+            IllegalStateException("No results")
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            e
+        }
+        if (YouTubeDataApi.isAvailable) {
+            try {
+                api()?.let { return it }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                // The website's error below is reported instead.
+            }
+        }
+        throw webError
     }
 
     /** Loads the extractor in the background so the first screen does not pay for it. */
@@ -556,7 +587,9 @@ object YouTubeRepository {
             api = { if (category == "All" || YouTubeApiFallback.categoryIdFor(category) != null) YouTubeApiFallback.trendingFeed(region, category).takeIf { it.items.size >= 8 } else null },
             scrape = { searchPaged(query, YoutubeSearchQueryHandlerFactory.VIDEOS) { videoOnly(it) } }
         )
-        val forYou = if (category == "All" && YouTubeDataApi.isAvailable) runCatching { forYouBlend(base.items) }.getOrNull() else null
+        // Your channels' newest videos come from their public feeds (no API units), so this works
+        // with or without the API.
+        val forYou = if (category == "All") runCatching { forYouBlend(base.items) }.getOrNull() else null
         val first = if (forYou != null) {
             forYou
         } else if (category == "All" && personalChannels.isNotEmpty()) {
@@ -594,13 +627,28 @@ object YouTubeRepository {
         )
         if (channels.isEmpty()) return null
         val personal = coroutineScope {
-            channels.map { url -> async { runCatching { YouTubeApiFallback.channelRecent(url, take = 4) }.getOrDefault(emptyList()) } }.awaitAll()
+            channels.map { url -> async { channelRecent(url, take = 4) } }.awaitAll()
         }
         if (personal.all { it.isEmpty() }) return null
         return ForYou.blend(personal, chart, seen = history.map { it.id }.toSet()).takeIf { it.size >= 8 }
     }
 
-    /** Typed, paged search (videos, channels, playlists). */
+    /**
+     * A channel's newest regular videos for the personal part of Home. The channel's public feed
+     * of long uploads (the "UULF" playlist, which leaves Shorts out) costs no API units; the API
+     * (3 units) is only asked when the feed can't be read, e.g. for an @handle without a channel id.
+     */
+    private fun channelRecent(channelUrl: String, take: Int): List<MediaItemModel> {
+        FeedParsing.channelId(channelUrl)?.let { id ->
+            val viaFeed = runCatching {
+                rssItems(FeedParsing.longUploadsFeedUrl(id), fallbackName = "", avatar = ChannelAvatars.get(channelUrl).orEmpty(), channelUrl = channelUrl)
+            }.getOrNull().orEmpty()
+            if (viaFeed.isNotEmpty()) return viaFeed.take(take)
+        }
+        if (!YouTubeDataApi.isAvailable) return emptyList()
+        return runCatching { YouTubeApiFallback.channelRecent(channelUrl, take) }.getOrDefault(emptyList())
+    }
+
     /** The signed-in account's own Home feed; null when it is empty or the request fails. */
     private fun personalHome(): Paged<MediaItemModel>? {
         val first = runCatching { YouTubeWeb.home() }.getOrNull() ?: return null
@@ -687,10 +735,12 @@ object YouTubeRepository {
     }
 
     suspend fun search(query: String, type: SearchType): Result<Paged<SearchResult>> = io {
-        apiFirst(
-            // Search is the one expensive call (100 units): only while the budget allows it.
-            api = { if (YouTubeDataApi.canSearch) YouTubeApiFallback.search(query, type, AppSettings.contentCountry.value)?.takeIf { it.items.isNotEmpty() } else null },
-            scrape = { searchPaged(query, type.filter) { toSearchResult(it, type.isMusic) } }
+        webFirst(
+            web = { searchPaged(query, type.filter) { toSearchResult(it, type.isMusic) } },
+            isUsable = { it.items.isNotEmpty() || !it.hasMore },
+            // Search is the one expensive call (100 units): only when the website failed, and only
+            // while the day's search budget allows it.
+            api = { if (YouTubeDataApi.canSearch) YouTubeApiFallback.search(query, type, AppSettings.contentCountry.value)?.takeIf { it.items.isNotEmpty() } else null }
         )
     }
 
@@ -1011,11 +1061,30 @@ object YouTubeRepository {
         )
     }
 
+    /**
+     * Pictures of many channels at once (channel url to picture url). Up to 50 `/channel/UC...`
+     * channels cost one API unit together, which is far lighter than loading 50 channel pages from
+     * the website (each one a full page download); the rest, and everything when the API is off,
+     * are looked up from the website one by one.
+     */
+    suspend fun channelAvatars(channelUrls: List<String>): Result<Map<String, String>> = io {
+        val out = HashMap<String, String>()
+        val urls = channelUrls.filter { it.isNotBlank() }.distinct()
+        if (YouTubeDataApi.isAvailable) {
+            runCatching { YouTubeApiFallback.channelAvatars(urls) }.getOrNull()?.let { out.putAll(it) }
+        }
+        urls.filter { it !in out }.forEach { url ->
+            runCatching { bestImage(ChannelInfo.getInfo(youtube, url).avatars) }.getOrNull()
+                ?.takeIf { it.isNotEmpty() }?.let { out[url] = it }
+        }
+        out
+    }
+
     /** Channel header plus first page of videos. [channelUrl] is a youtube.com/channel/... URL. */
     suspend fun channelPage(channelUrl: String, music: Boolean = false): Result<ChannelPage> = io {
-        apiFirst(
-            api = { if (music) null else YouTubeApiFallback.channelPage(channelUrl) },
-            scrape = { extractorChannelPage(channelUrl, music) }
+        webFirst(
+            web = { extractorChannelPage(channelUrl, music) },
+            api = { if (music) null else YouTubeApiFallback.channelPage(channelUrl) }
         )
     }
 
@@ -1054,9 +1123,9 @@ object YouTubeRepository {
 
     /** Playlist header plus first page of videos. */
     suspend fun playlistPage(playlistUrl: String, music: Boolean = false): Result<PlaylistPage> = io {
-        apiFirst(
-            api = { if (music) null else YouTubeApiFallback.playlistPage(playlistUrl) },
-            scrape = { extractorPlaylistPage(playlistUrl, music) }
+        webFirst(
+            web = { extractorPlaylistPage(playlistUrl, music) },
+            api = { if (music) null else YouTubeApiFallback.playlistPage(playlistUrl) }
         )
     }
 
@@ -1134,7 +1203,7 @@ object YouTubeRepository {
         }
     }
 
-    private var subFeedCache: Pair<String, List<MediaItemModel>>? = null
+    @Volatile private var subFeedCache: Pair<String, List<MediaItemModel>>? = null
     private fun subKey(subs: List<LibraryRepository.ChannelSub>) = subs.joinToString("|") { it.name + it.channelUrl }
 
     /** The subscriptions feed loaded earlier in this process for exactly these channels. */
@@ -1204,7 +1273,7 @@ object YouTubeRepository {
     // Three at a time: enough to stay ahead while swiping through Shorts, few enough not to crowd
     // out the video you are about to watch.
     @kotlin.OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    private val prefetchScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO.limitedParallelism(3))
+    private val prefetchScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO.limitedParallelism(3) + SafeCoroutines.handler("Prefetch"))
     private const val PREFETCH_TTL_MS = 30 * 60_000L
 
     /**
@@ -1447,9 +1516,10 @@ object YouTubeRepository {
     /** A full video item for a watch URL (used when a link or notification only gives the id). */
     suspend fun videoFromUrl(watchUrl: String): Result<MediaItemModel> = io {
         val id = VIDEO_ID.find(watchUrl)?.groupValues?.get(1) ?: error("Not a video link")
-        apiFirst(
-            api = { YouTubeApiFallback.toModel(YouTubeApiFallback.video(watchUrl)) },
-            scrape = { extractorVideo(id, watchUrl) }
+        // The extractor's info is what playback needs next anyway, so this also warms it up.
+        webFirst(
+            web = { extractorVideo(id, watchUrl) },
+            api = { YouTubeApiFallback.toModel(YouTubeApiFallback.video(watchUrl)) }
         )
     }
 
@@ -1485,40 +1555,26 @@ object YouTubeRepository {
 
     /** Likes, views, description, tags and related videos for the watch page. */
     suspend fun details(watchUrl: String): Result<VideoDetails> = io {
-        apiFirst(
-            api = { apiDetails(watchUrl) },
-            scrape = { extractorDetails(watchUrl) }
+        // The extractor's info is the same request playback makes (shared, de-duplicated), so the
+        // watch page normally costs no extra request and no API units. The API stands in when the
+        // extractor fails (YouTube changed its page, a request was blocked).
+        webFirst(
+            web = { extractorDetails(watchUrl) },
+            api = { apiDetails(watchUrl) }
         )
     }
 
     /**
-     * The watch page from the official API: likes, views, description, tags, subscribers and the
-     * chapters written in the description. Three things only the extractor knows - related videos,
-     * the seek-bar storyboard and the video's own chapter list - are added when its info arrives
-     * within [EXTRAS_WAIT_MS] (it is the same request playback makes, so it is normally loaded
-     * already). If it is late or fails the page still opens at once, with more videos from the same
-     * channel (an official-API call) in place of the related list.
+     * The watch page from the official API, used when the extractor failed: likes, views,
+     * description, tags, subscribers and the chapters written in the description, with more videos
+     * from the same channel in place of the related list (the API has no related videos and no
+     * storyboard).
      */
-    private suspend fun apiDetails(watchUrl: String): VideoDetails {
-        // Started first so the extractor and the API work at the same time. It runs in its own
-        // scope: waiting for it is bounded below, and if it is slow it still finishes and caches.
-        val extrasJob = prefetchScope.async { runCatching { extractorDetails(watchUrl) }.getOrNull() }
+    private fun apiDetails(watchUrl: String): VideoDetails {
         val video = YouTubeApiFallback.video(watchUrl)
         val base = YouTubeApiFallback.details(video)
-        val extras = withTimeoutOrNull(EXTRAS_WAIT_MS) { extrasJob.await() }
-        return if (extras != null) {
-            base.copy(
-                related = extras.related.ifEmpty { runCatching { YouTubeApiFallback.moreFromChannel(video) }.getOrDefault(emptyList()) },
-                storyboard = extras.storyboard,
-                chapters = extras.chapters.ifEmpty { base.chapters },
-                channelAvatarUrl = base.channelAvatarUrl.ifEmpty { extras.channelAvatarUrl }
-            )
-        } else {
-            base.copy(related = runCatching { YouTubeApiFallback.moreFromChannel(video) }.getOrDefault(emptyList()))
-        }
+        return base.copy(related = runCatching { YouTubeApiFallback.moreFromChannel(video) }.getOrDefault(emptyList()))
     }
-
-    private const val EXTRAS_WAIT_MS = 6_000L
 
     private fun extractorDetails(watchUrl: String): VideoDetails {
         val info = streamInfo(watchUrl)
@@ -1551,17 +1607,18 @@ object YouTubeRepository {
             .filterIsInstance<StreamInfoItem>()
             .filter { it.duration > 60 && !it.isShortFormContent }
             .mapNotNull { toModel(it, isMusic = false) }
+        // The watch page also shows YouTube's own Up next (one cached request), so extra searches
+        // are only worth their time and requests when the extractor's list came back short.
+        if (own.size >= RELATED_ENOUGH) return own.distinctBy { it.id }.filter { it.id != info.id }
         val byTitle = runCatching {
             searchItems(info.name.replace(Regex("[\\[(].*?[\\])]"), " ").take(70), YoutubeSearchQueryHandlerFactory.VIDEOS, 60)
         }.getOrDefault(emptyList())
-        val byChannel = runCatching {
-            searchItems(info.uploaderName.orEmpty(), YoutubeSearchQueryHandlerFactory.VIDEOS, 60)
-                .filter { it.artistOrChannel == info.uploaderName }
-        }.getOrDefault(emptyList())
-        return interleave(listOf(own, byTitle, byChannel))
+        return interleave(listOf(own, byTitle))
             .distinctBy { it.id }
             .filter { it.id != info.id }
     }
+
+    private const val RELATED_ENOUGH = 8
 
     /** Tracks of an album / playlist, as playable music items. */
     suspend fun playlistTracks(playlistUrl: String): Result<List<MediaItemModel>> = io {
@@ -1580,12 +1637,9 @@ object YouTubeRepository {
      */
     suspend fun comments(watchUrl: String, sort: CommentsApi.Sort = CommentsApi.Sort.TOP): Result<CommentsPage> = io {
         val videoId = Regex("""[?&]v=([\w-]{11})""").find(watchUrl)?.groupValues?.get(1)
-        // Signed out: the official API first. Signed in, the site's own API stays first because it is
-        // the one that can like, reply and post (the official API is read-only without OAuth).
-        if (videoId != null && !GoogleAccount.isSignedIn() && YouTubeDataApi.isAvailable) {
-            runCatching { YouTubeApiFallback.comments(videoId, newest = sort == CommentsApi.Sort.NEWEST) }
-                .getOrNull()?.takeIf { it.items.isNotEmpty() }?.let { return@io it }
-        }
+        // The site's own comments API first, signed in or out: it costs no API units, sorts, shows
+        // hearts and pins, and is the one that can like, reply and post. The official API (2 units
+        // a page) and then NewPipe's read-only list stand in when it fails.
         if (videoId != null) {
             runCatching {
                 val first = CommentsApi.load(videoId, sort)
@@ -1607,7 +1661,10 @@ object YouTubeRepository {
             }.onSuccess { return@io it }
         }
         apiFirst(
-            api = { if (videoId != null && GoogleAccount.isSignedIn()) YouTubeApiFallback.comments(videoId, newest = sort == CommentsApi.Sort.NEWEST) else null },
+            api = {
+                if (videoId != null) YouTubeApiFallback.comments(videoId, newest = sort == CommentsApi.Sort.NEWEST).takeIf { it.items.isNotEmpty() }
+                else null
+            },
             scrape = {
                 val info = CommentsInfo.getInfo(youtube, watchUrl)
                 val paged = pagedOf(
@@ -1817,8 +1874,13 @@ object YouTubeRepository {
                 .filter { it.artistOrChannel.equals(sub.name, ignoreCase = true) }
                 .take(3)
 
+        return rssItems(FeedParsing.feedUrl(channelId), sub.name, sub.avatarUrl, sub.channelUrl)
+    }
+
+    /** The videos of a public YouTube feed (a channel's or a playlist's), Shorts left out by title. */
+    private fun rssItems(feedUrl: String, fallbackName: String, avatar: String, channelUrl: String): List<MediaItemModel> {
         val request = okhttp3.Request.Builder()
-            .url(FeedParsing.feedUrl(channelId))
+            .url(feedUrl)
             .header("User-Agent", NewPipeDownloader.USER_AGENT)
             .build()
         val xml = NewPipeDownloader.instance.client.newCall(request).execute().use { response ->
@@ -1834,7 +1896,7 @@ object YouTubeRepository {
                 MediaItemModel(
                     id = entry.videoId,
                     title = entry.title,
-                    artistOrChannel = entry.channelName.ifBlank { sub.name },
+                    artistOrChannel = entry.channelName.ifBlank { fallbackName },
                     audioUrl = "",
                     videoUrl = "",
                     artworkUrl = "https://i.ytimg.com/vi/${entry.videoId}/hqdefault.jpg",
@@ -1843,10 +1905,10 @@ object YouTubeRepository {
                     secondaryColor = secondary,
                     viewsOrPlays = formatCount(entry.views),
                     contentType = MediaContentType.YOUTUBE_VIDEO,
-                    channelAvatarUrl = sub.avatarUrl,
+                    channelAvatarUrl = avatar,
                     publishDate = FeedParsing.relativeTime(entry.publishedAtMs, now),
                     sourceUrl = "https://www.youtube.com/watch?v=${entry.videoId}",
-                    channelUrl = sub.channelUrl,
+                    channelUrl = channelUrl,
                     publishedAtMs = entry.publishedAtMs
                 )
             }
@@ -1915,9 +1977,10 @@ object YouTubeRepository {
 
     fun formatCount(n: Long): String = when {
         n < 0 -> ""
-        n >= 1_000_000_000 -> "%.1fB".format(n / 1_000_000_000.0)
-        n >= 1_000_000 -> "%.1fM".format(n / 1_000_000.0)
-        n >= 1_000 -> "%.1fK".format(n / 1_000.0)
+        // Locale.US: "1.2M" everywhere, never "1,2M" beside YouTube's own English labels.
+        n >= 1_000_000_000 -> "%.1fB".format(java.util.Locale.US, n / 1_000_000_000.0)
+        n >= 1_000_000 -> "%.1fM".format(java.util.Locale.US, n / 1_000_000.0)
+        n >= 1_000 -> "%.1fK".format(java.util.Locale.US, n / 1_000.0)
         else -> n.toString()
     }
 

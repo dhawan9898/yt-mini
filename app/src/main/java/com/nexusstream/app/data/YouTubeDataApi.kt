@@ -15,10 +15,10 @@ import java.util.concurrent.TimeUnit
 /**
  * Official YouTube Data API v3 client.
  *
- * This is the app's primary data source: trending, search, video / channel / playlist details
- * and comments come from the documented API, which does not break when YouTube changes its pages.
- * Scraping (NewPipeExtractor, InnerTube) is the guarded fallback for when a call fails or the
- * day's budget is spent. The API does NOT provide stream URLs - playback still resolves through
+ * The website (NewPipeExtractor, InnerTube) is the first source for nearly everything, because it
+ * costs no quota and playback needs its data anyway. This API is the backup that keeps screens
+ * working when YouTube changes its pages or blocks a request, plus the primary source for the few
+ * things it does better at 1 unit (the trending chart) or in bulk (50 channel pictures per unit). The API does NOT provide stream URLs - playback still resolves through
  * the extractor - nor related videos, storyboards or signed-in feeds.
  *
  * Quota: the default allowance is 10,000 units per day (resets at midnight Pacific time);

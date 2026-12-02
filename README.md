@@ -3,27 +3,33 @@
 An ad-free Android client for YouTube and YouTube Music (Kotlin, Jetpack Compose, Media3).
 How it compares with the two official apps, feature by feature: [YOUTUBE_PARITY_REVIEW_AND_MIGRATION_ROADMAP.md](YOUTUBE_PARITY_REVIEW_AND_MIGRATION_ROADMAP.md).
 Stability review, the full minor-to-major feature table, extras and the roadmap: [APP_REVIEW_AND_FEATURE_PARITY.md](APP_REVIEW_AND_FEATURE_PARITY.md).
+The December 2026 full review (UX/UI, backend, API usage) and its plan: [REVIEW_DECEMBER_2026.md](REVIEW_DECEMBER_2026.md).
 
 ## Where the data comes from
 
-The app runs on the **official YouTube Data API v3**. Scraping is the guarded fallback.
+The app runs on **YouTube's own website endpoints first** (InnerTube and NewPipeExtractor, the same
+requests a browser makes). They cost no quota, and playback needs their data anyway. The
+**official YouTube Data API v3** is the backup that keeps a screen working when YouTube changes its
+pages or blocks a request, and the primary source only where it is clearly better.
 
-| What | Primary | Fallback (scraping) |
+| What | Primary | Fallback |
 |---|---|---|
-| Home feed (All and topic chips) | Official most-popular chart (1 unit) | Search for "trending" |
-| Search (videos, channels, playlists) | API search (100 units) while the day's search budget lasts | NewPipeExtractor search |
-| Video page (title, likes, views, description, tags, subscribers) | API (2 units) | NewPipeExtractor |
-| Channel and playlist pages | API (about 3 units) | NewPipeExtractor |
-| Comments (signed out) | API (1 unit) | InnerTube, then NewPipeExtractor |
-| Related videos, seek-bar storyboard, chapter list | Extractor (the API has none of these); "more from this channel" via the API if the extractor is late | - |
-| Playback streams, search suggestions, YT Music, Shorts, signed-in feeds, comment actions | Extractor / InnerTube only (no API equivalent) | - |
+| Home feed "All" and topic chips with a YouTube category | Official most-popular chart (1 unit) | Website search |
+| Personal part of Home (your channels' newest videos) | Channels' public feeds (no units) | API (3 units per channel) |
+| Search (videos, channels, playlists) | Website search | API search (100 units), only while the day's search budget lasts |
+| Filtered search, channel tabs, posts, Shorts, live now | Website | API where it has an equivalent |
+| Video page (title, likes, views, description, chapters, storyboard, related) | Extractor: the same request playback makes, so no extra request | API (about 4 units) |
+| Up next, Most replayed, live chat | Website `next`: one shared request per video, cached 5 minutes | - |
+| Channel and playlist pages | Extractor | API (about 3 units) |
+| Comments | Website comments API (sorting, likes, replies, posting) | API (2 units), then extractor |
+| Channel pictures missing from a feed | API, batched: up to 50 channels for 1 unit | Website channel page |
+| Playback streams, suggestions, YT Music, signed-in feeds | Extractor / InnerTube only (no API equivalent) | - |
 
-The API is used first; if it is switched off, its budget for the day is spent, or a call fails, the same screen is served by scraping instead. If scraping fails too, you see its error.
-Signed-in users keep the site's own comment API first, because it is the one that can like, reply and post (the official API is read-only without OAuth).
+If the website fails and the API is off, out of budget or fails too, you see the website's error.
 
 ### Quota
 
-The Data API allows 10,000 units a day (resets at midnight Pacific time). The app keeps a persisted daily count (`QuotaTracker`) and stops at 9,000. Expensive calls (search, 100 units) may only use the first 6,000, which is about 60 searches; after that searches go to scraping while the 1-unit calls keep using the API for the rest of the day. Identical requests are cached (15 minutes; 30 for searches), so reopening a screen costs nothing.
+The Data API allows 10,000 units a day (resets at midnight Pacific time). The app keeps a persisted daily count (`QuotaTracker`) and stops at 9,000. Expensive calls (search, 100 units) may only use the first 6,000. Since the website now answers first, a normal day mostly spends units on the trending chart and on batched channel pictures. Identical requests are cached (15 minutes; 30 for searches), so reopening a screen costs nothing.
 
 ## Building
 

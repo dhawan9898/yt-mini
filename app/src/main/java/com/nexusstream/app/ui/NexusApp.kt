@@ -199,11 +199,18 @@ fun NexusApp() {
             }
         }
 
+        // Started and bound separately: Android 12+ can refuse the foreground start (the activity
+        // came back while the app was still counted as in the background), and that must not also
+        // skip the binding, which would leave the whole app without a player.
         try {
             androidx.core.content.ContextCompat.startForegroundService(context, serviceIntent)
+        } catch (e: Exception) {
+            android.util.Log.w("NexusApp", "Foreground start of MediaPlaybackService refused: ${e.message}")
+        }
+        try {
             context.bindService(serviceIntent, connection, Context.BIND_AUTO_CREATE)
         } catch (e: Exception) {
-            android.util.Log.e("NexusApp", "Failed to start or bind MediaPlaybackService: ${e.message}")
+            android.util.Log.e("NexusApp", "Failed to bind MediaPlaybackService: ${e.message}")
         }
 
         onDispose {
@@ -217,6 +224,7 @@ fun NexusApp() {
 
     LaunchedEffect(Unit) {
         LibraryRepository.init(context)
+        com.nexusstream.app.data.NetworkStatus.init(context)
         com.nexusstream.app.data.TvLink.restore()
         com.nexusstream.app.data.GoogleAccount.init(context)
         DownloadRepository.init(context)
@@ -664,6 +672,9 @@ fun NexusApp() {
                     }
                 }
             }
+            // Connection state, as YouTube shows it: a quiet pill when the connection drops, and a
+            // short "Back online" when it returns (error screens then load again by themselves).
+            if (!inPip) com.nexusstream.app.ui.components.OfflineBanner(Modifier.align(Alignment.TopCenter))
         }
 
         // In PiP with the player minimised, the little window shows only the video (the watch page

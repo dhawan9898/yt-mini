@@ -212,6 +212,19 @@ internal object YouTubeApiFallback {
         return avatar
     }
 
+    /**
+     * Pictures of the `/channel/UC...` channels among [channelUrls] (url to picture), cached ones
+     * free and the rest 50 per unit. Other urls (handles) are left out.
+     */
+    fun channelAvatars(channelUrls: List<String>): Map<String, String> {
+        val idByUrl = channelUrls.mapNotNull { url -> CHANNEL_ID.find(url)?.groupValues?.get(1)?.let { url to it } }
+        val missing = idByUrl.map { it.second }.filter { !avatarCache.containsKey(it) }.distinct()
+        missing.chunked(50).forEach { batch ->
+            YouTubeDataApi.channels(batch).forEach { if (it.avatarUrl.isNotEmpty()) avatarCache[it.id] = it.avatarUrl }
+        }
+        return idByUrl.mapNotNull { (url, id) -> avatarCache[id]?.takeIf { it.isNotEmpty() }?.let { url to it } }.toMap()
+    }
+
     fun details(v: YouTubeDataApi.Video, now: Long = System.currentTimeMillis()): VideoDetails {
         // One lookup gives both the subscriber count and the channel picture for the row under the video.
         val channel = runCatching { YouTubeDataApi.channels(listOf(v.channelId)).firstOrNull() }.getOrNull()

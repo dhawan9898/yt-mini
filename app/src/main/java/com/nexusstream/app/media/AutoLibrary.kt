@@ -114,8 +114,17 @@ internal class AutoLibrary(
         if (query == null || mediaItems.first().mediaId.isNotEmpty()) return Futures.immediateFuture(mediaItems)
         val future = SettableFuture.create<MutableList<MediaItem>>()
         scope.launch {
-            val results = YouTubeRepository.searchSongs(query).getOrDefault(emptyList()).take(25)
-            future.set(serve(results).toMutableList())
+            // The future must always complete: a car head unit waits on it, and a future that never
+            // completes leaves its voice search hanging.
+            try {
+                val results = YouTubeRepository.searchSongs(query).getOrDefault(emptyList()).take(25)
+                future.set(serve(results).toMutableList())
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                future.cancel(false)
+                throw e
+            } catch (e: Exception) {
+                future.set(mutableListOf())
+            }
         }
         return future
     }

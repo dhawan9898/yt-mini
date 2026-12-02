@@ -32,8 +32,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.Icons
 import kotlin.math.abs
@@ -452,6 +458,21 @@ val LocalOpenDownloads = androidx.compose.runtime.staticCompositionLocalOf<(() -
 @Composable
 fun OriginalError(message: String, onRetry: () -> Unit, modifier: Modifier = Modifier) {
     val openDownloads = LocalOpenDownloads.current
+    val online by com.nexusstream.app.data.NetworkStatus.online.collectAsState()
+    val connectionProblem = message == FriendlyError.OFFLINE || message == FriendlyError.SLOW
+    // A load that failed for want of a connection loads again by itself once one is back (only on
+    // the offline -> online change, never in a loop while the error stays on screen).
+    val currentRetry by rememberUpdatedState(onRetry)
+    var wasOffline by remember { mutableStateOf(!online) }
+    LaunchedEffect(online) {
+        if (!online) {
+            wasOffline = true
+        } else if (wasOffline && connectionProblem) {
+            wasOffline = false
+            kotlinx.coroutines.delay(600) // let the new network settle
+            currentRetry()
+        }
+    }
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -461,7 +482,7 @@ fun OriginalError(message: String, onRetry: () -> Unit, modifier: Modifier = Mod
     ) {
         StateBadge(if (message == FriendlyError.OFFLINE) Icons.Outlined.WifiOff else Icons.Outlined.ErrorOutline)
         Spacer(modifier = Modifier.height(16.dp))
-        Text(text = "Couldn't load content", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = OriginalColors.TextPrimary, textAlign = TextAlign.Center)
+        Text(text = if (message == FriendlyError.OFFLINE && !online) "You're offline" else "Couldn't load content", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = OriginalColors.TextPrimary, textAlign = TextAlign.Center)
         Spacer(modifier = Modifier.height(6.dp))
         Text(
             text = message, fontSize = 14.sp, lineHeight = 20.sp, color = OriginalColors.TextSecondary,
@@ -487,6 +508,54 @@ fun OriginalError(message: String, onRetry: () -> Unit, modifier: Modifier = Mod
                 modifier = Modifier
                     .bouncyClickable(onClick = openDownloads)
                     .padding(horizontal = 12.dp, vertical = 8.dp)
+            )
+        }
+    }
+}
+
+
+/**
+ * The connection pill at the top of the app: "No connection" while offline, then a short
+ * "Back online" when the connection returns. Nothing at all while online.
+ */
+@Composable
+fun OfflineBanner(modifier: Modifier = Modifier) {
+    val online by com.nexusstream.app.data.NetworkStatus.online.collectAsState()
+    var showBackOnline by remember { mutableStateOf(false) }
+    var seenOffline by remember { mutableStateOf(false) }
+    LaunchedEffect(online) {
+        if (!online) {
+            seenOffline = true
+            showBackOnline = false
+        } else if (seenOffline) {
+            showBackOnline = true
+            kotlinx.coroutines.delay(2_000)
+            showBackOnline = false
+        }
+    }
+    androidx.compose.animation.AnimatedVisibility(
+        visible = !online || showBackOnline,
+        modifier = modifier,
+        enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.slideInVertically { -it },
+        exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.slideOutVertically { -it }
+    ) {
+        Row(
+            modifier = Modifier
+                .statusBarsPadding()
+                .padding(top = 56.dp)
+                .clip(RoundedCornerShape(50))
+                .background(if (online) Color(0xFF2E7D32) else Color(0xE6202020))
+                .padding(horizontal = 14.dp, vertical = 7.dp)
+                .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite },
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (!online) {
+                Icon(Icons.Outlined.WifiOff, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+            }
+            Text(
+                text = if (online) "Back online" else "No connection · downloads still play",
+                color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium
             )
         }
     }
