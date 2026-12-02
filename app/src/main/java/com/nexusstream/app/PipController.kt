@@ -31,6 +31,37 @@ object PipController {
             if (canAutoEnter) onEligibilityChanged?.invoke(true)
         }
 
+    /** Whether the video is playing, for the play / pause button inside the picture-in-picture window. */
+    @Volatile
+    var playing: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            if (canAutoEnter || _isInPip.value) onEligibilityChanged?.invoke(canAutoEnter)
+        }
+
+    /**
+     * The picture-in-picture shape for a video of [aspect] (width / height), as a ratio. Close to a
+     * standard shape (16:9, 9:16, 4:3, 1:1, 21:9...) it snaps to it: adaptive streaming changes the
+     * picture's exact size with every quality switch (854x480 is 1.779, 1920x1080 is 1.778), and
+     * each new ratio made Android reset the window to its default size, undoing the user's resize.
+     * Kept within Android's limits (between 1:2.39 and 2.39:1).
+     */
+    fun pipRatio(aspect: Float): Pair<Int, Int> {
+        val a = aspect.takeIf { it.isFinite() && it > 0f } ?: (16f / 9f)
+        val standard = listOf(16 to 9, 9 to 16, 4 to 3, 3 to 4, 1 to 1, 21 to 9, 9 to 21, 2 to 1, 1 to 2, 3 to 2, 2 to 3)
+        standard.minByOrNull { (w, h) -> kotlin.math.abs(w.toFloat() / h - a) / (w.toFloat() / h) }?.let { (w, h) ->
+            if (kotlin.math.abs(w.toFloat() / h - a) / (w.toFloat() / h) < 0.04f) return w to h
+        }
+        return when {
+            a > 2.39f -> 239 to 100
+            a < 1f / 2.39f -> 100 to 239
+            else -> (a * 100).roundToInt() to 100
+        }
+    }
+
+    private fun Float.roundToInt(): Int = kotlin.math.round(this).toInt()
+
     /** Set by the activity; starts picture-in-picture immediately. */
     @Volatile
     var enter: (() -> Unit)? = null

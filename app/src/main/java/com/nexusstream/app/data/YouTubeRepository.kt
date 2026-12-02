@@ -264,10 +264,32 @@ data class DownloadOption(
     val url: String,
     val extension: String,
     val isVideo: Boolean,
-    val audioUrl: String? = null
+    val audioUrl: String? = null,
+    /** How much the download takes (video + audio when merged); -1 when unknown. */
+    val sizeBytes: Long = -1L,
+    /** False when [sizeBytes] is worked out from the bitrate and length rather than known exactly. */
+    val sizeExact: Boolean = true
 ) {
     val height: Int get() = label.substringBefore('p').toIntOrNull() ?: 0
+
+    /** "245 MB", "≈ 245 MB" for an estimate, or "" when unknown. */
+    val sizeLabel: String get() = if (sizeBytes <= 0) "" else (if (sizeExact) "" else "≈ ") + formatBytes(sizeBytes)
 }
+
+/**
+ * The size of one stream: its exact length from YouTube ([contentLength], or `clen` in the
+ * [url]), else bitrate x duration. Returns the bytes and whether they are exact; -1 when unknown.
+ */
+internal fun streamBytes(url: String, contentLength: Long, bitrateBps: Long, durationSec: Long): Pair<Long, Boolean> {
+    if (contentLength > 0) return contentLength to true
+    Regex("""[?&]clen=(\d+)""").find(url)?.groupValues?.get(1)?.toLongOrNull()?.takeIf { it > 0 }?.let { return it to true }
+    if (bitrateBps > 0 && durationSec > 0) return bitrateBps * durationSec / 8 to false
+    return -1L to false
+}
+
+/** Two streams downloaded together (video + audio, merged into one file). */
+internal fun sumBytes(a: Pair<Long, Boolean>, b: Pair<Long, Boolean>): Pair<Long, Boolean> =
+    if (a.first <= 0 || b.first <= 0) -1L to false else (a.first + b.first) to (a.second && b.second)
 
 /**
  * Direct, short-lived stream URLs for one video, with every quality that is available.
@@ -1362,8 +1384,11 @@ object YouTubeRepository {
             .filter { it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && it.content.isNotEmpty() && it.height > 0 }
             .groupBy { it.height }
             .mapValues { (_, streams) -> streams.maxByOrNull(::videoScore)!! }
-            .mapValues { (_, it) -> DownloadOption(videoLabel(it), it.content, it.format?.suffix ?: "mp4", true) }
-        val merged = mergedDownloadOptions(info.videoOnlyStreams, originalAudio)
+            .mapValues { (_, it) ->
+                val size = bytesOf(it, info.duration)
+                DownloadOption(videoLabel(it), it.content, it.format?.suffix ?: "mp4", true, sizeBytes = size.first, sizeExact = size.second)
+            }
+        val merged = mergedDownloadOptions(info.videoOnlyStreams, originalAudio, info.duration)
         // A ready-made single file beats merging at the same height.
         val videos = (merged + progressive).values.sortedByDescending { it.height }
         val audios = originalAudio
@@ -1371,7 +1396,10 @@ object YouTubeRepository {
             .mapValues { (_, streams) -> streams.maxByOrNull(::audioScore)!! }
             .values
             .sortedByDescending { it.averageBitrate }
-            .map { DownloadOption("${it.averageBitrate} kbps audio", it.content, it.format?.suffix ?: "m4a", false) }
+            .map {
+                val size = bytesOf(it, info.duration)
+                DownloadOption("${it.averageBitrate} kbps audio", it.content, it.format?.suffix ?: "m4a", false, sizeBytes = size.first, sizeExact = size.second)
+            }
         (videos + audios).also { check(it.isNotEmpty()) { "No downloadable streams" } }
     }
 
@@ -1380,7 +1408,7 @@ object YouTubeRepository {
      * container: H.264 MP4 + AAC (m4a) into MP4, or VP9 WebM + Opus WebM into WebM. AV1-only
      * heights are skipped because MediaMuxer can't write AV1 into MP4 on older Android versions.
      */
-    internal fun mergedDownloadOptions(videoOnly: List<VideoStream>, audio: List<AudioStream>): Map<Int, DownloadOption> {
+    internal fun mergedDownloadOptions(videoOnly: List<VideoStream>, audio: List<AudioStream>, durationSec: Long = 0L): Map<Int, DownloadOption> {
         val m4a = audio.filter { it.format?.suffix == "m4a" }.maxByOrNull { it.averageBitrate }
         val webmAudio = audio.filter { it.format?.suffix == "webm" }.maxByOrNull { it.averageBitrate }
         return videoOnly
@@ -1399,8 +1427,19 @@ object YouTubeRepository {
             .mapValues { (_, pairs) ->
                 // Prefer the higher frame rate, then H.264 (plays everywhere).
                 val (video, audioStream, ext) = pairs.maxByOrNull { (v, _, e) -> v.fps * 10 + (if (e == "mp4") 1 else 0) }!!
-                DownloadOption(videoLabel(video), video.content, ext, true, audioUrl = audioStream.content)
+                val size = sumBytes(bytesOf(video, durationSec), bytesOf(audioStream, durationSec))
+                DownloadOption(videoLabel(video), video.content, ext, true, audioUrl = audioStream.content, sizeBytes = size.first, sizeExact = size.second)
             }
+    }
+
+    /** Bytes of one extractor stream (see [streamBytes]). */
+    private fun bytesOf(stream: org.schabi.newpipe.extractor.stream.Stream, durationSec: Long): Pair<Long, Boolean> {
+        val itag = runCatching { stream.itagItem }.getOrNull()
+        val bitrate = itag?.bitrate?.toLong()?.takeIf { it > 0 }
+            ?: (stream as? AudioStream)?.averageBitrate?.takeIf { it > 0 }?.let { it * 1000L }
+            ?: 0L
+        val duration = durationSec.takeIf { it > 0 } ?: ((itag?.approxDurationMs ?: 0L) / 1000)
+        return streamBytes(stream.content, itag?.contentLength ?: -1L, bitrate, duration)
     }
 
     private fun videoLabel(s: VideoStream): String = if (s.fps > 30) "${s.height}p${s.fps} video" else "${s.height}p video"

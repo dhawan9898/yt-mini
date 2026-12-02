@@ -153,27 +153,66 @@ class MainActivity : FragmentActivity() {
         if (PipController.canAutoEnter && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) enterPictureInPictureIfSupported()
     }
 
+    /** The ratio the PiP window has now; while in PiP it only changes when the video turns. */
+    private var pipRatioShown: Pair<Int, Int>? = null
+    /** The last parameters handed to Android, so unchanged ones are never sent again. */
+    private var lastPipKey: String? = null
+
     private fun pipParams(autoEnter: Boolean): PictureInPictureParams? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return null
-        // The window takes the video's shape (Shorts and vertical videos stand upright), within
-        // the limits Android allows for picture-in-picture.
-        val aspect = PipController.videoAspect.takeIf { it.isFinite() && it > 0f } ?: (16f / 9f)
-        val clamped = aspect.coerceIn(1f / 2.39f + 0.01f, 2.39f - 0.01f)
-        val builder = PictureInPictureParams.Builder().setAspectRatio(Rational((clamped * 1000).toInt(), 1000))
+        // The window takes the video's shape (Shorts and vertical videos stand upright), snapped
+        // to a standard ratio so quality switches don't reset a window the user has resized.
+        var ratio = PipController.pipRatio(PipController.videoAspect)
+        val shown = pipRatioShown
+        if (PipController.isInPip.value && shown != null) {
+            val wasLandscape = shown.first >= shown.second
+            val isLandscape = ratio.first >= ratio.second
+            if (wasLandscape == isLandscape) ratio = shown
+        }
+        pipRatioShown = ratio
+        val builder = PictureInPictureParams.Builder()
+            .setAspectRatio(Rational(ratio.first, ratio.second))
+            .setActions(pipActions())
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             builder.setAutoEnterEnabled(autoEnter).setSeamlessResizeEnabled(true)
         }
         return builder.build()
     }
 
+    /** YouTube's buttons inside the PiP window: previous, play / pause, next. */
+    private fun pipActions(): List<android.app.RemoteAction> {
+        fun action(id: Int, icon: Int, title: String, serviceAction: String) = android.app.RemoteAction(
+            android.graphics.drawable.Icon.createWithResource(this, icon),
+            title, title,
+            android.app.PendingIntent.getService(
+                this, 100 + id,
+                Intent(this, com.nexusstream.app.media.MediaPlaybackService::class.java).setAction(serviceAction),
+                android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+            )
+        )
+        val playing = PipController.playing
+        return listOf(
+            action(0, android.R.drawable.ic_media_previous, "Previous", com.nexusstream.app.media.MediaPlaybackService.ACTION_PREV),
+            if (playing) action(1, android.R.drawable.ic_media_pause, "Pause", com.nexusstream.app.media.MediaPlaybackService.ACTION_PAUSE)
+            else action(1, android.R.drawable.ic_media_play, "Play", com.nexusstream.app.media.MediaPlaybackService.ACTION_PLAY),
+            action(2, android.R.drawable.ic_media_next, "Next", com.nexusstream.app.media.MediaPlaybackService.ACTION_NEXT)
+        )
+    }
+
     private fun updatePipParams(autoEnter: Boolean) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || isDestroyed) return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || isDestroyed) return
+        // Before Android 12 only the buttons matter outside PiP (there is no auto-enter flag).
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && !PipController.isInPip.value) return
+        val key = "${PipController.pipRatio(PipController.videoAspect)}:$autoEnter:${PipController.playing}:${PipController.isInPip.value}"
+        if (key == lastPipKey) return
+        lastPipKey = key
         pipParams(autoEnter)?.let { runCatching { setPictureInPictureParams(it) } }
     }
 
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         PipController.setInPip(isInPictureInPictureMode)
+        if (!isInPictureInPictureMode) pipRatioShown = null
         // Leaving PiP while the activity is stopped means the window was closed, not expanded.
         if (!isInPictureInPictureMode && !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
             PipController.dismissed.tryEmit(Unit)

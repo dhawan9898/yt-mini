@@ -462,7 +462,9 @@ private fun DownloadQualityContent(item: MediaItemModel, onDismiss: () -> Unit) 
                                 ChoiceRow(
                                     label = "${qualityName(option.height)} (${option.height}p${fps.orEmpty()})",
                                     selected = pick == option.label,
-                                    radio = true
+                                    radio = true,
+                                    // How much space it takes, as YouTube shows beside each quality.
+                                    trailing = option.sizeLabel
                                 ) { selected = option.label }
                             }
                         }
@@ -473,16 +475,31 @@ private fun DownloadQualityContent(item: MediaItemModel, onDismiss: () -> Unit) 
                                     ChoiceRow(
                                         label = option.label.removeSuffix(" audio").replaceFirstChar { it.uppercase() },
                                         selected = pick == option.label,
-                                        radio = true
+                                        radio = true,
+                                        trailing = option.sizeLabel
                                     ) { selected = option.label }
                                 }
                             }
                         }
                     }
+                    val chosen = o.value.firstOrNull { it.label == pick }
+                    // Free space where downloads are saved; warn before starting one that won't fit.
+                    val freeBytes = remember(chosen) {
+                        runCatching { DownloadRepository.downloadsDir(context).usableSpace }.getOrDefault(-1L)
+                    }
+                    val needed = chosen?.sizeBytes ?: -1L
+                    if (needed > 0 && freeBytes in 0 until needed) {
+                        SheetMessage(
+                            "Not enough storage: this download needs ${chosen?.sizeLabel}, " +
+                                "only ${com.nexusstream.app.data.formatBytes(freeBytes)} is free."
+                        )
+                    } else if (needed > 0 && freeBytes > 0) {
+                        SheetMessage("${com.nexusstream.app.data.formatBytes(freeBytes)} free on this device")
+                    }
                     SheetButtons(
                         secondary = "Cancel" to onDismiss,
-                        primary = "Download" to {
-                            o.value.firstOrNull { it.label == pick }?.let { DownloadRepository.start(context, item, it) }
+                        primary = (if (chosen?.sizeLabel.isNullOrEmpty()) "Download" else "Download · ${chosen?.sizeLabel}") to {
+                            chosen?.let { DownloadRepository.start(context, item, it) }
                             onDismiss()
                         }
                     )
@@ -586,7 +603,7 @@ private fun SubHeader(text: String) {
 
 /** One choice: a check mark (settings) or a radio button (download quality) in front of the label. */
 @Composable
-private fun ChoiceRow(label: String, selected: Boolean, detail: String? = null, radio: Boolean = false, onClick: () -> Unit) {
+private fun ChoiceRow(label: String, selected: Boolean, detail: String? = null, radio: Boolean = false, trailing: String? = null, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -612,6 +629,10 @@ private fun ChoiceRow(label: String, selected: Boolean, detail: String? = null, 
         Column(modifier = Modifier.weight(1f)) {
             Text(label, fontSize = 15.sp, color = OriginalColors.TextPrimary)
             if (detail != null) Text(detail, fontSize = 12.sp, color = OriginalColors.TextSecondary)
+        }
+        if (!trailing.isNullOrEmpty()) {
+            Spacer(Modifier.width(12.dp))
+            Text(trailing, fontSize = 14.sp, color = OriginalColors.TextSecondary)
         }
     }
 }

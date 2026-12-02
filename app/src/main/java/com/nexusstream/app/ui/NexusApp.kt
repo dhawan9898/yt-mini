@@ -311,6 +311,8 @@ fun NexusApp() {
         com.nexusstream.app.PipController.canAutoEnter = pipEligible
         onDispose { com.nexusstream.app.PipController.canAutoEnter = false }
     }
+    // The PiP window's play / pause button follows the player.
+    LaunchedEffect(isPlayingState) { com.nexusstream.app.PipController.playing = isPlayingState }
     val inPip by com.nexusstream.app.PipController.isInPip.collectAsState()
     // Entered PiP from the minimised player: coming back (expanding the window) opens the watch page.
     var pipFromMini by remember { mutableStateOf(false) }
