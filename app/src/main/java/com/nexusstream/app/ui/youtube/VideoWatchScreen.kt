@@ -382,9 +382,10 @@ fun VideoWatchScreen(
             val playerAmbient by AppSettings.ambientMode.collectAsState()
             val playerGlow by FrameGrabber.ambient.collectAsState()
             val backdropColor by androidx.compose.animation.animateColorAsState(
-                targetValue = if (playerAmbient) {
-                    (playerGlow?.let { Color(it) } ?: Color(0xFF282828)).copy(alpha = ambientStrength()).compositeOver(OriginalColors.YouTubeBackground)
-                } else OriginalColors.YouTubeBackground,
+                // No colour known yet: no tint at all (a neutral grey looked like grime on the light theme).
+                targetValue = playerGlow?.takeIf { playerAmbient }?.let {
+                    Color(it).copy(alpha = ambientStrength()).compositeOver(OriginalColors.YouTubeBackground)
+                } ?: OriginalColors.YouTubeBackground,
                 animationSpec = androidx.compose.animation.core.tween(900),
                 label = "ambientBackdrop"
             )
@@ -399,7 +400,8 @@ fun VideoWatchScreen(
                     .background(backdropColor)
                     // YouTube's halo: the picture's colour bleeds out from behind the player box.
                     .then(
-                        if (playerAmbient) Modifier.drawBehind {
+                        // Only with a real colour: "transparent" is black, and the halo sets its own opacity.
+                        if (playerAmbient && playerGlow != null) Modifier.drawBehind {
                             drawRect(
                                 brush = Brush.radialGradient(
                                     colors = listOf(haloColor.copy(alpha = 0.65f), haloColor.copy(alpha = 0.22f), Color.Transparent),
@@ -444,7 +446,7 @@ fun VideoWatchScreen(
         val ambientMode by AppSettings.ambientMode.collectAsState()
         val sampledAmbient by FrameGrabber.ambient.collectAsState()
         val ambientGlowColor by androidx.compose.animation.animateColorAsState(
-            targetValue = sampledAmbient?.let { Color(it) } ?: Color(0xFF282828),
+            targetValue = sampledAmbient?.let { Color(it) } ?: Color.Transparent,
             animationSpec = androidx.compose.animation.core.tween(900),
             label = "ambientGlowPage"
         )
@@ -454,7 +456,8 @@ fun VideoWatchScreen(
                 .weight(1f)
                 .fillMaxWidth()
                 .then(
-                    if (ambientMode) {
+                    // Only with a real colour: a gradient from "transparent" (transparent black) greys the page.
+                    if (ambientMode && sampledAmbient != null) {
                         Modifier.background(
                             Brush.verticalGradient(
                                 colors = listOf(

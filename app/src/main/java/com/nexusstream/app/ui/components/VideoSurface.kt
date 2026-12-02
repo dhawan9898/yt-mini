@@ -132,6 +132,15 @@ fun VideoSurface(
         SphericalVideo(player, modifier.clipToBounds().background(Color.Black))
         return
     }
+    // Previews and screenshot tests can't create the platform video view: a stand-in frame.
+    if (androidx.compose.ui.platform.LocalInspectionMode.current) {
+        Box(
+            modifier = modifier.clipToBounds().background(
+                androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(0xFF2E5E3A), Color(0xFF7A6A2A), Color(0xFF2A4E6A)))
+            )
+        )
+        return
+    }
 
     BoxWithConstraints(modifier = modifier.clipToBounds().background(background)) {
         val density = LocalDensity.current
