@@ -1,5 +1,6 @@
 package com.nexusstream.app.ui.youtube
 
+import com.nexusstream.app.ui.components.FloatingSheetInsets
 import com.nexusstream.app.ui.components.floatingSheet
 import com.nexusstream.app.ui.components.FloatingSheetShape
 import com.nexusstream.app.ui.theme.GlassTextButton as TextButton
@@ -56,6 +57,7 @@ fun AddToPlaylistSheet(item: MediaItemModel, onDismiss: () -> Unit) {
         onDismissRequest = onDismiss,
         containerColor = OriginalColors.Sheet,
         modifier = Modifier.floatingSheet(),
+        contentWindowInsets = { FloatingSheetInsets },
         shape = FloatingSheetShape,
         contentColor = OriginalColors.TextPrimary
     ) {

@@ -207,7 +207,7 @@ private fun HomeScene() {
             GlassNavBar(
                 entries = navEntries, selectedIndex = 0, onSelect = {}, backdrop = backdrop,
                 // As in the app: inset from the sides and lifted off the bottom edge.
-                modifier = Modifier.padding(start = 28.dp, end = 28.dp, top = 8.dp, bottom = 12.dp)
+                modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 22.dp)
             )
         }
     }

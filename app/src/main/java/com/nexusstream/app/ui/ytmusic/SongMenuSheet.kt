@@ -1,5 +1,6 @@
 package com.nexusstream.app.ui.ytmusic
 
+import com.nexusstream.app.ui.components.FloatingSheetInsets
 import com.nexusstream.app.ui.components.floatingSheet
 import com.nexusstream.app.ui.components.FloatingSheetShape
 import android.content.Intent
@@ -130,6 +131,7 @@ fun SongMenuSheet(
         onDismissRequest = onDismiss,
         containerColor = OriginalColors.Sheet,
         modifier = Modifier.floatingSheet(),
+        contentWindowInsets = { FloatingSheetInsets },
         shape = FloatingSheetShape,
         contentColor = OriginalColors.TextPrimary
     ) {
@@ -260,6 +262,7 @@ private fun CreditsSheet(item: MediaItemModel, creditsBrowseId: String?, onDismi
         onDismissRequest = onDismiss,
         containerColor = OriginalColors.Sheet,
         modifier = Modifier.floatingSheet(),
+        contentWindowInsets = { FloatingSheetInsets },
         shape = FloatingSheetShape,
         contentColor = OriginalColors.TextPrimary
     ) {

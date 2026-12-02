@@ -1,5 +1,6 @@
 package com.nexusstream.app.ui.youtube
 
+import com.nexusstream.app.ui.components.FloatingSheetInsets
 import com.nexusstream.app.ui.components.floatingSheet
 import com.nexusstream.app.ui.components.FloatingSheetShape
 import com.nexusstream.app.ui.theme.glassTile
@@ -990,6 +991,7 @@ fun VideoWatchScreen(
             onDismissRequest = { showChapters = false },
             containerColor = OriginalColors.Sheet,
             modifier = Modifier.floatingSheet(),
+            contentWindowInsets = { FloatingSheetInsets },
             shape = FloatingSheetShape,
             contentColor = OriginalColors.TextPrimary
         ) {
@@ -1051,6 +1053,7 @@ fun VideoWatchScreen(
             onDismissRequest = { showComments = false },
             containerColor = OriginalColors.Sheet,
             modifier = Modifier.floatingSheet(),
+            contentWindowInsets = { FloatingSheetInsets },
             shape = FloatingSheetShape,
             contentColor = OriginalColors.TextPrimary
         ) {
@@ -1459,7 +1462,7 @@ private fun TranscriptSheet(
     LaunchedEffect(current) {
         if (current > 2 && !listState.isScrollInProgress) listState.animateScrollToItem(current - 2)
     }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = OriginalColors.Sheet, contentColor = OriginalColors.TextPrimary, modifier = Modifier.floatingSheet(), shape = FloatingSheetShape) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = OriginalColors.Sheet, contentColor = OriginalColors.TextPrimary, modifier = Modifier.floatingSheet(), shape = FloatingSheetShape, contentWindowInsets = { FloatingSheetInsets }) {
         com.nexusstream.app.ui.theme.GlassWindowBlur()
         Column(modifier = Modifier.fillMaxHeight(0.75f)) {
             Text(
@@ -1530,7 +1533,7 @@ private fun LiveChatSheet(start: com.nexusstream.app.data.LiveChat.Start, positi
     // Replays show only what has been said up to the current position.
     val shown = if (start.replay) messages.filter { it.offsetMs <= positionMs() } else messages
     LaunchedEffect(shown.size) { if (shown.isNotEmpty()) listState.animateScrollToItem(shown.size - 1) }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = OriginalColors.Sheet, contentColor = OriginalColors.TextPrimary, modifier = Modifier.floatingSheet(), shape = FloatingSheetShape) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = OriginalColors.Sheet, contentColor = OriginalColors.TextPrimary, modifier = Modifier.floatingSheet(), shape = FloatingSheetShape, contentWindowInsets = { FloatingSheetInsets }) {
         com.nexusstream.app.ui.theme.GlassWindowBlur()
         Column(modifier = Modifier.fillMaxHeight(0.75f)) {
             Text(

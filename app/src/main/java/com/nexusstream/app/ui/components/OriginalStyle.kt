@@ -1,5 +1,6 @@
 package com.nexusstream.app.ui.components
 
+import androidx.compose.foundation.layout.navigationBarsPadding
 import com.nexusstream.app.ui.theme.glassTile
 import com.nexusstream.app.ui.theme.GlassIconButton as IconButton
 import androidx.compose.foundation.background
@@ -304,14 +305,26 @@ fun OriginalMiniPlayer(
 /** Space between floating glass (bars, sheets) and the screen edges. */
 val FLOATING_INSET = 10.dp
 
+/** Space between a floating sheet and the screen edges / the system navigation bar. */
+val SHEET_INSET = 16.dp
+
 /** Shape of the floating top bars. */
 val FloatingBarShape = RoundedCornerShape(26.dp)
 
 /** Floating sheets: rounded on all sides, so they hover above the bottom edge instead of resting on it. */
 val FloatingSheetShape = RoundedCornerShape(30.dp)
 
-/** Lifts a bottom sheet off the screen edges (pass as the sheet's `modifier`, with [FloatingSheetShape]). */
-fun Modifier.floatingSheet(): Modifier = this.padding(start = FLOATING_INSET, end = FLOATING_INSET, bottom = FLOATING_INSET)
+/**
+ * Lifts a bottom sheet off the screen edges like a floating window: it sits above the system
+ * navigation bar with a gap on every side. Pass as the sheet's `modifier`, with
+ * [FloatingSheetShape] and `contentWindowInsets = { FloatingSheetInsets }` (the lift already clears the bar).
+ */
+fun Modifier.floatingSheet(): Modifier = this
+    .navigationBarsPadding()
+    .padding(start = SHEET_INSET, end = SHEET_INSET, bottom = SHEET_INSET + 8.dp)
+
+/** No extra inset inside a floating sheet: [floatingSheet] already keeps it above the navigation bar. */
+val FloatingSheetInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0)
 
 data class BottomNavEntry(
     val label: String,

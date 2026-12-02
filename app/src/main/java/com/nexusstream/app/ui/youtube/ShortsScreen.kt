@@ -1,5 +1,6 @@
 package com.nexusstream.app.ui.youtube
 
+import com.nexusstream.app.ui.components.FloatingSheetInsets
 import com.nexusstream.app.ui.components.floatingSheet
 import com.nexusstream.app.ui.components.FloatingSheetShape
 import com.nexusstream.app.ui.theme.GlassIconButton as IconButton
@@ -653,6 +654,7 @@ private fun ShortComments(item: MediaItemModel, onDismiss: () -> Unit) {
         onDismissRequest = onDismiss,
         containerColor = com.nexusstream.app.ui.components.OriginalColors.Sheet,
         modifier = Modifier.floatingSheet(),
+        contentWindowInsets = { FloatingSheetInsets },
         shape = FloatingSheetShape,
         contentColor = com.nexusstream.app.ui.components.OriginalColors.TextPrimary
     ) {

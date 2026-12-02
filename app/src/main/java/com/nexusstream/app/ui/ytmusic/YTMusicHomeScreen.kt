@@ -228,7 +228,7 @@ fun YTMusicHomeScreen(
     val scrollEdge = rememberScrollEdge()
     val frost = rememberScrollEdgeFrost(scrollEdge)
     val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val bottomSpace = navBarInset + (if (wide) 0.dp else 80.dp) + (if (currentPlayingItem != null) 72.dp else 0.dp)
+    val bottomSpace = navBarInset + (if (wide) 0.dp else 90.dp) + (if (currentPlayingItem != null) 72.dp else 0.dp)
 
     Row(modifier = modifier.fillMaxSize().background(OriginalColors.MusicBackground)) {
     if (wide) com.nexusstream.app.ui.components.SideNavRail(navEntries, selectedTab, onSelect = { selectedTab = it })
@@ -438,7 +438,7 @@ fun YTMusicHomeScreen(
                 backdrop = backdrop,
                 modifier = Modifier
                     .navigationBarsPadding()
-                    .padding(start = 28.dp, end = 28.dp, top = 8.dp, bottom = 12.dp)
+                    .padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 22.dp)
             )
         }
     }

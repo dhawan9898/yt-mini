@@ -108,6 +108,7 @@ fun PlayerOptionsSheet(
         sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = OriginalColors.Sheet,
         modifier = Modifier.floatingSheet(),
+        contentWindowInsets = { FloatingSheetInsets },
         shape = FloatingSheetShape,
         contentColor = OriginalColors.TextPrimary
     ) {

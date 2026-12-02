@@ -1,5 +1,6 @@
 package com.nexusstream.app.ui.youtube
 
+import com.nexusstream.app.ui.components.FloatingSheetInsets
 import com.nexusstream.app.ui.components.floatingSheet
 import com.nexusstream.app.ui.components.FloatingSheetShape
 import android.content.Intent
@@ -100,6 +101,7 @@ fun VideoMenuSheet(
         onDismissRequest = onDismiss,
         containerColor = OriginalColors.Sheet,
         modifier = Modifier.floatingSheet(),
+        contentWindowInsets = { FloatingSheetInsets },
         shape = FloatingSheetShape,
         contentColor = OriginalColors.TextPrimary
     ) {

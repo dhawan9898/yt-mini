@@ -608,7 +608,7 @@ fun YouTubeHomeScreen(
                 backdrop = backdrop,
                 modifier = Modifier
                     .navigationBarsPadding()
-                    .padding(start = 28.dp, end = 28.dp, top = 8.dp, bottom = 12.dp)
+                    .padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 22.dp)
             )
         }
     }
@@ -617,7 +617,7 @@ fun YouTubeHomeScreen(
 }
 
 /** Room kept under lists for the floating bar. */
-private val NAV_BAR_SPACE = 80.dp
+private val NAV_BAR_SPACE = 90.dp
 
 /** Height of the glass mini player plus its padding. */
 internal val MINI_PLAYER_SPACE = 72.dp
