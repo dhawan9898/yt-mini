@@ -162,7 +162,14 @@ fun GlassNavBar(
                         fontSize = 10.sp,
                         color = color,
                         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                        maxLines = 1
+                        maxLines = 1,
+                        // Clear glass: a soft halo keeps the label readable over bright pictures.
+                        style = if (com.nexusstream.app.ui.theme.ThemeState.clearGlass) androidx.compose.ui.text.TextStyle(
+                            shadow = androidx.compose.ui.graphics.Shadow(
+                                color = (if (com.nexusstream.app.ui.theme.ThemeState.palette.isDark) Color.Black else Color.White).copy(alpha = 0.6f),
+                                blurRadius = 8f
+                            )
+                        ) else androidx.compose.ui.text.TextStyle.Default
                     )
                 }
             }

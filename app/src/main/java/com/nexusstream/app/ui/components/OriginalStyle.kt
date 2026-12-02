@@ -80,7 +80,7 @@ object OriginalColors {
         when {
             !ThemeState.windowBlur -> it.surface
             // Clear glass: the blurred app shows through sheets and dialogs; frosted: barely.
-            ThemeState.clearGlass -> it.surface.copy(alpha = if (it.isDark) 0.68f else 0.74f)
+            ThemeState.clearGlass -> it.surface.copy(alpha = if (it.isDark) 0.52f else 0.6f)
             else -> it.surface.copy(alpha = if (it.isDark) 0.90f else 0.92f)
         }
     }

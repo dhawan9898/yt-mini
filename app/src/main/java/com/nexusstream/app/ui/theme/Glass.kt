@@ -111,32 +111,53 @@ fun Modifier.liquidGlass(
     // Settings: clear liquid glass (see-through, crisp rim) or opaque frosted glass.
     val clearMode = ThemeState.clearGlass
     val style = remember(p, weight, clear, clearMode) {
-        val modeTint = if (clearMode) 0.45f else 1.45f
-        val tintAlpha = (p.glassTint.alpha * weight.tintScale * modeTint).coerceAtMost(0.96f) * (1f - 0.8f * clear)
-        HazeStyle(
-            backgroundColor = p.background,
-            tint = HazeTint(p.glassTint.copy(alpha = tintAlpha)),
-            blurRadius = if (clearMode) weight.blur * 0.85f else weight.blur * 1.5f,
-            noiseFactor = if (clearMode) (if (p.isDark) 0.035f else 0.02f) else (if (p.isDark) 0.07f else 0.05f),
-            fallbackTint = HazeTint(p.glassFallback.copy(alpha = if (clearMode) p.glassFallback.alpha * 0.82f else 0.98f))
-        )
+        if (clearMode) {
+            // iOS-style liquid glass: you see straight through it. Only a light frost (a few dp,
+            // enough to keep labels readable), a whisper of tint and no grain; the edge light below
+            // is what gives it its shape.
+            val tintAlpha = (if (p.isDark) 0.10f else 0.14f) * weight.tintScale * (1f - 0.8f * clear)
+            HazeStyle(
+                backgroundColor = p.background,
+                tint = HazeTint(p.glassTint.copy(alpha = tintAlpha)),
+                blurRadius = clearBlur(weight),
+                noiseFactor = 0f,
+                // Without live blur (older Android, low-memory phones) some tint is needed to read text.
+                fallbackTint = HazeTint(p.glassFallback.copy(alpha = 0.55f))
+            )
+        } else {
+            val tintAlpha = (p.glassTint.alpha * weight.tintScale * 1.45f).coerceAtMost(0.96f) * (1f - 0.8f * clear)
+            HazeStyle(
+                backgroundColor = p.background,
+                tint = HazeTint(p.glassTint.copy(alpha = tintAlpha)),
+                blurRadius = weight.blur * 1.5f,
+                noiseFactor = if (p.isDark) 0.07f else 0.05f,
+                fallbackTint = HazeTint(p.glassFallback.copy(alpha = 0.98f))
+            )
+        }
     }
     val rimBrush = remember(p, clearMode) {
         // Clear glass catches the light: a brighter top edge and a refracted glint at the bottom.
-        val edge = if (clearMode) p.glassRim.copy(alpha = (p.glassRim.alpha * 1.8f).coerceAtMost(0.6f)) else p.glassRim
+        val edge = if (clearMode) Color.White.copy(alpha = if (p.isDark) 0.42f else 0.9f) else p.glassRim
         Brush.verticalGradient(listOf(edge, edge.copy(alpha = edge.alpha * 0.2f), edge.copy(alpha = edge.alpha * 0.55f)))
     }
     val highlight = if (clearMode) p.glassHighlight.copy(alpha = (p.glassHighlight.alpha * 1.8f).coerceAtMost(0.3f)) else p.glassHighlight
     var m = this
-    if (elevation > 0.dp) {
+    // A drop shadow shows through clear glass and greys it: clear glass floats without one.
+    if (elevation > 0.dp && !clearMode) {
         val shadow = Color.Black.copy(alpha = if (p.isDark) 0.45f else 0.16f)
         m = m.shadow(elevation, shape, clip = false, ambientColor = shadow, spotColor = shadow)
     }
     m = m.clip(shape)
-    val fallbackAlpha = if (clearMode) p.glassFallback.alpha * 0.82f else 0.98f
-    m = if (backdrop != null) m.hazeChild(backdrop, style) else m.background(p.glassFallback.copy(alpha = fallbackAlpha * (1f - clear)))
-    m = m.drawBehind { drawSheen(highlight.copy(alpha = highlight.alpha * (1f - clear))) }
-    if (rim) m = m.border(0.75.dp, rimBrush, shape)
+    m = if (backdrop != null) m.hazeChild(backdrop, style)
+    else m.background(p.glassFallback.copy(alpha = (if (clearMode) 0.55f else 0.98f) * (1f - clear)))
+    m = if (clearMode) {
+        // Refraction: light gathers along the top-left of the curved surface and the lower edge
+        // darkens a touch, so the glass reads as a thick lens even over a plain background.
+        m.drawBehind { drawLiquidLens(p.isDark, 1f - clear * 0.7f) }
+    } else {
+        m.drawBehind { drawSheen(highlight.copy(alpha = highlight.alpha * (1f - clear))) }
+    }
+    if (rim) m = m.border(if (clearMode) 1.dp else 0.75.dp, rimBrush, shape)
     return m
 }
 
@@ -190,6 +211,43 @@ fun Modifier.glassTile(shape: Shape, fill: Color? = null): Modifier {
         .background(body)
         .drawBehind { drawSheen(sheen) }
         .border(0.75.dp, Brush.verticalGradient(rim), shape)
+}
+
+/** Live blur of clear glass: a light frost, iOS-like, a little more on bigger panels. */
+private fun clearBlur(weight: GlassWeight): Dp = when (weight) {
+    GlassWeight.Thin -> 4.dp
+    GlassWeight.Regular -> 6.dp
+    GlassWeight.Thick -> 8.dp
+}
+
+/**
+ * The look of a clear glass lens: a soft specular glow in the top-left, a bright band along the top
+ * and a faint shadow along the bottom inside the shape ([strength] 0..1).
+ */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawLiquidLens(dark: Boolean, strength: Float) {
+    if (strength <= 0f) return
+    val glint = if (dark) 0.16f else 0.34f
+    drawRect(
+        brush = Brush.radialGradient(
+            listOf(Color.White.copy(alpha = glint * strength), Color.Transparent),
+            center = androidx.compose.ui.geometry.Offset(size.width * 0.18f, 0f),
+            radius = maxOf(size.minDimension, size.width * 0.45f)
+        )
+    )
+    drawRect(
+        brush = Brush.verticalGradient(
+            listOf(Color.White.copy(alpha = (if (dark) 0.10f else 0.22f) * strength), Color.Transparent),
+            startY = 0f,
+            endY = size.height * 0.35f
+        )
+    )
+    drawRect(
+        brush = Brush.verticalGradient(
+            listOf(Color.Transparent, Color.Black.copy(alpha = (if (dark) 0.10f else 0.05f) * strength)),
+            startY = size.height * 0.65f,
+            endY = size.height
+        )
+    )
 }
 
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawSheen(color: Color) {
