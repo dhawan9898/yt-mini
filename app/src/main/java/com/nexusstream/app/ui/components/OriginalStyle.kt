@@ -78,10 +78,13 @@ object OriginalColors {
     /** Sheets and dialogs: frosted glass where the window behind can be blurred, solid otherwise. */
     val Sheet: Color get() = ThemeState.palette.let {
         when {
-            !ThemeState.windowBlur -> it.surface
-            // Clear glass: the blurred app shows through sheets and dialogs; frosted: barely.
-            ThemeState.clearGlass -> it.surface.copy(alpha = if (it.isDark) 0.52f else 0.6f)
-            else -> it.surface.copy(alpha = if (it.isDark) 0.90f else 0.92f)
+            // Clear glass: sheets and dialogs are see-through. Where Android blurs the app behind
+            // them (Android 12+, cross-window blur on) they can be very clear; without that blur a
+            // little more body keeps their text readable over the page.
+            ThemeState.clearGlass && ThemeState.windowBlur -> it.surface.copy(alpha = if (it.isDark) 0.40f else 0.48f)
+            ThemeState.clearGlass -> it.surface.copy(alpha = if (it.isDark) 0.72f else 0.76f)
+            ThemeState.windowBlur -> it.surface.copy(alpha = if (it.isDark) 0.90f else 0.92f)
+            else -> it.surface
         }
     }
     val Divider: Color get() = ThemeState.palette.divider

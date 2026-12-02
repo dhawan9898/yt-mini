@@ -4,6 +4,8 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+    // JVM screenshots of the real composables (./gradlew recordPaparazziDebug): see the UI without a device.
+    id("app.cash.paparazzi") version "1.3.5"
 }
 
 // YouTube Data API v3 key. Never committed: pass -PytApiKey=..., set YT_API_KEY in the environment
