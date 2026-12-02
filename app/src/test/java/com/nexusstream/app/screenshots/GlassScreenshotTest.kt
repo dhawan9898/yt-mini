@@ -61,6 +61,7 @@ import com.nexusstream.app.ui.theme.ThemeState
 import com.nexusstream.app.ui.theme.glassBackdrop
 import com.nexusstream.app.ui.theme.glassTile
 import com.nexusstream.app.ui.theme.liquidGlass
+import com.nexusstream.app.ui.theme.statusBarFade
 import dev.chrisbanes.haze.HazeState
 import org.junit.Rule
 import org.junit.Test
@@ -138,7 +139,8 @@ private fun FakeThumbnail(colors: List<Color>, seed: Int) {
 @Composable
 private fun FakeFeed() {
     val p = ThemeState.palette
-    Column(modifier = Modifier.fillMaxSize().background(p.background).padding(top = 64.dp)) {
+    // Scrolled a little: the first thumbnail runs up under the status bar and the header.
+    Column(modifier = Modifier.fillMaxSize().background(p.background).padding(top = 8.dp)) {
         listOf(
             listOf(Color(0xFF2E7D32), Color(0xFFC0CA33), Color(0xFF80DEEA)) to "Campfire Cooking in Another World - Episode 21",
             listOf(Color(0xFF8E0000), Color(0xFFE53935), Color(0xFFFFCC80)) to "Emergency at Microsoft? How 1 Small Update Took Down a Giant",
@@ -170,9 +172,11 @@ private fun HomeScene() {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                // As in the app: the fade from the status bar down, then the floating capsule.
+                .statusBarFade(1f)
                 .padding(top = 28.dp)
                 .padding(horizontal = FLOATING_INSET, vertical = 6.dp)
-                .liquidGlass(FloatingBarShape, backdrop, GlassWeight.Thick)
+                .liquidGlass(FloatingBarShape, backdrop, GlassWeight.Bar)
                 .padding(top = 10.dp, bottom = 8.dp)
         ) {
             Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -207,7 +211,7 @@ private fun HomeScene() {
             GlassNavBar(
                 entries = navEntries, selectedIndex = 0, onSelect = {}, backdrop = backdrop,
                 // As in the app: inset from the sides and lifted off the bottom edge.
-                modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 22.dp)
+                modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 10.dp)
             )
         }
     }

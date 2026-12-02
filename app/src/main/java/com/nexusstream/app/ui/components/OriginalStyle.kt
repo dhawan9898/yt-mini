@@ -306,7 +306,7 @@ fun OriginalMiniPlayer(
 val FLOATING_INSET = 10.dp
 
 /** Space between a floating sheet and the screen edges / the system navigation bar. */
-val SHEET_INSET = 16.dp
+val SHEET_INSET = 10.dp
 
 /** Shape of the floating top bars. */
 val FloatingBarShape = RoundedCornerShape(26.dp)
@@ -321,7 +321,7 @@ val FloatingSheetShape = RoundedCornerShape(30.dp)
  */
 fun Modifier.floatingSheet(): Modifier = this
     .navigationBarsPadding()
-    .padding(start = SHEET_INSET, end = SHEET_INSET, bottom = SHEET_INSET + 8.dp)
+    .padding(start = SHEET_INSET, end = SHEET_INSET, bottom = SHEET_INSET)
 
 /** No extra inset inside a floating sheet: [floatingSheet] already keeps it above the navigation bar. */
 val FloatingSheetInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0)

@@ -8,6 +8,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.material.icons.rounded.OpenInFull
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
@@ -63,7 +70,7 @@ private object FloatingWindowState {
 
 private const val DEFAULT_WIDTH_DP = 180f
 private const val MIN_WIDTH_DP = 128f
-private const val MAX_WIDTH_DP = 360f
+private const val MAX_WIDTH_DP = 420f
 
 /** [widthDp] limited to the allowed sizes, and never wider than [maxDp] (the area's width). */
 private fun clampWidth(widthDp: Float, maxDp: Float): Float =
@@ -86,6 +93,8 @@ fun FloatingMiniPlayer(
 ) {
     val shape = RoundedCornerShape(16.dp)
     val window = FloatingWindowState
+    val resizeScope = androidx.compose.runtime.rememberCoroutineScope()
+    val currentOnExpand by rememberUpdatedState(onExpand)
     // Only what this window shows is observed: the position changes several times a second, and
     // reading the whole state here (or in the screen around it) recomposed everything on each tick.
     val stateHolder = playbackService.playbackState.collectAsState()
@@ -156,7 +165,24 @@ fun FloatingMiniPlayer(
                             window.offsetY = (window.offsetY + pan.y).coerceIn(lowY, 0f)
                         }
                     }
-                    .clickable(onClick = onExpand)
+                    // Tap opens the video; double-tap switches between small and large, as with YouTube's
+                    // picture-in-picture window (a pinch only works when both fingers land on it).
+                    .pointerInput(Unit) {
+                        detectTapGestures(
+                            onTap = { currentOnExpand() },
+                            onDoubleTap = {
+                                val maxW = min(MAX_WIDTH_DP, currentArea.width.toDp().value - 16f)
+                                val target = if (window.widthDp < (DEFAULT_WIDTH_DP + maxW) / 2f) maxW else DEFAULT_WIDTH_DP
+                                resizeScope.launch {
+                                    androidx.compose.animation.core.animate(
+                                        window.widthDp, target,
+                                        animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.7f, stiffness = 400f)
+                                    ) { value, _ -> window.widthDp = value }
+                                }
+                            }
+                        )
+                    }
+                    .semantics { contentDescription = "Video window: tap to open, double-tap to resize" }
             ) {
                 if (isVideo) {
                     VideoSurface(
@@ -170,6 +196,33 @@ fun FloatingMiniPlayer(
                         contentDescription = item.title,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
+                    )
+                }
+
+                // Resize grip, bottom left: drag outwards to make the window bigger, inwards to shrink it
+                // (the window stays pinned at its bottom-right corner).
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(start = 4.dp, bottom = 7.dp)
+                        .size(26.dp)
+                        .frostedGlass(CircleShape, strength = 1.6f)
+                        .pointerInput(Unit) {
+                            detectDragGestures { change, drag ->
+                                change.consume()
+                                val area = currentArea
+                                val maxW = min(MAX_WIDTH_DP, area.width.toDp().value)
+                                // Left / up grows it; the larger of the two movements counts.
+                                val grow = maxOf(-drag.x, -drag.y * 16f / 9f)
+                                window.widthDp = clampWidth(window.widthDp + grow.toDp().value, maxW)
+                            }
+                        }
+                        .semantics { contentDescription = "Resize video window" },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Rounded.OpenInFull, null, tint = Color.White,
+                        modifier = Modifier.size(14.dp).graphicsLayer { rotationZ = 90f }
                     )
                 }
 

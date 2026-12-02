@@ -1,5 +1,6 @@
 package com.nexusstream.app.ui.ytmusic
 
+import com.nexusstream.app.ui.theme.statusBarFade
 import com.nexusstream.app.ui.components.FLOATING_INSET
 import com.nexusstream.app.ui.components.FloatingBarShape
 import com.nexusstream.app.ui.theme.glassTile
@@ -228,7 +229,7 @@ fun YTMusicHomeScreen(
     val scrollEdge = rememberScrollEdge()
     val frost = rememberScrollEdgeFrost(scrollEdge)
     val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val bottomSpace = navBarInset + (if (wide) 0.dp else 90.dp) + (if (currentPlayingItem != null) 72.dp else 0.dp)
+    val bottomSpace = navBarInset + (if (wide) 0.dp else 78.dp) + (if (currentPlayingItem != null) 72.dp else 0.dp)
 
     Row(modifier = modifier.fillMaxSize().background(OriginalColors.MusicBackground)) {
     if (wide) com.nexusstream.app.ui.components.SideNavRail(navEntries, selectedTab, onSelect = { selectedTab = it })
@@ -391,10 +392,12 @@ fun YTMusicHomeScreen(
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
                 .onSizeChanged { headerHeight = with(density) { it.height.toDp() } }
-                // A floating glass capsule, clear of the screen edges (iOS 26 style).
+                // A floating glass capsule, clear of the screen edges (iOS 26 style), over a fade
+                // that veils what scrolls under the status bar.
+                .statusBarFade(frost)
                 .statusBarsPadding()
                 .padding(horizontal = FLOATING_INSET, vertical = 6.dp)
-                .liquidGlass(FloatingBarShape, backdrop, GlassWeight.Thick, clarity = 1f - frost)
+                .liquidGlass(FloatingBarShape, backdrop, GlassWeight.Bar, clarity = 1f - frost)
         ) {
             YTMusicHeader(
                 isSearchActive = isSearchActive,
@@ -438,7 +441,7 @@ fun YTMusicHomeScreen(
                 backdrop = backdrop,
                 modifier = Modifier
                     .navigationBarsPadding()
-                    .padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 22.dp)
+                    .padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 10.dp)
             )
         }
     }

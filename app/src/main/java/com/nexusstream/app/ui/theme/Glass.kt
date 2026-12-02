@@ -61,7 +61,12 @@ import dev.chrisbanes.haze.hazeChild
 enum class GlassWeight(internal val tintScale: Float, internal val blur: Dp) {
     Thin(0.8f, 16.dp),
     Regular(1f, 24.dp),
-    Thick(1.2f, 34.dp)
+    Thick(1.2f, 34.dp),
+    /**
+     * Top bars with text and chips over a busy feed. Even as clear glass they get a deeper,
+     * smooth frost: a light blur over thumbnails just looks smeared behind text.
+     */
+    Bar(1.2f, 34.dp)
 }
 
 /**
@@ -115,7 +120,8 @@ fun Modifier.liquidGlass(
             // iOS-style liquid glass: you see straight through it. Only a light frost (a few dp,
             // enough to keep labels readable), a whisper of tint and no grain; the edge light below
             // is what gives it its shape.
-            val tintAlpha = (if (p.isDark) 0.10f else 0.14f) * weight.tintScale * (1f - 0.8f * clear)
+            val base = if (weight == GlassWeight.Bar) (if (p.isDark) 0.30f else 0.42f) else (if (p.isDark) 0.10f else 0.14f) * weight.tintScale
+            val tintAlpha = base * (1f - 0.8f * clear)
             HazeStyle(
                 backgroundColor = p.background,
                 tint = HazeTint(p.glassTint.copy(alpha = tintAlpha)),
@@ -153,7 +159,8 @@ fun Modifier.liquidGlass(
     m = if (clearMode) {
         // Refraction: light gathers along the top-left of the curved surface and the lower edge
         // darkens a touch, so the glass reads as a thick lens even over a plain background.
-        m.drawBehind { drawLiquidLens(p.isDark, 1f - clear * 0.7f) }
+        val lens = (1f - clear * 0.7f) * (if (weight == GlassWeight.Bar) 0.35f else 1f)
+        m.drawBehind { drawLiquidLens(p.isDark, lens) }
     } else {
         m.drawBehind { drawSheen(highlight.copy(alpha = highlight.alpha * (1f - clear))) }
     }
@@ -218,6 +225,7 @@ private fun clearBlur(weight: GlassWeight): Dp = when (weight) {
     GlassWeight.Thin -> 4.dp
     GlassWeight.Regular -> 6.dp
     GlassWeight.Thick -> 8.dp
+    GlassWeight.Bar -> 22.dp
 }
 
 /**
@@ -341,6 +349,23 @@ fun rememberScrollEdge(threshold: Dp = 28.dp): ScrollEdge {
 fun rememberScrollEdgeFrost(edge: ScrollEdge): Float {
     val frost by animateFloatAsState(edge.rawFrost, GlassMotion.smooth(), label = "ScrollEdgeFrost")
     return frost
+}
+
+/**
+ * Behind a floating top bar: the page colour fades down from the status bar, so content scrolling
+ * under the status bar and around the capsule is veiled instead of showing raw ([strength] 0..1,
+ * from the scroll edge: none while the content is at the top).
+ */
+fun Modifier.statusBarFade(strength: Float): Modifier = drawBehind {
+    if (strength <= 0f) return@drawBehind
+    val bg = ThemeState.palette.background
+    drawRect(
+        Brush.verticalGradient(
+            0f to bg.copy(alpha = 0.97f * strength),
+            0.55f to bg.copy(alpha = 0.8f * strength),
+            1f to bg.copy(alpha = 0f)
+        )
+    )
 }
 
 /** A hairline under a bar that fades in with [alpha] (0..1). */

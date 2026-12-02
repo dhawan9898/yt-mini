@@ -1,5 +1,6 @@
 package com.nexusstream.app.ui.components
 
+import com.nexusstream.app.ui.theme.statusBarFade
 import com.nexusstream.app.ui.theme.GlassIconButton as IconButton
 import androidx.compose.foundation.background
 import com.nexusstream.app.media.MediaPlaybackService
@@ -131,10 +132,12 @@ fun PageScaffold(
         Row(
             modifier = barModifier
                 .fillMaxWidth()
-                // A floating glass capsule, clear of the screen edges (iOS 26 style).
+                // A floating glass capsule, clear of the screen edges (iOS 26 style), over a fade
+                // that veils what scrolls under the status bar.
+                .statusBarFade(frost)
                 .statusBarsPadding()
                 .padding(horizontal = FLOATING_INSET, vertical = 6.dp)
-                .liquidGlass(FloatingBarShape, backdrop, GlassWeight.Thick, clarity = 1f - frost)
+                .liquidGlass(FloatingBarShape, backdrop, GlassWeight.Bar, clarity = 1f - frost)
                 .height(56.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
