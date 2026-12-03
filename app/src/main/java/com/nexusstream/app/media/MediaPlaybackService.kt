@@ -230,6 +230,9 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
         clipLoop = null
         _clipRange.value = null
     }
+    /** The video whose captions broke playback; it plays on without captions. */
+    private var captionsFailedFor: String? = null
+
     /** The order of the queue before shuffle was turned on, so turning it off restores it. */
     private var unshuffledQueue: List<MediaItemModel>? = null
 
@@ -625,7 +628,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
             .setPrioritizeTimeOverSizeThresholds(false)
             .build()
 
-        val renderersFactory = DefaultRenderersFactory(this)
+        val renderersFactory = CaptionsRenderersFactory(this)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
             // If a hardware decoder fails to start, try another one instead of giving up.
             .setEnableDecoderFallback(true)
@@ -1048,7 +1051,9 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
         }
         val video = resolved.pickVideo(heightCap)
 
-        val subtitleTag = if (subtitleChosenByUser) preferredSubtitleTag else defaultSubtitleTag(resolved)
+        // Captions that already broke playback of this video are left off (see onPlayerError).
+        val subtitleTag = if (captionsFailedFor == item.id) null
+            else if (subtitleChosenByUser) preferredSubtitleTag else defaultSubtitleTag(resolved)
         val subtitle = subtitleTag?.let { tag -> resolved.subtitles.firstOrNull { it.languageTag == tag } }
         val subtitleSource = subtitle?.let { sub ->
             val url = preferredTranslation?.let { com.nexusstream.app.data.WatchExtras.translatedUrl(sub.url, it) } ?: sub.url
@@ -1666,6 +1671,20 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
             return
         }
 
+        // A runtime failure while captions are on: play on without them rather than failing the
+        // whole video (captions are the one optional part every stream fallback carries along).
+        val captionItem = _playbackState.value.currentItem
+        if (error.errorCode == PlaybackException.ERROR_CODE_FAILED_RUNTIME_CHECK && captionItem != null &&
+            _playbackState.value.selectedSubtitleTag != null && captionsFailedFor != captionItem.id && currentResolved != null
+        ) {
+            Log.w(TAG, "Playback failed with captions on (${cause?.message}); continuing without captions.")
+            captionsFailedFor = captionItem.id
+            val metadata = MediaMetadata.Builder().setTitle(captionItem.title).setArtist(captionItem.artistOrChannel)
+                .setDisplayTitle(captionItem.title).build()
+            applyResolved(captionItem, currentResolved!!, metadata, exoPlayer.currentPosition, playWhenReady = true)
+            return
+        }
+
         // The DASH manifest will not play on this device / video: retry with the merged streams.
         if (dashActive && !dashDisabled) {
             Log.w(TAG, "DASH playback failed (${error.errorCodeName}); using the merged streams.")
@@ -1960,4 +1979,30 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
         }
         super.onDestroy()
     }
+}
+
+/**
+ * The renderers, with caption decoding switched on for side-loaded caption files.
+ *
+ * Captions are added as a separate source (a WebVTT / TTML file next to the streams). Since
+ * Media3 1.4 the caption renderer refuses such raw caption samples unless "legacy decoding" is
+ * enabled, and it refuses by throwing, which stopped the whole video with FAILED_RUNTIME_CHECK
+ * whenever captions were on (only some videos: those that start with captions).
+ */
+@OptIn(UnstableApi::class)
+internal class CaptionsRenderersFactory(context: Context) : DefaultRenderersFactory(context) {
+    override fun buildTextRenderers(
+        context: Context,
+        output: androidx.media3.exoplayer.text.TextOutput,
+        outputLooper: android.os.Looper,
+        extensionRendererMode: Int,
+        out: java.util.ArrayList<androidx.media3.exoplayer.Renderer>
+    ) {
+        super.buildTextRenderers(context, output, outputLooper, extensionRendererMode, out)
+        out.filterIsInstance<androidx.media3.exoplayer.text.TextRenderer>().forEach { it.experimentalSetLegacyDecodingEnabled(true) }
+    }
+
+    /** Only the caption renderers, for tests. */
+    internal fun captionRenderers(context: Context, looper: android.os.Looper): List<androidx.media3.exoplayer.Renderer> =
+        java.util.ArrayList<androidx.media3.exoplayer.Renderer>().also { buildTextRenderers(context, { _ -> }, looper, EXTENSION_RENDERER_MODE_OFF, it) }
 }

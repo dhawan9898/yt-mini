@@ -97,6 +97,7 @@ jobs:
             ## yt-mini v${{ env.VERSION_NAME }}
 
             ### New in this release
+            - Fix: videos that start with captions on stopped with "This video couldn't be played (Error: FAILED_RUNTIME_CHECK)". Captions play again, and if captions ever fail, the video now carries on without them.
             - Fix: videos wouldn't play after updating from inside the app. The updater had picked an experimental shrunk build; it now always installs the regular app, and the experimental build is no longer published.
             - Video descriptions show as text again (no more raw <br> and links).
             - Opens with content: Home and Subscriptions show what you saw last time at once, then refresh.
