@@ -4,8 +4,12 @@ on:
   push:
     branches:
       - main
-  # Run it by hand on any branch to check a change (unit tests + signed release build) without publishing.
+  # Run it by hand on any branch to check a change (unit tests + signed release build + smoke test) without publishing.
   workflow_dispatch:
+  # Weekly check that the app still builds, passes its tests and starts (dependencies and toolchain
+  # drift). Never publishes: only a push to main does.
+  schedule:
+    - cron: '17 3 * * 1'
 
 permissions:
   contents: write
@@ -69,6 +73,22 @@ jobs:
             -Pandroid.injected.version.name=${{ env.VERSION_NAME }} \
             --no-daemon --stacktrace
 
+      - name: Screenshot check (report only)
+        # Compares the Paparazzi screenshots with the recorded ones. Report only: a changed screen is
+        # not a crash, and UI work would otherwise block every release until screenshots are re-recorded.
+        id: paparazzi
+        continue-on-error: true
+        run: ./gradlew verifyPaparazziDebug --no-daemon
+
+      - name: Upload screenshot differences
+        if: steps.paparazzi.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: paparazzi-differences
+          path: app/out/failures
+          retention-days: 7
+          if-no-files-found: ignore
+
       - name: Locate and Rename APK
         run: |
           APK_PATH=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
@@ -79,8 +99,36 @@ jobs:
           echo "Found APK at: $APK_PATH"
           cp "$APK_PATH" "./yt-mini-v${{ env.VERSION_NAME }}.apk"
 
+      - name: Enable KVM for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Launch smoke test on an emulator
+        # Gate: every published release installs itself on the phone, so the APK must start, survive
+        # a cold restart and open a video without crashing or freezing before it is published.
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
+          script: bash .github/scripts/smoke-test.sh yt-mini-v${{ env.VERSION_NAME }}.apk
+
+      - name: Upload smoke test log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-logcat
+          path: smoke-logcat.txt
+          retention-days: 7
+          if-no-files-found: ignore
+
       - name: Upload APK (branch check)
-        if: github.ref != 'refs/heads/main'
+        if: github.event_name != 'push' || github.ref != 'refs/heads/main'
         uses: actions/upload-artifact@v4
         with:
           name: yt-mini-branch-check
@@ -88,7 +136,7 @@ jobs:
           retention-days: 3
 
       - name: Create GitHub Release and Upload APK
-        if: github.ref == 'refs/heads/main'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: "v${{ env.VERSION_NAME }}"
