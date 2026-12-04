@@ -145,6 +145,14 @@ jobs:
             ## yt-mini v${{ env.VERSION_NAME }}
 
             ### New in this release
+            - "Hey Google, play ... on yt-mini" now plays it: Assistant voice requests search YT Music and start the songs.
+            - Tap a #hashtag in a video description to search for it, or an @mention to open that channel.
+            - Opening a video from a card grows the player out of the thumbnail, like YouTube.
+            - Hide watched videos (Settings) on Home and Subscriptions, and an Unwatched chip on Subscriptions. Videos you finished show a full red bar.
+            - Stats for nerds (player settings > Additional settings): resolution, codecs, buffer health and dropped frames.
+            - When several videos in a row won't start, one clear message says playback is broken and offers an update if one is out.
+            - Faster first launch after an update: the app's own code is precompiled at install.
+            - Large font sizes: the music player's tabs stay on one line.
             - Fix: videos that start with captions on stopped with "This video couldn't be played (Error: FAILED_RUNTIME_CHECK)". Captions play again, and if captions ever fail, the video now carries on without them.
             - Fix: videos wouldn't play after updating from inside the app. The updater had picked an experimental shrunk build; it now always installs the regular app, and the experimental build is no longer published.
             - Video descriptions show as text again (no more raw <br> and links).
