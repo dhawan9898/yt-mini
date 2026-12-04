@@ -107,6 +107,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
     /** Ids of queue entries that came from radio / autoplay rather than from the user. */
     private val radioIds = HashSet<String>()
     private val sponsorSkipper by lazy { SponsorSkipper(serviceScope) }
+    private val notifications by lazy { PlaybackNotifications(this, serviceScope) { _playbackState.value.isPlaying } }
 
     private lateinit var exoPlayer: ExoPlayer
     private lateinit var mediaSession: MediaLibraryService.MediaLibrarySession
@@ -243,7 +244,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
                 updateStableVolume(enabled)
             }
         }
-        createNotificationChannel()
+        notifications.createChannel()
         // Started with startForegroundService, so Android requires startForeground() now; but with
         // nothing playing yet there is nothing to show, so the placeholder is taken down at once
         // (it used to sit in the status bar from app launch). Playback puts the real one up.
@@ -1815,31 +1816,8 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
         }
     }
 
-    private fun createNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                NOTIFICATION_CHANNEL_ID,
-                "yt-mini Playback",
-                NotificationManager.IMPORTANCE_LOW
-            ).apply {
-                description = "Continuous playback and media notification controls"
-                setShowBadge(false)
-            }
-            val manager = getSystemService(NotificationManager::class.java)
-            manager?.createNotificationChannel(channel)
-        }
-    }
-
     private fun startForegroundWithInitialNotification() {
-        val initialNotification = NotificationCompat.Builder(this, NOTIFICATION_CHANNEL_ID)
-            .setContentTitle("yt-mini")
-            .setContentText("Unified Audio & Video Pipeline Active")
-            .setSmallIcon(android.R.drawable.ic_media_play)
-            .setOngoing(true)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
-            .build()
-
-        safeStartForeground(initialNotification)
+        safeStartForeground(notifications.initial())
     }
 
     /**
@@ -1865,74 +1843,11 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
         if (!::exoPlayer.isInitialized || !::mediaSession.isInitialized) return
 
         val isPlaying = _playbackState.value.isPlaying
-
-        val prevIntent = PendingIntent.getService(
-            this,
-            1,
-            Intent(this, MediaPlaybackService::class.java).apply { action = ACTION_PREV },
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val playPauseIntent = PendingIntent.getService(
-            this,
-            2,
-            Intent(this, MediaPlaybackService::class.java).apply {
-                action = if (isPlaying) ACTION_PAUSE else ACTION_PLAY
-            },
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val nextIntent = PendingIntent.getService(
-            this,
-            3,
-            Intent(this, MediaPlaybackService::class.java).apply { action = ACTION_NEXT },
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val playPauseIcon = if (isPlaying) {
-            android.R.drawable.ic_media_pause
-        } else {
-            android.R.drawable.ic_media_play
-        }
-
-        val notification = NotificationCompat.Builder(this, NOTIFICATION_CHANNEL_ID)
-            .setContentTitle(item.title)
-            .setContentText(lyricLine ?: item.artistOrChannel)
-            .setSmallIcon(android.R.drawable.ic_media_play)
-            .setOngoing(isPlaying)
-            .setContentIntent(openAppIntent())
-            .addAction(android.R.drawable.ic_media_previous, "Previous", prevIntent)
-            .addAction(playPauseIcon, if (isPlaying) "Pause" else "Play", playPauseIntent)
-            .addAction(android.R.drawable.ic_media_next, "Next", nextIntent)
-            .setStyle(
-                androidx.media3.session.MediaStyleNotificationHelper.MediaStyle(mediaSession)
-                    .setShowActionsInCompactView(0, 1, 2)
-            )
-            .setPriority(NotificationCompat.PRIORITY_LOW)
-            .build()
-        updateWidget(item, isPlaying)
+        val notification = notifications.media(item, isPlaying, lyricLine, mediaSession, openAppIntent())
+        notifications.updateWidget(item, isPlaying)
 
         if (!safeStartForeground(notification)) {
             runCatching { androidx.core.app.NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, notification) }
-        }
-    }
-
-    private var widgetArtKey: String? = null
-    private var widgetArt: android.graphics.Bitmap? = null
-
-    /** Keeps the home-screen widget in step with the notification; loads a small artwork once per item. */
-    private fun updateWidget(item: MediaItemModel, isPlaying: Boolean) {
-        com.nexusstream.app.widget.NowPlayingWidget.update(this, item.title, item.artistOrChannel, isPlaying, widgetArt.takeIf { widgetArtKey == item.id })
-        if (widgetArtKey == item.id || item.artworkUrl.isBlank()) return
-        widgetArtKey = item.id
-        widgetArt = null
-        serviceScope.launch {
-            val request = coil.request.ImageRequest.Builder(this@MediaPlaybackService)
-                .data(item.artworkUrl).size(192).allowHardware(false).build()
-            val bitmap = (coil.Coil.imageLoader(this@MediaPlaybackService).execute(request).drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
-            if (widgetArtKey != item.id || bitmap == null) return@launch
-            widgetArt = bitmap
-            com.nexusstream.app.widget.NowPlayingWidget.update(this@MediaPlaybackService, item.title, item.artistOrChannel, _playbackState.value.isPlaying, bitmap)
         }
     }
 
