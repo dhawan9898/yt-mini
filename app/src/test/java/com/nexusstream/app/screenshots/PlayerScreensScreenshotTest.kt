@@ -52,9 +52,9 @@ class PlayerScreensScreenshotTest {
         )
     }
 
-    private fun theme(dark: Boolean) {
+    private fun theme(dark: Boolean, fontScale: Float = 1f) {
         paparazzi.unsafeUpdateConfig(
-            DeviceConfig.PIXEL_6.copy(softButtons = false, nightMode = if (dark) NightMode.NIGHT else NightMode.NOTNIGHT)
+            DeviceConfig.PIXEL_6.copy(softButtons = false, fontScale = fontScale, nightMode = if (dark) NightMode.NIGHT else NightMode.NOTNIGHT)
         )
         ThemeState.palette = if (dark) DarkPalette else LightPalette
         ThemeState.clearGlass = true
@@ -155,6 +155,31 @@ class PlayerScreensScreenshotTest {
 
     @Test fun musicPlayer() {
         theme(dark = true)
+        val service = serviceShowing(musicState())
+        snap { MusicPlayerScreen(playbackService = service, onCollapse = {}, onOpenPlaylist = { _, _ -> }, onOpenArtist = { _, _, _ -> }) }
+    }
+
+    // Large text (Settings > Display > Font size) on the watch page and the music player.
+    @Test fun watchPageFont130() {
+        theme(dark = true, fontScale = 1.3f)
+        val service = serviceShowing(watchState())
+        snap { VideoWatchScreen(playbackService = service, onCollapse = {}, onSelectVideo = {}, onOpenChannel = {}, onClose = {}) }
+    }
+
+    @Test fun watchPageFont200() {
+        theme(dark = true, fontScale = 2.0f)
+        val service = serviceShowing(watchState())
+        snap { VideoWatchScreen(playbackService = service, onCollapse = {}, onSelectVideo = {}, onOpenChannel = {}, onClose = {}) }
+    }
+
+    @Test fun musicPlayerFont130() {
+        theme(dark = true, fontScale = 1.3f)
+        val service = serviceShowing(musicState())
+        snap { MusicPlayerScreen(playbackService = service, onCollapse = {}, onOpenPlaylist = { _, _ -> }, onOpenArtist = { _, _, _ -> }) }
+    }
+
+    @Test fun musicPlayerFont200() {
+        theme(dark = true, fontScale = 2.0f)
         val service = serviceShowing(musicState())
         snap { MusicPlayerScreen(playbackService = service, onCollapse = {}, onOpenPlaylist = { _, _ -> }, onOpenArtist = { _, _, _ -> }) }
     }

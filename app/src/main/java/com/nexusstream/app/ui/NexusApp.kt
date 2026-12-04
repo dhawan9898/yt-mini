@@ -864,12 +864,30 @@ private fun Modifier.underPage(offsets: Map<Int, Float>, index: Int): Modifier =
 /** The player sheet's entrance and exit: up from the bottom with a slight spring, down and out. */
 @Composable
 private fun PlayerSheet(visible: Boolean, content: @Composable () -> Unit) {
+    // Opened from a tapped thumbnail: the page grows out of it (moves up from where the picture
+    // was and widens to full width) while it fades in over the feed, like YouTube.
+    val origin = remember(visible) { if (visible) com.nexusstream.app.ui.components.PlayerOrigin.take() else null }
+    val screenWidthPx = with(androidx.compose.ui.platform.LocalDensity.current) {
+        androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp.toPx()
+    }
+    val enter = if (origin != null && screenWidthPx > 0f) {
+        val grow = spring<Float>(dampingRatio = 0.86f, stiffness = 380f)
+        slideInVertically(spring(dampingRatio = 0.86f, stiffness = 380f)) { origin.top.toInt() } +
+            scaleIn(
+                grow,
+                initialScale = (origin.width / screenWidthPx).coerceIn(0.3f, 1f),
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin((origin.center.x / screenWidthPx).coerceIn(0f, 1f), 0f)
+            ) +
+            fadeIn(tween(200))
+    } else {
+        // Rises from the mini player and lands with a soft bounce.
+        slideInVertically(spring(dampingRatio = 0.74f, stiffness = 340f)) { it } +
+            scaleIn(spring(dampingRatio = 0.6f, stiffness = 300f), initialScale = 0.94f) +
+            fadeIn(tween(160))
+    }
     AnimatedVisibility(
         visible = visible,
-        // Rises from the mini player and lands with a soft bounce.
-        enter = slideInVertically(spring(dampingRatio = 0.74f, stiffness = 340f)) { it } +
-            scaleIn(spring(dampingRatio = 0.6f, stiffness = 300f), initialScale = 0.94f) +
-            fadeIn(tween(160)),
+        enter = enter,
         exit = slideOutVertically(spring(dampingRatio = 1f, stiffness = 420f)) { it } +
             fadeOut(tween(240, delayMillis = 120)),
         modifier = Modifier.fillMaxSize()
