@@ -546,11 +546,21 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
         rememberForResumption()
     }
 
-    private fun rememberForResumption() {
+    /** Queue and track last written by [rememberForResumption], to skip identical writes while playing. */
+    private var lastResumeKey = 0
+
+    /**
+     * [onlyIfChanged]: the periodic save while playing writes only when the queue or track changed
+     * (the library preferences file it lives in is rewritten on every save), plus once a minute.
+     */
+    private fun rememberForResumption(onlyIfChanged: Boolean = false) {
         if (!::exoPlayer.isInitialized) return
         val state = _playbackState.value
         val item = state.currentItem ?: return
         if (item.isShort || item.isLive || item.sourceUrl.isEmpty()) return
+        val key = 31 * state.queue.map { it.id }.hashCode() + state.queueIndex
+        if (onlyIfChanged && key == lastResumeKey) return
+        lastResumeKey = key
         runCatching {
             com.nexusstream.app.data.ModeMemory.save(
                 com.nexusstream.app.data.ModeMemory.RESUME, state.queue, state.queueIndex,
@@ -1833,7 +1843,10 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
                 try {
                     if (::exoPlayer.isInitialized && exoPlayer.isPlaying) {
                         // Every 10 s, so the place is kept even if the app is killed mid-video.
-                        if (++ticks % 25 == 0) savePlace()
+                        if (++ticks % 25 == 0) {
+                            saveCurrentPosition()
+                            rememberForResumption(onlyIfChanged = ticks % 150 != 0)
+                        }
                         val currentPos = exoPlayer.currentPosition.coerceAtLeast(0L)
                         val bufferedPos = exoPlayer.bufferedPosition.coerceAtLeast(0L)
                         if (AppSettings.sponsorBlockEnabled.value && sponsorSegments.isNotEmpty()) {
