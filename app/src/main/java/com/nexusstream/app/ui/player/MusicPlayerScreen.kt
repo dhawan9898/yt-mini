@@ -631,12 +631,16 @@ private fun PanelTab(label: String, selected: Boolean, onClick: () -> Unit) {
                 indication = null,
                 onClick = onClick
             )
-            .padding(horizontal = 24.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        // Large system fonts grow the tabs up to 1.5x; past that "RELATED" broke over two lines.
+        val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
         Text(
             text = label,
-            fontSize = 13.sp,
+            fontSize = (13f * minOf(fontScale, 1.5f) / fontScale).sp,
+            maxLines = 1,
+            softWrap = false,
             fontWeight = FontWeight.Medium,
             color = if (selected) Color.White else DarkPalette.textSecondary
         )
