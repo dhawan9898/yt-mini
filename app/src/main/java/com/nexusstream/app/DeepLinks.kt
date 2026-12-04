@@ -47,6 +47,21 @@ object LaunchRequests {
         _destination.value = null
     }
 
+    /**
+     * A spoken request from Google Assistant ("play X on yt-mini"), already trimmed. An empty
+     * string means "just play some music" (the user named no song).
+     */
+    private val _voicePlay = MutableStateFlow<String?>(null)
+    val voicePlay: StateFlow<String?> = _voicePlay.asStateFlow()
+
+    fun requestVoicePlay(query: String) {
+        _voicePlay.value = query.trim()
+    }
+
+    fun consumeVoicePlay() {
+        _voicePlay.value = null
+    }
+
     /** The YouTube home tab to show next (0 Home, 1 Shorts, 2 Subscriptions, 3 You). */
     val homeTab = MutableStateFlow<Int?>(null)
 
@@ -61,4 +76,23 @@ object LaunchRequests {
         durationMs = 0L,
         sourceUrl = "https://www.youtube.com/watch?v=${launch.videoId}"
     )
+}
+
+/** Turns a Google Assistant play request into the music search to run. */
+object VoiceSearch {
+    private val appSuffix = Regex("""\s+(on|in|with|using)\s+(yt[\s-]?mini|nexus\s*stream)\s*$""", RegexOption.IGNORE_CASE)
+
+    /**
+     * The spoken query, or, when Assistant only filled the structured fields, the title and
+     * artist joined. An app name Assistant left at the end ("... on yt-mini") is dropped.
+     * Returns "" when there is nothing to search for.
+     */
+    fun queryFrom(query: String?, extras: Map<String, String?>): String {
+        val spoken = query.orEmpty().trim().replace(appSuffix, "").trim()
+        if (spoken.isNotEmpty()) return spoken
+        val title = extras["android.intent.extra.title"].orEmpty().trim()
+        val artist = extras["android.intent.extra.artist"].orEmpty().trim()
+        val album = extras["android.intent.extra.album"].orEmpty().trim()
+        return listOf(title.ifEmpty { album }, artist).filter { it.isNotEmpty() }.joinToString(" ")
+    }
 }

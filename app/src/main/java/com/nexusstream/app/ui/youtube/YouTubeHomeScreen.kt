@@ -199,6 +199,10 @@ fun YouTubeHomeScreen(
         )
     }
     val hidden by LibraryRepository.hidden.collectAsState()
+    // "Hide watched videos" in Settings leaves out videos watched to the end.
+    val hideWatched by com.nexusstream.app.data.AppSettings.hideWatched.collectAsState()
+    LaunchedEffect(Unit) { com.nexusstream.app.data.WatchedVideos.ensureLoaded() }
+    val watchedIds by com.nexusstream.app.data.WatchedVideos.ids.collectAsState()
     val scope = rememberCoroutineScope()
     val listState = rememberLazyGridState()
 
@@ -472,8 +476,9 @@ fun YouTubeHomeScreen(
                             modifier = Modifier.padding(chrome)
                         )
                         is FeedState.Data -> {
-                            val visible = remember(state.value, hidden) {
+                            val visible = remember(state.value, hidden, hideWatched, watchedIds) {
                                 state.value.filter { it.id !in hidden.videoIds && it.artistOrChannel !in hidden.channels }
+                                    .let { list -> if (hideWatched) com.nexusstream.app.data.WatchedVideos.withoutWatched(list, { it.id }, watchedIds) else list }
                             }
                             if (visible.isEmpty()) {
                                 OriginalEmptyState("Nothing here", "No videos found. Pull down to refresh.", Modifier.padding(chrome))

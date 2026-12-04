@@ -301,10 +301,20 @@ internal fun CommentComposer(avatarUrl: String, placeholder: String, onSend: (St
     }
 }
 
-/** Description text with tappable web links and timestamps (timestamps seek the video). */
+/**
+ * Description text with tappable web links, timestamps (they seek the video), #hashtags (they
+ * search for the tag) and @mentions (they open the channel).
+ */
 @Composable
-internal fun LinkifiedText(text: String, onSeek: (Long) -> Unit) {
+internal fun LinkifiedText(
+    text: String,
+    onSeek: (Long) -> Unit,
+    onHashtag: (String) -> Unit = {},
+    onMention: (String) -> Unit = {}
+) {
     val currentSeek by rememberUpdatedState(onSeek)
+    val currentHashtag by rememberUpdatedState(onHashtag)
+    val currentMention by rememberUpdatedState(onMention)
     val annotated = remember(text) {
         buildAnnotatedString {
             var cursor = 0
@@ -318,6 +328,14 @@ internal fun LinkifiedText(text: String, onSeek: (Long) -> Unit) {
                         withLink(LinkAnnotation.Url(link.value)) { withStyle(linkStyle) { append(shown) } }
                     DescriptionLink.Kind.TIMESTAMP ->
                         withLink(LinkAnnotation.Clickable("timestamp") { currentSeek(link.value.toLong()) }) {
+                            withStyle(linkStyle) { append(shown) }
+                        }
+                    DescriptionLink.Kind.HASHTAG ->
+                        withLink(LinkAnnotation.Clickable("hashtag") { currentHashtag(link.value) }) {
+                            withStyle(linkStyle) { append(shown) }
+                        }
+                    DescriptionLink.Kind.MENTION ->
+                        withLink(LinkAnnotation.Clickable("mention") { currentMention(link.value) }) {
                             withStyle(linkStyle) { append(shown) }
                         }
                 }

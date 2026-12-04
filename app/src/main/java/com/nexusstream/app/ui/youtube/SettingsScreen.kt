@@ -285,6 +285,14 @@ fun SettingsScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
                     dislikeCounts
                 ) { AppSettings.setShowDislikeCounts(it) }
             }
+            item(key = "hide_watched") {
+                val hideWatched by AppSettings.hideWatched.collectAsState()
+                SwitchRow(
+                    "Hide watched videos",
+                    "Leaves videos you watched to the end out of Home and Subscriptions",
+                    hideWatched
+                ) { AppSettings.setHideWatched(it) }
+            }
             item(key = "sponsorblock") {
                 val sponsorBlock by AppSettings.sponsorBlockEnabled.collectAsState()
                 SwitchRow(

@@ -71,6 +71,15 @@ object AppSettings {
     private val _showDislikeCounts = MutableStateFlow(false)
     val showDislikeCounts: StateFlow<Boolean> = _showDislikeCounts.asStateFlow()
 
+    /** Hide videos watched to the end from Home and Subscriptions. */
+    private val _hideWatched = MutableStateFlow(false)
+    val hideWatched: StateFlow<Boolean> = _hideWatched.asStateFlow()
+
+    fun setHideWatched(enabled: Boolean) {
+        _hideWatched.value = enabled
+        prefs?.edit()?.putBoolean("hide_watched", enabled)?.apply()
+    }
+
     /** Auto-skip sponsor segments, intros, and self-promos via SponsorBlock. */
     private val _sponsorBlockEnabled = MutableStateFlow(true)
     val sponsorBlockEnabled: StateFlow<Boolean> = _sponsorBlockEnabled.asStateFlow()
@@ -216,6 +225,7 @@ object AppSettings {
             ?.takeIf { code -> ContentRegions.countries.any { it.first == code } } ?: "US"
         _contentCountry.value = p.getString("country", deviceCountry) ?: deviceCountry
         _showDislikeCounts.value = p.getBoolean("dislike_counts", false)
+        _hideWatched.value = p.getBoolean("hide_watched", false)
         _sponsorBlockEnabled.value = p.getBoolean("sponsorblock_enabled", true)
         _ambientMode.value = p.getBoolean("ambient_mode", true)
         _stableVolume.value = p.getBoolean("stable_volume", true)
@@ -387,6 +397,7 @@ object AppSettings {
         .put("wifiOnly", _wifiOnlyDownloads.value)
         .put("country", _contentCountry.value)
         .put("dislikeCounts", _showDislikeCounts.value)
+        .put("hideWatched", _hideWatched.value)
         .put("sponsorBlock", _sponsorBlockEnabled.value)
         .put("ambientMode", _ambientMode.value)
         .put("stableVolume", _stableVolume.value)
@@ -408,6 +419,7 @@ object AppSettings {
         if (json.has("wifiOnly")) setWifiOnlyDownloads(json.optBoolean("wifiOnly"))
         json.optString("country").takeIf { c -> ContentRegions.countries.any { it.first == c } }?.let { setContentCountry(it) }
         if (json.has("dislikeCounts")) setShowDislikeCounts(json.optBoolean("dislikeCounts"))
+        if (json.has("hideWatched")) setHideWatched(json.optBoolean("hideWatched"))
         if (json.has("sponsorBlock")) setSponsorBlockEnabled(json.optBoolean("sponsorBlock"))
         if (json.has("ambientMode")) setAmbientMode(json.optBoolean("ambientMode"))
         if (json.has("stableVolume")) setStableVolume(json.optBoolean("stableVolume"))

@@ -190,6 +190,18 @@ class MainActivity : FragmentActivity() {
             )
             return
         }
+        if (intent.action == android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH) {
+            // "Hey Google, play X on yt-mini": the query is in SearchManager.QUERY (empty when the
+            // user only said "play music on yt-mini").
+            LaunchRequests.requestVoicePlay(VoiceSearch.queryFrom(intent.getStringExtra(android.app.SearchManager.QUERY), intent.extras?.let { b ->
+                listOf(
+                    android.provider.MediaStore.EXTRA_MEDIA_TITLE,
+                    android.provider.MediaStore.EXTRA_MEDIA_ARTIST,
+                    android.provider.MediaStore.EXTRA_MEDIA_ALBUM
+                ).associateWith { b.getString(it) }
+            }.orEmpty()))
+            return
+        }
         val text = when (intent.action) {
             Intent.ACTION_VIEW -> intent.dataString
             Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)

@@ -119,11 +119,17 @@ internal fun SubscriptionsTab(
     }
 
     val now = System.currentTimeMillis()
+    // "Hide watched videos" (Settings) always applies; the Unwatched chip does the same for now.
+    val hideWatched by com.nexusstream.app.data.AppSettings.hideWatched.collectAsState()
+    LaunchedEffect(Unit) { com.nexusstream.app.data.WatchedVideos.ensureLoaded() }
+    val watchedIds by com.nexusstream.app.data.WatchedVideos.ids.collectAsState()
     val items = (feed as? FeedState.Data)?.value.orEmpty()
         .filter { it.id !in hidden.videoIds && it.artistOrChannel !in hidden.channels }
+        .let { list -> if (hideWatched) com.nexusstream.app.data.WatchedVideos.withoutWatched(list, { it.id }, watchedIds) else list }
     val shown = when (filter) {
         "Today" -> items.filter { it.publishedAtMs > now - DAY_MS }
         "This week" -> items.filter { it.publishedAtMs > now - 7 * DAY_MS }
+        "Unwatched" -> com.nexusstream.app.data.WatchedVideos.withoutWatched(items, { it.id }, watchedIds)
         else -> items
     }
 
@@ -202,7 +208,7 @@ internal fun SubscriptionsTab(
         }
 
         OriginalFilterChips(
-            labels = listOf("All", "Today", "This week"),
+            labels = listOf("All", "Today", "This week", "Unwatched"),
             selected = filter,
             onSelect = { filter = it },
             unselectedColor = OriginalColors.Chip

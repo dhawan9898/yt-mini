@@ -941,6 +941,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
                     hasError = true,
                     errorMessage = com.nexusstream.app.ui.components.FriendlyError.orFallback(error, "Couldn't load this video. Tap Retry to try again.")
                 )
+                PlaybackHealth.recordFailure(item.id)
                 return@launch
             }
 
@@ -1014,6 +1015,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
                 hasError = true,
                 errorMessage = "No playable stream was found for this video. Tap Retry to try again."
             )
+            PlaybackHealth.recordFailure(item.id)
             return
         }
         val video = resolved.pickVideo(heightCap)
@@ -1609,6 +1611,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
 
         if (playbackState == Player.STATE_READY) {
             updateStableVolume(AppSettings.stableVolume.value)
+            PlaybackHealth.recordSuccess()
         }
 
         // Handle track completion
@@ -1763,6 +1766,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
                 hasError = true,
                 errorMessage = com.nexusstream.app.ui.components.FriendlyError.playback(cause, error.errorCodeName)
             )
+            if (isOnline()) state.currentItem?.id?.let { PlaybackHealth.recordFailure(it) }
             if (state.queueIndex + 1 < state.queue.size) skipToNext()
         }
     }

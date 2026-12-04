@@ -301,7 +301,7 @@ private fun TvHome(play: (MediaItemModel, List<MediaItemModel>) -> Unit) {
     var rows by remember { mutableStateOf<List<TvRow>?>(null) }
     LaunchedEffect(Unit) {
         val history = LibraryRepository.watchHistory()
-        val continueWatching = history.filter { WatchPositions.fraction(it.id) > 0f }.take(20)
+        val continueWatching = history.filter { WatchPositions.fraction(it.id).let { f -> f > 0f && f < 1f } }.take(20)
         val names = (LibraryRepository.subscriptions.value.map { it.name } + history.map { it.artistOrChannel })
             .filter { it.isNotBlank() }.distinct().take(3)
         val feed = YouTubeRepository.videoFeedPaged("All", names).getOrNull()?.items.orEmpty()

@@ -104,10 +104,12 @@ import kotlinx.coroutines.launch
 fun SearchScreen(
     nav: YouTubeNav,
     onSelectVideo: (MediaItemModel, List<MediaItemModel>) -> Unit,
-    miniPlayer: MiniPlayerHooks
+    miniPlayer: MiniPlayerHooks,
+    /** A search to run on opening (a tapped #hashtag); empty opens the keyboard instead. */
+    initialQuery: String = ""
 ) {
-    var query by remember { mutableStateOf("") }
-    var submitted by remember { mutableStateOf<String?>(null) }
+    var query by remember { mutableStateOf(initialQuery) }
+    var submitted by remember { mutableStateOf<String?>(initialQuery.ifBlank { null }) }
     var type by remember { mutableStateOf(SearchType.ALL) }
     var filters by remember { mutableStateOf(YouTubeWeb.SearchFilters()) }
     var showFilters by remember { mutableStateOf(false) }

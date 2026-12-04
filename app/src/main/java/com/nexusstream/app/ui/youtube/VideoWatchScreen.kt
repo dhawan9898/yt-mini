@@ -193,7 +193,9 @@ fun VideoWatchScreen(
     onSelectVideo: (MediaItemModel) -> Unit,
     onOpenChannel: (MediaItemModel) -> Unit,
     onClose: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Runs a search (a tapped #hashtag in the description). */
+    onSearch: (String) -> Unit = {}
 ) {
     val playbackState by playbackService.playbackState.collectAsState()
     val mediaItem = playbackState.currentItem ?: return
@@ -520,7 +522,11 @@ fun VideoWatchScreen(
                         Spacer(modifier = Modifier.height(10.dp))
                         LinkifiedText(
                             text = description,
-                            onSeek = { ms -> playbackService.seekTo(ms) }
+                            onSeek = { ms -> playbackService.seekTo(ms) },
+                            onHashtag = onSearch,
+                            onMention = { handle ->
+                                onOpenChannel(mediaItem.copy(artistOrChannel = handle, channelUrl = "https://www.youtube.com/$handle", channelAvatarUrl = ""))
+                            }
                         )
                     }
                 }

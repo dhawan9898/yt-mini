@@ -348,6 +348,10 @@ private fun PlayerSettingsContent(
                         val stable by com.nexusstream.app.data.AppSettings.stableVolume.collectAsState()
                         ToggleRow(Icons.Outlined.GraphicEq, "Stable volume", stable) { com.nexusstream.app.data.AppSettings.setStableVolume(it) }
                     }
+                    if (showVideoQuality) item {
+                        val stats by StatsForNerds.visible.collectAsState()
+                        ToggleRow(Icons.Outlined.Tune, "Stats for nerds", stats) { StatsForNerds.visible.value = it; if (it) onDismiss() }
+                    }
                 }
             }
         }
