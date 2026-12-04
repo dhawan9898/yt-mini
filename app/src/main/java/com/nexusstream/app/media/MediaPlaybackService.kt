@@ -160,6 +160,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
     /** Token for the next page of the YT Music radio feeding the queue (null: start one from the last track). */
     private var radioContinuation: String? = null
     private var radioJob: Job? = null
+    private var endOfQueueJob: Job? = null
     /** Ids of queue entries that came from radio / autoplay rather than from the user. */
     private val radioIds = HashSet<String>()
     private var sponsorSegments: List<com.nexusstream.app.data.SponsorSegment> = emptyList()
@@ -539,6 +540,25 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
         com.nexusstream.app.data.WatchPositions.save(item.id, exoPlayer.currentPosition, duration)
     }
 
+    /** [saveCurrentPosition] plus the whole queue, so playback can be resumed after the process dies. */
+    private fun savePlace() {
+        saveCurrentPosition()
+        rememberForResumption()
+    }
+
+    private fun rememberForResumption() {
+        if (!::exoPlayer.isInitialized) return
+        val state = _playbackState.value
+        val item = state.currentItem ?: return
+        if (item.isShort || item.isLive || item.sourceUrl.isEmpty()) return
+        runCatching {
+            com.nexusstream.app.data.ModeMemory.save(
+                com.nexusstream.app.data.ModeMemory.RESUME, state.queue, state.queueIndex,
+                exoPlayer.currentPosition.coerceAtLeast(0L), currentMode == PlaybackMode.VIDEO
+            )
+        }.onFailure { Log.w(TAG, "Couldn't keep the queue for resumption: ${it.message}") }
+    }
+
     /** Sends how long the current video was watched, so the account's history shows progress. */
     private fun reportWatchtimeOfCurrent() {
         val extras = currentExtras ?: return
@@ -888,8 +908,14 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
         lastSkippedSegmentUuid = null
         val currentVideoId = item.id
         if (currentVideoId.isNotEmpty() && !item.isShort && AppSettings.sponsorBlockEnabled.value) {
+            // On songs, intro/outro/self-promo skips would cut real music: only skip the non-music parts.
+            val song = musicSession || item.contentType == MediaContentType.MUSIC_TRACK
             sponsorJob = serviceScope.launch {
-                sponsorSegments = com.nexusstream.app.data.SponsorBlockApi.fetch(currentVideoId).getOrDefault(emptyList())
+                sponsorSegments = if (song) {
+                    com.nexusstream.app.data.SponsorBlockApi.fetch(currentVideoId, com.nexusstream.app.data.SponsorBlockApi.MUSIC_CATEGORIES)
+                } else {
+                    com.nexusstream.app.data.SponsorBlockApi.fetch(currentVideoId)
+                }.getOrDefault(emptyList())
             }
         }
         currentMode = if (startInVideoMode) PlaybackMode.VIDEO else PlaybackMode.AUDIO_ONLY
@@ -1384,9 +1410,14 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
         if (!musicSession || !state.autoplayNext || state.repeatMode != StreamRepeatMode.OFF) return
         if (state.queue.size - state.queueIndex - 1 > RADIO_LOW_WATER) return
         if (radioJob?.isActive == true) return
-        val seed = state.queue.lastOrNull() ?: return
+        launchRadioPage()
+    }
+
+    /** Appends the next page of the music radio (or a new radio seeded by the last track). */
+    private fun launchRadioPage(): Job? {
+        val seed = _playbackState.value.queue.lastOrNull() ?: return null
         val continuation = radioContinuation
-        radioJob = serviceScope.launch {
+        return serviceScope.launch {
             val radio = if (continuation != null) YouTubeRepository.moreRadio(continuation)
             else YouTubeRepository.startRadio(seed)
             radio.onSuccess { page ->
@@ -1396,6 +1427,30 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
                 radioContinuation = page.continuation
                 radioIds.addAll(fresh.map { it.id })
                 if (fresh.isNotEmpty()) _playbackState.value = now.copy(queue = now.queue + fresh)
+            }
+        }.also { radioJob = it }
+    }
+
+    /**
+     * Next was pressed on the last song of a music queue: wait for (or fetch) the next radio page and
+     * move on, or say plainly that the queue has ended instead of doing nothing.
+     */
+    private fun skipPastEndOfMusicQueue() {
+        if (endOfQueueJob?.isActive == true) return
+        val lastId = _playbackState.value.currentItem?.id
+        endOfQueueJob = serviceScope.launch {
+            val pending = radioJob?.takeIf { it.isActive } ?: launchRadioPage()
+            pending?.join()
+            val now = _playbackState.value
+            if (now.currentItem?.id != lastId) return@launch
+            val next = now.queueIndex + 1
+            if (next in now.queue.indices) {
+                _playbackState.value = now.copy(queueIndex = next)
+                loadTrack(now.queue[next], currentMode == PlaybackMode.VIDEO)
+            } else {
+                runCatching {
+                    android.widget.Toast.makeText(this@MediaPlaybackService, "End of queue", android.widget.Toast.LENGTH_SHORT).show()
+                }
             }
         }
     }
@@ -1408,6 +1463,8 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
     /** Stops playback, clears the queue and removes the notification (the "close video" action). */
     fun closePlayback() {
         saveCurrentPosition()
+        // Closed on purpose: a headset button later must not bring it back.
+        runCatching { com.nexusstream.app.data.ModeMemory.clear(com.nexusstream.app.data.ModeMemory.RESUME) }
         reportWatchtimeOfCurrent()
         loadJob?.cancel()
         retryJob?.cancel()
@@ -1464,6 +1521,9 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
                 currentState.queueIndex + 1
             } else if (currentState.repeatMode == StreamRepeatMode.ALL) {
                 0
+            } else if (musicSession) {
+                skipPastEndOfMusicQueue()
+                return
             } else {
                 // Queue exhausted: continue with a related video if autoplay is on.
                 val upNext = autoplayQueue.firstOrNull { rel -> queue.none { it.id == rel.id } }
@@ -1566,7 +1626,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
             player.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE &&
             (player.playbackState == Player.STATE_READY || player.playbackState == Player.STATE_BUFFERING)
         if (playing != _playbackState.value.isPlaying) {
-            if (!playing && player.playbackState != Player.STATE_ENDED) saveCurrentPosition()
+            if (!playing && player.playbackState != Player.STATE_ENDED) savePlace()
             _playbackState.value = _playbackState.value.copy(isPlaying = playing)
             updateForegroundNotification()
         }
@@ -1674,14 +1734,15 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
         // A runtime failure while captions are on: play on without them rather than failing the
         // whole video (captions are the one optional part every stream fallback carries along).
         val captionItem = _playbackState.value.currentItem
+        val captionResolved = currentResolved
         if (error.errorCode == PlaybackException.ERROR_CODE_FAILED_RUNTIME_CHECK && captionItem != null &&
-            _playbackState.value.selectedSubtitleTag != null && captionsFailedFor != captionItem.id && currentResolved != null
+            _playbackState.value.selectedSubtitleTag != null && captionsFailedFor != captionItem.id && captionResolved != null
         ) {
             Log.w(TAG, "Playback failed with captions on (${cause?.message}); continuing without captions.")
             captionsFailedFor = captionItem.id
             val metadata = MediaMetadata.Builder().setTitle(captionItem.title).setArtist(captionItem.artistOrChannel)
                 .setDisplayTitle(captionItem.title).build()
-            applyResolved(captionItem, currentResolved!!, metadata, exoPlayer.currentPosition, playWhenReady = true)
+            applyResolved(captionItem, captionResolved, metadata, exoPlayer.currentPosition, playWhenReady = true)
             return
         }
 
@@ -1772,7 +1833,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
                 try {
                     if (::exoPlayer.isInitialized && exoPlayer.isPlaying) {
                         // Every 10 s, so the place is kept even if the app is killed mid-video.
-                        if (++ticks % 25 == 0) saveCurrentPosition()
+                        if (++ticks % 25 == 0) savePlace()
                         val currentPos = exoPlayer.currentPosition.coerceAtLeast(0L)
                         val bufferedPos = exoPlayer.bufferedPosition.coerceAtLeast(0L)
                         if (AppSettings.sponsorBlockEnabled.value && sponsorSegments.isNotEmpty()) {
@@ -1942,7 +2003,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
     override fun onTaskRemoved(rootIntent: Intent?) {
         val playing = ::exoPlayer.isInitialized && exoPlayer.playWhenReady && exoPlayer.mediaItemCount > 0
         if (!playing) {
-            saveCurrentPosition()
+            savePlace()
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
@@ -1950,6 +2011,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
     }
 
     override fun onDestroy() {
+        runCatching { savePlace() }
         unregisterBecomingNoisyReceiver()
         networkCallback?.let { cb ->
             runCatching { (getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager).unregisterNetworkCallback(cb) }

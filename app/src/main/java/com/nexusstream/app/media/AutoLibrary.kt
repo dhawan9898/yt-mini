@@ -41,8 +41,48 @@ internal class AutoLibrary(
         session: MediaLibrarySession,
         browser: MediaSession.ControllerInfo,
         params: MediaLibraryService.LibraryParams?
-    ): ListenableFuture<LibraryResult<MediaItem>> =
-        Futures.immediateFuture(LibraryResult.ofItem(folder(ROOT, "yt-mini"), params))
+    ): ListenableFuture<LibraryResult<MediaItem>> {
+        // Android's media controls ask for the "recent" root to offer resuming after a restart.
+        if (params?.isRecent == true) {
+            LibraryRepository.init(service)
+            if (resumeSnapshot() == null) {
+                return Futures.immediateFuture(LibraryResult.ofError(androidx.media3.session.SessionError.ERROR_NOT_SUPPORTED))
+            }
+            return Futures.immediateFuture(LibraryResult.ofItem(folder(RECENT, "Recent"), params))
+        }
+        return Futures.immediateFuture(LibraryResult.ofItem(folder(ROOT, "yt-mini"), params))
+    }
+
+    /** The queue the service last played (kept across the process being killed), if any. */
+    private fun resumeSnapshot(): com.nexusstream.app.data.ModeMemory.Snapshot? =
+        runCatching { com.nexusstream.app.data.ModeMemory.load(com.nexusstream.app.data.ModeMemory.RESUME) }.getOrNull()
+            ?.takeIf { it.item != null }
+
+    /** Set when a resumption was offered: playing its track restores the queue, position and mode. */
+    @Volatile private var pendingResume: com.nexusstream.app.data.ModeMemory.Snapshot? = null
+
+    private fun offerResume(snapshot: com.nexusstream.app.data.ModeMemory.Snapshot) {
+        snapshot.queue.forEach { known[it.id] = it }
+        snapshot.item?.let { parentOf[it.id] = snapshot.queue }
+        pendingResume = snapshot
+    }
+
+    /**
+     * A headset / Bluetooth play button or Android's media controls after the app was killed:
+     * hand back the last queue, which [play] gives to the service's own queue.
+     */
+    override fun onPlaybackResumption(
+        mediaSession: MediaSession,
+        controller: MediaSession.ControllerInfo
+    ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+        LibraryRepository.init(service)
+        val snapshot = resumeSnapshot()
+            ?: return Futures.immediateFailedFuture(UnsupportedOperationException("Nothing to resume"))
+        offerResume(snapshot)
+        return Futures.immediateFuture(
+            MediaSession.MediaItemsWithStartPosition(serve(snapshot.queue), snapshot.index, snapshot.positionMs)
+        )
+    }
 
     override fun onGetItem(
         session: MediaLibrarySession,
@@ -64,6 +104,10 @@ internal class AutoLibrary(
         LibraryRepository.init(service)
         val children: List<MediaItem> = when {
             parentId == ROOT -> folders()
+            parentId == RECENT -> resumeSnapshot()?.let { snapshot ->
+                offerResume(snapshot)
+                serve(listOfNotNull(snapshot.item))
+            } ?: emptyList()
             parentId == PLAYLISTS -> LibraryRepository.playlists.value.map { folder("$PLAYLIST_PREFIX${it.id}", it.name) }
             else -> serve(itemsFor(parentId))
         }
@@ -139,6 +183,14 @@ internal class AutoLibrary(
         val models = ids.mapNotNull { known[it] }
         if (models.isEmpty()) return false
         val first = models[startIndex.coerceIn(0, models.size - 1)]
+        val resume = pendingResume?.takeIf { it.item?.id == first.id }
+        pendingResume = null
+        if (resume != null) {
+            android.os.Handler(Looper.getMainLooper()).post {
+                service.playQueue(resume.queue, resume.index, startInVideoMode = resume.video, resumeAtMs = resume.positionMs)
+            }
+            return true
+        }
         val list = if (models.size == 1) parentOf[first.id] ?: models else models
         val start = list.indexOfFirst { it.id == first.id }.coerceAtLeast(0)
         android.os.Handler(Looper.getMainLooper()).post { service.playQueue(list, start) }
@@ -280,6 +332,7 @@ internal class AutoLibrary(
 
     companion object {
         const val ROOT = "root"
+        const val RECENT = "recent"
         const val LIKED = "liked"
         const val DOWNLOADS = "downloads"
         const val HISTORY = "history"

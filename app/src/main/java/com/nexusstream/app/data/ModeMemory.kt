@@ -13,6 +13,11 @@ import org.json.JSONObject
 object ModeMemory {
     const val YOUTUBE = "youtube"
     const val MUSIC = "music"
+    /**
+     * Kept by the playback service itself (whichever app it was playing for), so a headset button,
+     * Android's media controls or the car can pick up the queue after the app was killed.
+     */
+    const val RESUME = "resume"
     private const val MAX_QUEUE = 60
     private const val BEFORE_CURRENT = 10
 
