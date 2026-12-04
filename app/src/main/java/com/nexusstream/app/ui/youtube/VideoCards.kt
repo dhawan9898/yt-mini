@@ -5,6 +5,8 @@ import androidx.compose.ui.draw.drawBehind
 import com.nexusstream.app.ui.theme.GlassIconButton as IconButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -81,6 +83,9 @@ internal fun YouTubeVideoCard(
     var showMenu by remember { mutableStateOf(false) }
     // The whole card is the tap target, but only the picture bounces; the text stays still.
     val press = remember { MutableInteractionSource() }
+    // Where the picture is on screen (a plain holder, so scrolling doesn't recompose the card):
+    // the player grows out of it when the card is tapped.
+    val thumbBounds = remember { arrayOfNulls<androidx.compose.ui.geometry.Rect>(1) }
 
     Column(
         modifier = modifier
@@ -91,11 +96,14 @@ internal fun YouTubeVideoCard(
                 onClickLabel = "Play ${item.title}",
                 onClick = {
                     InlinePreview.handOff(item)
+                    com.nexusstream.app.ui.components.PlayerOrigin.set(thumbBounds[0])
                     onClick()
                 }
             )
     ) {
-        Thumbnail(item, inset, press = press, previewing = previewing)
+        Box(Modifier.onGloballyPositioned { thumbBounds[0] = it.boundsInRoot() }) {
+            Thumbnail(item, inset, press = press, previewing = previewing)
+        }
 
         Row(
             modifier = Modifier

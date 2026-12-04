@@ -1,13 +1,24 @@
-# Baseline profile: tells ART to precompile the app's startup path at install time.
-# Hand-written (not generated from a benchmark run), so it is deliberately small and uses only
-# plain class / method entries.
-Lcom/nexusstream/app/MainActivity;
-HSPLcom/nexusstream/app/MainActivity;-><init>()V
-HSPLcom/nexusstream/app/MainActivity;->onCreate(Landroid/os/Bundle;)V
-Lcom/nexusstream/app/ui/NexusAppKt;
-Lcom/nexusstream/app/ui/theme/ThemeState;
-Lcom/nexusstream/app/ui/components/OriginalColors;
-Lcom/nexusstream/app/data/LibraryRepository;
-Lcom/nexusstream/app/data/AppSettings;
-Lcom/nexusstream/app/data/YouTubeRepository;
-Lcom/nexusstream/app/media/MediaPlaybackService;
+# Baseline profile: tells ART which code to compile ahead of time at install, so the first
+# launches after each update (every push to main installs one) start and scroll without waiting
+# for the JIT. Compose, Material 3 and the other AndroidX libraries ship their own profiles, which
+# the build merges in; this file covers the app's own code and the libraries that ship none.
+#
+# Wildcard rules (expanded by the build against the dex): H = hot, S = run at startup,
+# P = run after startup. The app is small enough (~35k lines) to precompile all of its own code.
+
+# The app: every class loaded early, every method compiled.
+Lcom/nexusstream/app/**;
+HSPLcom/nexusstream/app/**->**(**)**
+
+# Liquid glass blur on every screen, and thumbnails on every list.
+Ldev/chrisbanes/haze/**;
+HSPLdev/chrisbanes/haze/**->**(**)**
+Lcoil/**;
+HSPLcoil/**->**(**)**
+
+# The player starts with the first video or song.
+HSPLandroidx/media3/exoplayer/ExoPlayerImpl;->**(**)**
+HSPLandroidx/media3/exoplayer/ExoPlayerImplInternal;->**(**)**
+HSPLandroidx/media3/exoplayer/source/ProgressiveMediaPeriod;->**(**)**
+HSPLandroidx/media3/exoplayer/dash/**->**(**)**
+HSPLandroidx/media3/session/MediaSessionImpl;->**(**)**

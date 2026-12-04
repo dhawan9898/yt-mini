@@ -72,10 +72,10 @@ class ScreensScreenshotTest {
         )
     }
 
-    private fun theme(dark: Boolean, clear: Boolean = true) {
+    private fun theme(dark: Boolean, clear: Boolean = true, fontScale: Float = 1f) {
         // The app follows the phone's theme: render on a phone in night or day mode.
         paparazzi.unsafeUpdateConfig(
-            DeviceConfig.PIXEL_6.copy(softButtons = false, nightMode = if (dark) com.android.resources.NightMode.NIGHT else com.android.resources.NightMode.NOTNIGHT)
+            DeviceConfig.PIXEL_6.copy(softButtons = false, fontScale = fontScale, nightMode = if (dark) com.android.resources.NightMode.NIGHT else com.android.resources.NightMode.NOTNIGHT)
         )
         ThemeState.palette = if (dark) DarkPalette else LightPalette
         ThemeState.clearGlass = clear
@@ -99,6 +99,10 @@ class ScreensScreenshotTest {
 
     @Test fun feedCardsDark() { theme(dark = true); snap { Feed() } }
     @Test fun feedCardsLight() { theme(dark = false); snap { Feed() } }
+
+    // Large text (Settings > Display > Font size): titles wrap and nothing overlaps or is cut off.
+    @Test fun feedCardsFont130() { theme(dark = true, fontScale = 1.3f); snap { Feed() } }
+    @Test fun feedCardsFont200() { theme(dark = true, fontScale = 2.0f); snap { Feed() } }
 
     @Test fun emptyAndErrorDark() {
         theme(dark = true)
