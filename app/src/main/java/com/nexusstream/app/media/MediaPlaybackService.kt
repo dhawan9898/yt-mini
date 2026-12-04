@@ -58,63 +58,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 /**
- * State representing continuous playback, error conditions, and queue status for Jetpack Compose UI.
- */
-/**
- * Where playback is, published on its own every 400 ms while playing. Kept out of [PlaybackState]
- * so that the many screens collecting the playback state recompose only when something they show
- * changes (item, play/pause, quality...), not 2.5 times a second. Only seek bars, time labels,
- * lyrics and the like read this.
- */
-data class PlaybackPosition(val positionMs: Long = 0L, val bufferedMs: Long = 0L)
-
-data class PlaybackState(
-    val currentItem: MediaItemModel? = null,
-    /**
-     * True while the player is playing or trying to play (buffering with play pressed), like the
-     * play / pause button on YouTube. Use [isBuffering] to tell the two apart.
-     */
-    val isPlaying: Boolean = false,
-    val currentPositionMs: Long = 0L,
-    val bufferedPositionMs: Long = 0L,
-    val durationMs: Long = 0L,
-    val playbackMode: PlaybackMode = PlaybackMode.AUDIO_ONLY,
-    val isBuffering: Boolean = false,
-    /** True while fresh stream URLs are being fetched, before the player has a source. */
-    val isResolving: Boolean = false,
-    /** Video heights (e.g. 1080, 720) offered for the current live item, best first. */
-    val availableVideoHeights: List<Int> = emptyList(),
-    /** Audio bitrates in kbps offered for the current live item, best first. */
-    val availableAudioKbps: List<Int> = emptyList(),
-    val selectedVideoHeight: Int? = null,
-    val selectedAudioKbps: Int? = null,
-    /** Language / audio tracks offered for the current live item (original first). */
-    val availableAudioTracks: List<AudioTrack> = emptyList(),
-    val selectedAudioTrackId: String? = null,
-    val availableSubtitles: List<SubtitleOption> = emptyList(),
-    /** Language tag of the shown captions; null = captions off. */
-    val selectedSubtitleTag: String? = null,
-    /** Language the captions are auto-translated into (null = as published). */
-    val subtitleTranslation: String? = null,
-    val playbackSpeed: Float = 1f,
-    /** Epoch millis when the sleep timer pauses playback; 0 = no timer. */
-    val sleepTimerEndsAtMs: Long = 0L,
-    /** Sleep timer set to "end of video / song": playback stops when the current one finishes. */
-    val sleepAfterTrack: Boolean = false,
-    /** Play a related video automatically when the current one ends. */
-    val autoplayNext: Boolean = true,
-    /** True when the user has not pinned a video / audio quality. */
-    val videoQualityAuto: Boolean = true,
-    val audioQualityAuto: Boolean = true,
-    val queue: List<MediaItemModel> = emptyList(),
-    val queueIndex: Int = 0,
-    val shuffleEnabled: Boolean = false,
-    val repeatMode: StreamRepeatMode = StreamRepeatMode.OFF,
-    val hasError: Boolean = false,
-    val errorMessage: String? = null
-)
-
-/**
  * AndroidX MediaSessionService enabling foreground audio streaming,
  * ad-blocked media pipelines, queue navigation, and error-recovering playback.
  */
@@ -163,9 +106,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
     private var endOfQueueJob: Job? = null
     /** Ids of queue entries that came from radio / autoplay rather than from the user. */
     private val radioIds = HashSet<String>()
-    private var sponsorSegments: List<com.nexusstream.app.data.SponsorSegment> = emptyList()
-    private var sponsorJob: Job? = null
-    private var lastSkippedSegmentUuid: String? = null
+    private val sponsorSkipper by lazy { SponsorSkipper(serviceScope) }
 
     private lateinit var exoPlayer: ExoPlayer
     private lateinit var mediaSession: MediaLibraryService.MediaLibrarySession
@@ -913,20 +854,9 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
             }
         }
         dashActive = false
-        sponsorJob?.cancel()
-        sponsorSegments = emptyList()
-        lastSkippedSegmentUuid = null
-        val currentVideoId = item.id
-        if (currentVideoId.isNotEmpty() && !item.isShort && AppSettings.sponsorBlockEnabled.value) {
-            // On songs, intro/outro/self-promo skips would cut real music: only skip the non-music parts.
-            val song = musicSession || item.contentType == MediaContentType.MUSIC_TRACK
-            sponsorJob = serviceScope.launch {
-                sponsorSegments = if (song) {
-                    com.nexusstream.app.data.SponsorBlockApi.fetch(currentVideoId, com.nexusstream.app.data.SponsorBlockApi.MUSIC_CATEGORIES)
-                } else {
-                    com.nexusstream.app.data.SponsorBlockApi.fetch(currentVideoId)
-                }.getOrDefault(emptyList())
-            }
+        sponsorSkipper.clear()
+        if (item.id.isNotEmpty() && !item.isShort && AppSettings.sponsorBlockEnabled.value) {
+            sponsorSkipper.load(item.id, song = musicSession || item.contentType == MediaContentType.MUSIC_TRACK)
         }
         currentMode = if (startInVideoMode) PlaybackMode.VIDEO else PlaybackMode.AUDIO_ONLY
         applyPlaybackModeTracks(currentMode)
@@ -1849,10 +1779,8 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
                         }
                         val currentPos = exoPlayer.currentPosition.coerceAtLeast(0L)
                         val bufferedPos = exoPlayer.bufferedPosition.coerceAtLeast(0L)
-                        if (AppSettings.sponsorBlockEnabled.value && sponsorSegments.isNotEmpty()) {
-                            val seg = sponsorSegments.firstOrNull { currentPos >= it.startMs && currentPos < it.endMs - 350 }
-                            if (seg != null && seg.uuid != lastSkippedSegmentUuid) {
-                                lastSkippedSegmentUuid = seg.uuid
+                        if (AppSettings.sponsorBlockEnabled.value) {
+                            sponsorSkipper.segmentToSkip(currentPos)?.let { seg ->
                                 Log.i(TAG, "SponsorBlock auto-skipping ${seg.category} (${seg.startMs}ms -> ${seg.endMs}ms)")
                                 exoPlayer.seekTo(seg.endMs)
                             }
@@ -2054,30 +1982,4 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
         }
         super.onDestroy()
     }
-}
-
-/**
- * The renderers, with caption decoding switched on for side-loaded caption files.
- *
- * Captions are added as a separate source (a WebVTT / TTML file next to the streams). Since
- * Media3 1.4 the caption renderer refuses such raw caption samples unless "legacy decoding" is
- * enabled, and it refuses by throwing, which stopped the whole video with FAILED_RUNTIME_CHECK
- * whenever captions were on (only some videos: those that start with captions).
- */
-@OptIn(UnstableApi::class)
-internal class CaptionsRenderersFactory(context: Context) : DefaultRenderersFactory(context) {
-    override fun buildTextRenderers(
-        context: Context,
-        output: androidx.media3.exoplayer.text.TextOutput,
-        outputLooper: android.os.Looper,
-        extensionRendererMode: Int,
-        out: java.util.ArrayList<androidx.media3.exoplayer.Renderer>
-    ) {
-        super.buildTextRenderers(context, output, outputLooper, extensionRendererMode, out)
-        out.filterIsInstance<androidx.media3.exoplayer.text.TextRenderer>().forEach { it.experimentalSetLegacyDecodingEnabled(true) }
-    }
-
-    /** Only the caption renderers, for tests. */
-    internal fun captionRenderers(context: Context, looper: android.os.Looper): List<androidx.media3.exoplayer.Renderer> =
-        java.util.ArrayList<androidx.media3.exoplayer.Renderer>().also { buildTextRenderers(context, { _ -> }, looper, EXTENSION_RENDERER_MODE_OFF, it) }
 }
