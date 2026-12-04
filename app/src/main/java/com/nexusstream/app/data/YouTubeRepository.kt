@@ -421,7 +421,9 @@ object YouTubeRepository {
             key = BuildConfig.YT_API_KEY,
             quotaTracker = QuotaTracker(AppSettings.quotaStore()),
             packageName = BuildConfig.APPLICATION_ID,
-            certSha1 = AppSettings.signingCertSha1
+            certSha1 = AppSettings.signingCertSha1,
+            // Answers survive Android killing the app, so a cold start does not buy them again.
+            persistent = true
         )
         true
     }
@@ -655,16 +657,8 @@ object YouTubeRepository {
                 return@io it
             }
         }
-        // Topics that have an official YouTube category: that category's chart comes first.
-        if (category != "All" && YouTubeApiFallback.categoryIdFor(category) != null && YouTubeDataApi.isAvailable) {
-            runCatching { YouTubeApiFallback.trendingFeed(AppSettings.contentCountry.value, category) }.getOrNull()
-                ?.takeIf { it.items.size >= 8 }?.let {
-                    lastVideoFeed = it.items
-                    feedCache[category] = Cached(System.currentTimeMillis(), it)
-                    return@io it
-                }
-        }
-        // Explore destinations: the topic's own YouTube page.
+        // Explore destinations: the topic's own YouTube page (free). A topic's official chart
+        // (1 unit, kept an hour on disk) is only asked below when this page can't be read.
         YouTubeWeb.exploreDestinations.firstOrNull { it.first == category }?.let { (_, browseId) ->
             runCatching { webFeed(YouTubeWeb.explore(browseId)) }.getOrNull()?.takeIf { it.items.size >= 4 }?.let {
                 lastVideoFeed = it.items
@@ -879,18 +873,46 @@ object YouTubeRepository {
 
     private suspend fun loadShortsFeed(seedChannels: List<String>): Paged<MediaItemModel> {
         // YouTube's own recommendation sequence first, as in the app and the website (personal when
-        // signed in, and started from a short by a channel you follow). The official API's list of
-        // your channels' newest Shorts and a search is only the fallback when that fails.
+        // signed in, and started from a short by a channel you follow). When that fails, your
+        // channels' public Shorts feeds (free), and only then the official API's search (100 units).
         val viaSequence = runCatching { sequenceShortsFeed(seedChannels) }
         viaSequence.getOrNull()?.let { return it }
+        val viaFeeds = runCatching { feedShorts(seedChannels) }.getOrDefault(emptyList())
+        if (viaFeeds.size >= MIN_FREE_SHORTS || (viaFeeds.isNotEmpty() && !YouTubeDataApi.canSearch)) {
+            val paged = withReelSequence(Paged(viaFeeds, null))
+            shortsCache.set(paged)
+            return paged
+        }
         if (YouTubeDataApi.isAvailable) {
-            val viaApi = runCatching { apiShortsFeed(seedChannels) }.getOrNull()
+            val viaApi = runCatching { apiShortsFeed(viaFeeds) }.getOrNull()
             if (viaApi != null && viaApi.items.isNotEmpty()) {
                 shortsCache.set(viaApi)
                 return viaApi
             }
         }
+        if (viaFeeds.isNotEmpty()) return withReelSequence(Paged(viaFeeds, null)).also { shortsCache.set(it) }
         throw viaSequence.exceptionOrNull() ?: IllegalStateException("No Shorts available right now")
+    }
+
+    /** Below this many Shorts from your channels' free feeds, the API search tops the feed up. */
+    private const val MIN_FREE_SHORTS = 8
+
+    /**
+     * The newest Shorts of up to eight of your channels, from each channel's public Shorts feed
+     * (the "UUSH" playlist). Costs no API units, unlike looking them up through the API.
+     */
+    private suspend fun feedShorts(seedChannels: List<String>): List<MediaItemModel> = coroutineScope {
+        val channels = seedChannels.filter { it.isNotBlank() }.distinct().shuffled().take(8)
+        val lists = channels.map { url ->
+            async {
+                runCatching {
+                    val id = FeedParsing.channelId(url) ?: AccountApi.channelId(url) ?: return@runCatching emptyList()
+                    rssItems(FeedParsing.shortsFeedUrl(id), fallbackName = "", avatar = ChannelAvatars.get(url).orEmpty(), channelUrl = url, shorts = true)
+                        .shuffled().take(4)
+                }.getOrDefault(emptyList())
+            }
+        }.awaitAll()
+        interleave(lists).distinctBy { it.id }
     }
 
     private suspend fun sequenceShortsFeed(seedChannels: List<String>): Paged<MediaItemModel> {
@@ -929,9 +951,8 @@ object YouTubeRepository {
         }
     }
 
-    private fun apiShortsFeed(seedChannels: List<String>): Paged<MediaItemModel> {
-        val mine = seedChannels.filter { it.isNotBlank() }.distinct().shuffled().take(3)
-            .flatMap { runCatching { YouTubeApiFallback.channelShorts(it) }.getOrDefault(emptyList()) }
+    /** The official search for Shorts (100 units a page), with [mine] (from the free feeds) mixed in. */
+    private fun apiShortsFeed(mine: List<MediaItemModel>): Paged<MediaItemModel> {
         val search = if (YouTubeDataApi.canSearch) runCatching { YouTubeApiFallback.shortsSearch(AppSettings.contentCountry.value) }.getOrNull() else null
         val base = search?.items.orEmpty().shuffled()
         val items = mixIn(base, mine, every = 5).distinctBy { it.id }
@@ -1156,17 +1177,6 @@ object YouTubeRepository {
     /** Autocomplete suggestions for a partially typed query. */
     suspend fun suggestions(query: String): Result<List<String>> = io {
         youtube.suggestionExtractor.suggestionList(query).orEmpty()
-    }
-
-    /**
-     * Just a channel's picture (1 API unit, or one channel page when scraping), for cards and the
-     * watch page when the feed that listed a video did not include it.
-     */
-    suspend fun channelAvatar(channelUrl: String): Result<String> = io {
-        apiFirst(
-            api = { YouTubeApiFallback.channelAvatar(channelUrl)?.takeIf { it.isNotEmpty() } },
-            scrape = { bestImage(ChannelInfo.getInfo(youtube, channelUrl).avatars) }
-        )
     }
 
     /**
@@ -1996,8 +2006,11 @@ object YouTubeRepository {
         return rssItems(FeedParsing.feedUrl(channelId), sub.name, sub.avatarUrl, sub.channelUrl)
     }
 
-    /** The videos of a public YouTube feed (a channel's or a playlist's), Shorts left out by title. */
-    private fun rssItems(feedUrl: String, fallbackName: String, avatar: String, channelUrl: String): List<MediaItemModel> {
+    /**
+     * The videos of a public YouTube feed (a channel's or a playlist's), Shorts left out by title,
+     * or with [shorts] the entries of a Shorts feed, marked as Shorts.
+     */
+    private fun rssItems(feedUrl: String, fallbackName: String, avatar: String, channelUrl: String, shorts: Boolean = false): List<MediaItemModel> {
         val request = okhttp3.Request.Builder()
             .url(feedUrl)
             .header("User-Agent", NewPipeDownloader.USER_AGENT)
@@ -2008,8 +2021,8 @@ object YouTubeRepository {
         }
         val now = System.currentTimeMillis()
         return FeedParsing.parseFeed(xml)
-            .filter { !it.title.contains("#shorts", ignoreCase = true) }
-            .take(10)
+            .filter { shorts || !it.title.contains("#shorts", ignoreCase = true) }
+            .take(if (shorts) 15 else 10)
             .map { entry ->
                 val (primary, secondary) = colorsFor(entry.videoId)
                 MediaItemModel(
@@ -2029,7 +2042,7 @@ object YouTubeRepository {
                     sourceUrl = "https://www.youtube.com/watch?v=${entry.videoId}",
                     channelUrl = channelUrl,
                     publishedAtMs = entry.publishedAtMs
-                )
+                ).let { if (shorts) it.copy(isShort = true, artworkUrl = "https://i.ytimg.com/vi/${entry.videoId}/oar2.jpg") else it }
             }
     }
 

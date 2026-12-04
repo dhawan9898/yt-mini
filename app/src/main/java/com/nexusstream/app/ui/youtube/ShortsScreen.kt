@@ -356,7 +356,7 @@ private fun ShortPage(
     LaunchedEffect(item0.id, isActive) {
         if (isActive && stats == null && com.nexusstream.app.data.YouTubeDataApi.isAvailable) {
             stats = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                runCatching { com.nexusstream.app.data.YouTubeDataApi.videos(listOf(item0.id)).firstOrNull() }.getOrNull()
+                runCatching { com.nexusstream.app.data.YouTubeDataApi.videos(listOf(item0.id), com.nexusstream.app.data.YouTubeDataApi.Feature.SHORTS).firstOrNull() }.getOrNull()
             }
             stats?.let { s ->
                 if (item.title.isBlank()) item = item.copy(title = s.title, artistOrChannel = s.channelTitle)

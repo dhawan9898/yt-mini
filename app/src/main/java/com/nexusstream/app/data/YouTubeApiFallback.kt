@@ -33,11 +33,59 @@ internal object YouTubeApiFallback {
 
     private fun compact(n: Long): String = if (n >= 0) YouTubeRepository.formatCount(n) else ""
 
-    /** Channel avatars by channel id, filled one batch per page (1 unit) so cards can show the channel icon. */
+    /**
+     * Channel avatars by channel id, filled one batch per page (1 unit) so cards can show the
+     * channel icon. Kept on disk for a week (when the API keeps answers on disk), so a cold start
+     * does not buy the same pictures again.
+     */
     private val avatarCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val avatarTimes = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    @Volatile private var avatarsLoaded = false
+    private const val AVATARS_KEY = "yapi_avatars"
+    private const val AVATARS_MAX = 2_000
+
+    /** Loads the pictures saved by an earlier run (once). */
+    private fun loadAvatars() {
+        if (avatarsLoaded) return
+        avatarsLoaded = true
+        if (!YouTubeDataApi.isPersistent) return
+        val text = DiskCache.read(AVATARS_KEY, YouTubeDataApi.CHANNEL_CACHE_TTL_MS) ?: return
+        val now = System.currentTimeMillis()
+        runCatching {
+            val json = org.json.JSONObject(text)
+            json.keys().forEach { id ->
+                val row = json.optJSONArray(id) ?: return@forEach
+                val url = row.optString(0)
+                val at = row.optLong(1)
+                if (url.isNotEmpty() && now - at < YouTubeDataApi.CHANNEL_CACHE_TTL_MS) {
+                    avatarCache.putIfAbsent(id, url)
+                    avatarTimes.putIfAbsent(id, at)
+                }
+            }
+        }
+    }
+
+    private fun rememberAvatars(channels: List<YouTubeDataApi.Channel>) {
+        val now = System.currentTimeMillis()
+        var changed = false
+        channels.forEach {
+            if (it.avatarUrl.isNotEmpty()) {
+                avatarCache[it.id] = it.avatarUrl
+                avatarTimes[it.id] = now
+                changed = true
+            }
+        }
+        if (!changed || !YouTubeDataApi.isPersistent) return
+        val json = org.json.JSONObject()
+        avatarTimes.entries.sortedByDescending { it.value }.take(AVATARS_MAX).forEach { (id, at) ->
+            avatarCache[id]?.let { json.put(id, org.json.JSONArray().put(it).put(at)) }
+        }
+        DiskCache.write(AVATARS_KEY, json.toString())
+    }
 
     /** Fetches the avatars of the channels behind [items] (videos or search hits) that are not known yet. */
     private fun prefetchAvatars(items: List<*>) {
+        loadAvatars()
         val ids = items.mapNotNull {
             when (it) {
                 is YouTubeDataApi.Video -> it.channelId
@@ -46,7 +94,7 @@ internal object YouTubeApiFallback {
             }
         }.filter { it.isNotEmpty() && !avatarCache.containsKey(it) }.distinct().take(50)
         if (ids.isEmpty()) return
-        runCatching { YouTubeDataApi.channels(ids) }.getOrNull()?.forEach { if (it.avatarUrl.isNotEmpty()) avatarCache[it.id] = it.avatarUrl }
+        runCatching { YouTubeDataApi.channels(ids, YouTubeDataApi.Feature.PICTURES) }.getOrNull()?.let { rememberAvatars(it) }
     }
 
     fun toModel(v: YouTubeDataApi.Video, channelAvatar: String = avatarCache[v.channelId].orEmpty(), now: Long = System.currentTimeMillis()): MediaItemModel {
@@ -130,21 +178,21 @@ internal object YouTubeApiFallback {
 
     private fun asShort(v: YouTubeDataApi.Video, avatar: String = ""): MediaItemModel = toModel(v, avatar).copy(isShort = true)
 
-    private fun channelFromUrl(channelUrl: String): YouTubeDataApi.Channel? {
+    private fun channelFromUrl(channelUrl: String, feature: YouTubeDataApi.Feature = YouTubeDataApi.Feature.CHANNEL): YouTubeDataApi.Channel? {
         val id = CHANNEL_ID.find(channelUrl)?.groupValues?.get(1)
         val handle = HANDLE.find(channelUrl)?.groupValues?.get(1)
         return when {
-            id != null -> YouTubeDataApi.channelById(id)
-            handle != null -> YouTubeDataApi.channelByHandle(handle)
+            id != null -> YouTubeDataApi.channelById(id, feature)
+            handle != null -> YouTubeDataApi.channelByHandle(handle, feature)
             else -> null
         }
     }
 
     /** A channel's newest regular videos (2 units), for the personal part of Home. */
     fun channelRecent(channelUrl: String, take: Int = 4): List<MediaItemModel> {
-        val channel = channelFromUrl(channelUrl) ?: return emptyList()
+        val channel = channelFromUrl(channelUrl, YouTubeDataApi.Feature.HOME) ?: return emptyList()
         if (channel.uploadsPlaylistId.isEmpty()) return emptyList()
-        return YouTubeDataApi.playlistVideos(channel.uploadsPlaylistId, max = 15).items
+        return YouTubeDataApi.playlistVideos(channel.uploadsPlaylistId, max = 15, feature = YouTubeDataApi.Feature.HOME).items
             .filter { isRegularVideo(it) }.take(take).map { toModel(it, channel.avatarUrl) }
     }
 
@@ -169,26 +217,13 @@ internal object YouTubeApiFallback {
         }
     }
 
-    /** The newest Shorts from one channel's uploads (2 units). */
-    fun channelShorts(channelUrl: String, take: Int = 1): List<MediaItemModel> {
-        val id = CHANNEL_ID.find(channelUrl)?.groupValues?.get(1)
-        val handle = HANDLE.find(channelUrl)?.groupValues?.get(1)
-        val channel = when {
-            id != null -> YouTubeDataApi.channelById(id)
-            handle != null -> YouTubeDataApi.channelByHandle(handle)
-            else -> null
-        } ?: return emptyList()
-        if (channel.uploadsPlaylistId.isEmpty()) return emptyList()
-        return YouTubeDataApi.playlistVideos(channel.uploadsPlaylistId, max = 30).items
-            .filter { isShortVideo(it) }.take(take).map { asShort(it, channel.avatarUrl) }
-    }
-
     /** Shorts found by the official search (100 units): pageable, cached for half an hour. */
     fun shortsSearch(region: String): Paged<MediaItemModel> {
         val kinds = listOf(YouTubeDataApi.SearchKind.VIDEO)
-        val first = YouTubeDataApi.search("#shorts", kinds, region = region, max = 50, videoDuration = "short")
+        val shorts = YouTubeDataApi.Feature.SHORTS
+        val first = YouTubeDataApi.search("#shorts", kinds, region = region, max = 50, videoDuration = "short", feature = shorts)
         return pagedFrom(first, { hit -> (hit as? YouTubeDataApi.SearchHit.VideoHit)?.video?.takeIf { isShortVideo(it) }?.let { asShort(it) } }) { token ->
-            YouTubeDataApi.search("#shorts", kinds, pageToken = token, region = region, max = 50, videoDuration = "short")
+            YouTubeDataApi.search("#shorts", kinds, pageToken = token, region = region, max = 50, videoDuration = "short", feature = shorts)
         }
     }
 
@@ -203,32 +238,24 @@ internal object YouTubeApiFallback {
         return video
     }
 
-    /** A channel's picture by its /channel/UC... URL (cached; 1 unit when not known yet). Null for other URLs. */
-    fun channelAvatar(channelUrl: String): String? {
-        val id = CHANNEL_ID.find(channelUrl)?.groupValues?.get(1) ?: return null
-        avatarCache[id]?.let { return it }
-        val avatar = YouTubeDataApi.channels(listOf(id)).firstOrNull()?.avatarUrl.orEmpty()
-        if (avatar.isNotEmpty()) avatarCache[id] = avatar
-        return avatar
-    }
-
     /**
      * Pictures of the `/channel/UC...` channels among [channelUrls] (url to picture), cached ones
      * free and the rest 50 per unit. Other urls (handles) are left out.
      */
     fun channelAvatars(channelUrls: List<String>): Map<String, String> {
+        loadAvatars()
         val idByUrl = channelUrls.mapNotNull { url -> CHANNEL_ID.find(url)?.groupValues?.get(1)?.let { url to it } }
         val missing = idByUrl.map { it.second }.filter { !avatarCache.containsKey(it) }.distinct()
         missing.chunked(50).forEach { batch ->
-            YouTubeDataApi.channels(batch).forEach { if (it.avatarUrl.isNotEmpty()) avatarCache[it.id] = it.avatarUrl }
+            rememberAvatars(YouTubeDataApi.channels(batch, YouTubeDataApi.Feature.PICTURES))
         }
         return idByUrl.mapNotNull { (url, id) -> avatarCache[id]?.takeIf { it.isNotEmpty() }?.let { url to it } }.toMap()
     }
 
     fun details(v: YouTubeDataApi.Video, now: Long = System.currentTimeMillis()): VideoDetails {
         // One lookup gives both the subscriber count and the channel picture for the row under the video.
-        val channel = runCatching { YouTubeDataApi.channels(listOf(v.channelId)).firstOrNull() }.getOrNull()
-        channel?.avatarUrl?.takeIf { it.isNotEmpty() }?.let { avatarCache[v.channelId] = it }
+        val channel = runCatching { YouTubeDataApi.channels(listOf(v.channelId), YouTubeDataApi.Feature.VIDEO).firstOrNull() }.getOrNull()
+        channel?.let { rememberAvatars(listOf(it)) }
         val subscribers = channel?.subscriberCount ?: -1L
         return VideoDetails(
             channelAvatarUrl = channel?.avatarUrl.orEmpty(),
@@ -251,7 +278,7 @@ internal object YouTubeApiFallback {
     fun moreFromChannel(v: YouTubeDataApi.Video, limit: Int = 12, now: Long = System.currentTimeMillis()): List<MediaItemModel> {
         if (v.channelId.length < 3 || !v.channelId.startsWith("UC")) return emptyList()
         val uploads = "UU" + v.channelId.substring(2)
-        val items = YouTubeDataApi.playlistVideos(uploads, max = 20).items
+        val items = YouTubeDataApi.playlistVideos(uploads, max = 20, feature = YouTubeDataApi.Feature.VIDEO).items
         prefetchAvatars(items)
         return items
             .filter { it.id != v.id && isRegularVideo(it) }
@@ -315,7 +342,7 @@ internal object YouTubeApiFallback {
     fun comments(videoId: String, newest: Boolean, now: Long = System.currentTimeMillis()): CommentsPage {
         val order = if (newest) YouTubeDataApi.CommentOrder.NEWEST else YouTubeDataApi.CommentOrder.TOP
         val first = YouTubeDataApi.comments(videoId, order)
-        val total = runCatching { YouTubeDataApi.videos(listOf(videoId)).firstOrNull()?.commentCount }.getOrNull() ?: -1L
+        val total = runCatching { YouTubeDataApi.videos(listOf(videoId), YouTubeDataApi.Feature.COMMENTS).firstOrNull()?.commentCount }.getOrNull() ?: -1L
         return CommentsPage(
             totalCount = if (total >= 0) total.coerceAtMost(Int.MAX_VALUE.toLong()).toInt() else first.items.size,
             paged = pagedFrom(first, { c -> toComment(c, now) }) { token -> YouTubeDataApi.comments(videoId, order, token) }
