@@ -7,9 +7,13 @@ import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
 
 /**
@@ -25,7 +29,10 @@ import java.util.concurrent.TimeUnit
  * `search` costs 100, nearly everything else 1. [QuotaTracker] keeps a persisted count, lets
  * expensive calls use only part of the day (so searches cannot starve the cheap calls that
  * every screen needs) and refuses calls once the budget is spent - the caller then falls back
- * to scraping. Responses are cached for the same reason.
+ * to scraping. Responses are cached for the same reason: in memory, and on disk once the app has
+ * switched that on, so an answer bought before Android killed the app is not bought again. Two
+ * callers asking for the same thing at once share one request, and a request Google answered
+ * with an error is not repeated for a while.
  *
  * All functions block; call them from an IO dispatcher. Failures throw [YouTubeApiException].
  */
@@ -94,13 +101,38 @@ object YouTubeDataApi {
     enum class SearchKind(val apiValue: String) { VIDEO("video"), CHANNEL("channel"), PLAYLIST("playlist") }
     enum class CommentOrder(val apiValue: String) { TOP("relevance"), NEWEST("time") }
 
+    /**
+     * What a call is for, so Settings can show where the day's units went. [essential] calls
+     * (the pages you opened) may use the units [QuotaTracker.reserve] keeps back; the others
+     * (charts, pictures, Shorts extras) stop a little earlier so they can never starve them.
+     */
+    enum class Feature(val label: String, val essential: Boolean) {
+        HOME("Home", false),
+        SEARCH("Search", true),
+        SHORTS("Shorts", false),
+        VIDEO("Watch page", true),
+        CHANNEL("Channel pages", true),
+        PICTURES("Channel pictures", false),
+        PLAYLIST("Playlists", true),
+        COMMENTS("Comments", true)
+    }
+
     // ------------------------------------------------------------------ configuration
 
     private const val BASE_URL = "https://www.googleapis.com/youtube/v3/"
     private const val CACHE_TTL_MS = 15 * 60_000L
     private const val SEARCH_CACHE_TTL_MS = 30 * 60_000L
+    /** Charts change slowly; a cold start within the hour reuses the last one. */
+    internal const val CHART_CACHE_TTL_MS = 60 * 60_000L
+    private const val VIDEO_CACHE_TTL_MS = 60 * 60_000L
+    private const val PLAYLIST_CACHE_TTL_MS = 60 * 60_000L
+    /** Channel names, pictures and banners hardly change. */
+    internal const val CHANNEL_CACHE_TTL_MS = 7 * 24 * 60 * 60_000L
+    /** A request Google answered with an error is not paid for again for this long. */
+    internal const val FAILURE_TTL_MS = 10 * 60_000L
     private const val CACHE_MAX_ENTRIES = 60
     private const val MAX_ATTEMPTS = 3
+    private const val DISK_PREFIX = "yapi_"
 
     @Volatile private var apiKey: String = ""
     @Volatile private var baseUrl: String = BASE_URL
@@ -109,6 +141,10 @@ object YouTubeDataApi {
     @Volatile private var disabledReason: String? = null
     @Volatile private var quota: QuotaTracker = QuotaTracker()
     @Volatile private var sleeper: (Long) -> Unit = { Thread.sleep(it) }
+    /** Keep answers in [DiskCache] too (the app turns it on; tests leave it off unless they ask). */
+    @Volatile private var persist: Boolean = false
+    /** Ask Google for only the fields the parsers read; switched off if Google ever rejects them. */
+    @Volatile private var useFields: Boolean = true
 
     private var client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
@@ -121,32 +157,49 @@ object YouTubeDataApi {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CacheEntry>?): Boolean = size > CACHE_MAX_ENTRIES
     }
 
+    /** Requests being fetched right now, so a second caller waits for the same answer. */
+    private val inFlight = ConcurrentHashMap<String, CompletableFuture<JSONObject>>()
+
+    private class Failure(val at: Long, val error: YouTubeApiException)
+    private val failures = ConcurrentHashMap<String, Failure>()
+
     /**
      * Sets the key and the quota counter. [packageName] / [certSha1] are sent as the
      * `X-Android-Package` / `X-Android-Cert` headers, which is what lets the key be restricted to
      * this app in the Google Cloud console (an unrestricted key in an APK can be copied).
      * An empty [key] leaves the API switched off; everything then keeps using the extractor.
+     * [persistent] keeps answers in [DiskCache] as well, so they survive the app being killed.
      */
     fun configure(
         key: String,
         quotaTracker: QuotaTracker = QuotaTracker(),
         packageName: String = "",
-        certSha1: String = ""
+        certSha1: String = "",
+        persistent: Boolean = false
     ) {
         apiKey = key.trim()
         quota = quotaTracker
         androidPackage = packageName
         androidCertSha1 = certSha1
         disabledReason = null
+        persist = persistent
+        useFields = true
         synchronized(cache) { cache.clear() }
+        failures.clear()
     }
 
     /** For tests: another server, client and a sleep that does not sleep. */
-    internal fun configureForTest(key: String, base: String, quotaTracker: QuotaTracker, http: OkHttpClient? = null) {
-        configure(key, quotaTracker)
+    internal fun configureForTest(key: String, base: String, quotaTracker: QuotaTracker, http: OkHttpClient? = null, persistent: Boolean = false) {
+        configure(key, quotaTracker, persistent = persistent)
         baseUrl = base
         sleeper = { }
         if (http != null) client = http
+    }
+
+    /** For tests: forget the in-memory answers (as a cold start does), keeping the disk ones. */
+    internal fun clearMemoryForTest() {
+        synchronized(cache) { cache.clear() }
+        failures.clear()
     }
 
     /** True when a key is set, it has not been rejected, and some of today's quota is left. */
@@ -155,6 +208,9 @@ object YouTubeDataApi {
 
     val quotaRemaining: Int get() = quota.remaining()
 
+    /** True when answers are also kept on disk (see [configure]). */
+    internal val isPersistent: Boolean get() = persist
+
     /** True when the build has a key at all. */
     val isConfigured: Boolean get() = apiKey.isNotEmpty()
 
@@ -162,8 +218,15 @@ object YouTubeDataApi {
     val quotaUsed: Int get() = quota.used()
     val quotaLimit: Int get() = quota.dailyLimit
 
+    /** Today's units by what they were spent on, largest first, for Settings. */
+    val quotaByFeature: List<Pair<Feature, Int>>
+        get() = quota.usedByFeature().mapNotNull { (name, units) ->
+            runCatching { Feature.valueOf(name) }.getOrNull()?.let { it to units }
+        }.sortedByDescending { it.second }
+
     /** Whether a call of [units] would be allowed right now (nothing is reserved). */
-    fun canAfford(units: Int): Boolean = apiKey.isNotEmpty() && disabledReason == null && quota.canAfford(units)
+    fun canAfford(units: Int, essential: Boolean = true): Boolean =
+        apiKey.isNotEmpty() && disabledReason == null && quota.canAfford(units, essential)
 
     /** A search (100 units) plus the details of its videos (1 unit): expensive, so it has its own gate. */
     val canSearch: Boolean get() = canAfford(SEARCH_COST + 1)
@@ -173,21 +236,21 @@ object YouTubeDataApi {
     // ------------------------------------------------------------------ endpoints
 
     /** Most popular videos (1 unit). [categoryId] narrows it (10 = Music, 20 = Gaming ...). */
-    fun trending(region: String, categoryId: String? = null, pageToken: String? = null, max: Int = 30): Page<Video> {
+    fun trending(region: String, categoryId: String? = null, pageToken: String? = null, max: Int = 30, feature: Feature = Feature.HOME): Page<Video> {
         val params = linkedMapOf(
             "part" to VIDEO_PARTS, "chart" to "mostPopular", "regionCode" to region.ifBlank { "US" },
             "maxResults" to max.coerceIn(1, 50).toString()
         )
         categoryId?.let { params["videoCategoryId"] = it }
         pageToken?.let { params["pageToken"] = it }
-        val json = request("videos", params, cost = 1)
+        val json = request("videos", params, cost = 1, feature = feature, cacheTtlMs = CHART_CACHE_TTL_MS)
         return Page(parseVideos(json), json.optString("nextPageToken").ifEmpty { null })
     }
 
     /** Full details of up to 50 videos (1 unit). Unknown or private ids are simply absent. */
-    fun videos(ids: List<String>): List<Video> {
+    fun videos(ids: List<String>, feature: Feature = Feature.VIDEO): List<Video> {
         if (ids.isEmpty()) return emptyList()
-        val json = request("videos", mapOf("part" to VIDEO_PARTS, "id" to ids.take(50).joinToString(",")), cost = 1)
+        val json = request("videos", mapOf("part" to VIDEO_PARTS, "id" to ids.take(50).joinToString(",")), cost = 1, feature = feature, cacheTtlMs = VIDEO_CACHE_TTL_MS)
         return parseVideos(json)
     }
 
@@ -195,7 +258,7 @@ object YouTubeDataApi {
      * Search (100 units, plus 1 for the video details of video results). Keep this for when the
      * extractor failed.
      */
-    fun search(query: String, kinds: List<SearchKind>, pageToken: String? = null, region: String = "", max: Int = 20, videoDuration: String? = null, order: String? = null): Page<SearchHit> {
+    fun search(query: String, kinds: List<SearchKind>, pageToken: String? = null, region: String = "", max: Int = 20, videoDuration: String? = null, order: String? = null, feature: Feature = Feature.SEARCH): Page<SearchHit> {
         require(kinds.isNotEmpty()) { "at least one kind" }
         val params = linkedMapOf(
             "part" to "snippet", "q" to query, "type" to kinds.joinToString(",") { it.apiValue },
@@ -206,54 +269,54 @@ object YouTubeDataApi {
         if (videoDuration != null && SearchKind.VIDEO in kinds) params["videoDuration"] = videoDuration
         if (order != null && order != "relevance") params["order"] = order
         pageToken?.let { params["pageToken"] = it }
-        val json = request("search", params, cost = 100, cacheTtlMs = SEARCH_CACHE_TTL_MS)
+        val json = request("search", params, cost = 100, feature = feature, cacheTtlMs = SEARCH_CACHE_TTL_MS)
         val rows = json.optJSONArray("items") ?: JSONArray()
         val videoIds = (0 until rows.length())
             .mapNotNull { rows.optJSONObject(it)?.optJSONObject("id")?.takeIf { id -> id.optString("kind") == "youtube#video" }?.optString("videoId") }
             .filter { it.isNotEmpty() }
-        val details = if (videoIds.isEmpty()) emptyMap() else videos(videoIds).associateBy { it.id }
+        val details = if (videoIds.isEmpty()) emptyMap() else videos(videoIds, feature).associateBy { it.id }
         return Page(parseSearchHits(json, details), json.optString("nextPageToken").ifEmpty { null })
     }
 
     /** A channel by `UC…` id (1 unit). */
-    fun channelById(id: String): Channel? =
-        parseChannels(request("channels", mapOf("part" to CHANNEL_PARTS, "id" to id), cost = 1)).firstOrNull()
+    fun channelById(id: String, feature: Feature = Feature.CHANNEL): Channel? =
+        parseChannels(request("channels", mapOf("part" to CHANNEL_PARTS, "id" to id), cost = 1, feature = feature, cacheTtlMs = CHANNEL_CACHE_TTL_MS)).firstOrNull()
 
     /** A channel by `@handle` (1 unit). */
-    fun channelByHandle(handle: String): Channel? =
-        parseChannels(request("channels", mapOf("part" to CHANNEL_PARTS, "forHandle" to handle.removePrefix("@")), cost = 1)).firstOrNull()
+    fun channelByHandle(handle: String, feature: Feature = Feature.CHANNEL): Channel? =
+        parseChannels(request("channels", mapOf("part" to CHANNEL_PARTS, "forHandle" to handle.removePrefix("@")), cost = 1, feature = feature, cacheTtlMs = CHANNEL_CACHE_TTL_MS)).firstOrNull()
 
     /** Channel statistics for a batch of ids (1 unit). */
-    fun channels(ids: List<String>): List<Channel> {
+    fun channels(ids: List<String>, feature: Feature = Feature.CHANNEL): List<Channel> {
         if (ids.isEmpty()) return emptyList()
-        return parseChannels(request("channels", mapOf("part" to CHANNEL_PARTS, "id" to ids.take(50).joinToString(",")), cost = 1))
+        return parseChannels(request("channels", mapOf("part" to CHANNEL_PARTS, "id" to ids.take(50).joinToString(",")), cost = 1, feature = feature, cacheTtlMs = CHANNEL_CACHE_TTL_MS))
     }
 
     /** A channel's playlists (1 unit). */
     fun channelPlaylists(channelId: String, pageToken: String? = null, max: Int = 30): Page<Playlist> {
         val params = linkedMapOf("part" to "snippet,contentDetails", "channelId" to channelId, "maxResults" to max.coerceIn(1, 50).toString())
         pageToken?.let { params["pageToken"] = it }
-        val json = request("playlists", params, cost = 1)
+        val json = request("playlists", params, cost = 1, feature = Feature.CHANNEL, cacheTtlMs = PLAYLIST_CACHE_TTL_MS)
         return Page(parsePlaylists(json), json.optString("nextPageToken").ifEmpty { null })
     }
 
     /** One playlist's header (1 unit). */
     fun playlist(id: String): Playlist? =
-        parsePlaylists(request("playlists", mapOf("part" to "snippet,contentDetails", "id" to id), cost = 1)).firstOrNull()
+        parsePlaylists(request("playlists", mapOf("part" to "snippet,contentDetails", "id" to id), cost = 1, feature = Feature.PLAYLIST, cacheTtlMs = PLAYLIST_CACHE_TTL_MS)).firstOrNull()
 
     /**
      * The videos of a playlist, or of a channel's uploads playlist (1 unit + 1 for the details).
      * Private / deleted entries are dropped.
      */
-    fun playlistVideos(playlistId: String, pageToken: String? = null, max: Int = 30): Page<Video> {
+    fun playlistVideos(playlistId: String, pageToken: String? = null, max: Int = 30, feature: Feature = Feature.PLAYLIST): Page<Video> {
         val params = linkedMapOf("part" to "contentDetails", "playlistId" to playlistId, "maxResults" to max.coerceIn(1, 50).toString())
         pageToken?.let { params["pageToken"] = it }
-        val json = request("playlistItems", params, cost = 1)
+        val json = request("playlistItems", params, cost = 1, feature = feature, cacheTtlMs = PLAYLIST_CACHE_TTL_MS)
         val rows = json.optJSONArray("items") ?: JSONArray()
         val ids = (0 until rows.length())
             .mapNotNull { rows.optJSONObject(it)?.optJSONObject("contentDetails")?.optString("videoId") }
             .filter { it.isNotEmpty() }
-        val byId = videos(ids).associateBy { it.id }
+        val byId = videos(ids, feature).associateBy { it.id }
         // Keep the playlist's own order.
         return Page(ids.mapNotNull { byId[it] }, json.optString("nextPageToken").ifEmpty { null })
     }
@@ -265,7 +328,7 @@ object YouTubeDataApi {
             "maxResults" to max.coerceIn(1, 100).toString(), "textFormat" to "plainText"
         )
         pageToken?.let { params["pageToken"] = it }
-        val json = request("commentThreads", params, cost = 1)
+        val json = request("commentThreads", params, cost = 1, feature = Feature.COMMENTS)
         return Page(parseCommentThreads(json), json.optString("nextPageToken").ifEmpty { null })
     }
 
@@ -273,7 +336,7 @@ object YouTubeDataApi {
     fun commentReplies(parentId: String, pageToken: String? = null): Page<Comment> {
         val params = linkedMapOf("part" to "snippet", "parentId" to parentId, "maxResults" to "100", "textFormat" to "plainText")
         pageToken?.let { params["pageToken"] = it }
-        val json = request("comments", params, cost = 1)
+        val json = request("comments", params, cost = 1, feature = Feature.COMMENTS)
         val rows = json.optJSONArray("items") ?: JSONArray()
         return Page((0 until rows.length()).mapNotNull { rows.optJSONObject(it)?.let { c -> parseComment(c, 0) } }, json.optString("nextPageToken").ifEmpty { null })
     }
@@ -283,35 +346,95 @@ object YouTubeDataApi {
     private const val VIDEO_PARTS = "snippet,contentDetails,statistics,liveStreamingDetails"
     private const val CHANNEL_PARTS = "snippet,statistics,contentDetails,brandingSettings"
 
-    private fun request(path: String, params: Map<String, String>, cost: Int, cacheTtlMs: Long = CACHE_TTL_MS): JSONObject {
+    /**
+     * Partial responses: only what the parsers below read. Smaller answers download faster on a
+     * slow connection; the unit cost is the same.
+     */
+    private val FIELDS = mapOf(
+        "videos" to "nextPageToken,items(id,snippet(title,channelId,channelTitle,thumbnails,publishedAt,description,tags,liveBroadcastContent,categoryId),contentDetails(duration),statistics(viewCount,likeCount,commentCount),liveStreamingDetails(actualStartTime,actualEndTime))",
+        "search" to "nextPageToken,items(id,snippet(title,channelTitle,description,thumbnails))",
+        "channels" to "items(id,snippet(title,description,thumbnails),statistics(subscriberCount,hiddenSubscriberCount,videoCount),contentDetails(relatedPlaylists(uploads)),brandingSettings(image(bannerExternalUrl)))",
+        "playlists" to "nextPageToken,items(id,snippet(title,channelTitle,thumbnails),contentDetails(itemCount))",
+        "playlistItems" to "nextPageToken,items(contentDetails(videoId))",
+        "commentThreads" to "nextPageToken,items(snippet(totalReplyCount,topLevelComment(id,snippet(authorDisplayName,authorProfileImageUrl,authorChannelId,textDisplay,textOriginal,likeCount,publishedAt))),replies(comments(id,snippet(authorDisplayName,authorProfileImageUrl,authorChannelId,textDisplay,textOriginal,likeCount,publishedAt))))",
+        "comments" to "nextPageToken,items(id,snippet(authorDisplayName,authorProfileImageUrl,authorChannelId,textDisplay,textOriginal,likeCount,publishedAt))"
+    )
+
+    private fun request(
+        path: String,
+        params: Map<String, String>,
+        cost: Int,
+        feature: Feature,
+        cacheTtlMs: Long = CACHE_TTL_MS
+    ): JSONObject {
         if (apiKey.isEmpty()) throw YouTubeApiException("disabled", 0, "YouTube Data API key is not configured")
         disabledReason?.let { throw YouTubeApiException(it, 0, "YouTube Data API is switched off: $it") }
 
         val cacheKey = path + "?" + params.toSortedMap().entries.joinToString("&") { "${it.key}=${it.value}" }
-        synchronized(cache) {
-            cache[cacheKey]?.takeIf { System.currentTimeMillis() - it.at < cacheTtlMs }?.let { return it.body }
+        cached(cacheKey, cacheTtlMs)?.let { return it }
+        recentFailure(cacheKey)?.let { throw it }
+
+        // One request per answer: a second caller waits for the first one instead of paying again.
+        val mine = CompletableFuture<JSONObject>()
+        val running = inFlight.putIfAbsent(cacheKey, mine)
+        if (running != null) {
+            return try {
+                running.get(60, TimeUnit.SECONDS)
+            } catch (e: ExecutionException) {
+                throw e.cause ?: e
+            } catch (e: Exception) {
+                throw YouTubeApiException("network", 0, "Waiting for the same request failed: ${e.message}")
+            }
         }
-        if (!quota.tryCharge(cost)) {
+        try {
+            // The first caller may have finished between the cache check and putIfAbsent.
+            val json = cached(cacheKey, cacheTtlMs) ?: fetch(path, params, cost, feature, cacheKey)
+            mine.complete(json)
+            return json
+        } catch (e: Throwable) {
+            mine.completeExceptionally(e)
+            throw e
+        } finally {
+            inFlight.remove(cacheKey, mine)
+        }
+    }
+
+    private fun fetch(path: String, params: Map<String, String>, cost: Int, feature: Feature, cacheKey: String): JSONObject {
+        if (!quota.tryCharge(cost, feature.name, feature.essential)) {
             throw YouTubeApiException("quotaExceeded", 403, "Daily YouTube Data API budget is used up")
         }
 
-        val url = buildUrl(path, params)
+        var reachedGoogle = false
         var lastError: YouTubeApiException? = null
-        for (attempt in 1..MAX_ATTEMPTS) {
+        var attempt = 1
+        while (attempt <= MAX_ATTEMPTS) {
+            val withFields = useFields
+            var retryWithoutFields = false
             try {
-                client.newCall(requestFor(url)).execute().use { response ->
+                client.newCall(requestFor(buildUrl(path, params, withFields))).execute().use { response ->
+                    reachedGoogle = true
                     val text = response.body?.string().orEmpty()
                     if (response.isSuccessful) {
                         val json = JSONObject(text)
-                        synchronized(cache) { cache[cacheKey] = CacheEntry(System.currentTimeMillis(), json) }
+                        remember(cacheKey, json)
                         return json
                     }
                     val error = classify(response.code, text)
+                    if (withFields && error.isFieldsProblem) {
+                        // Never let the size saving break a screen: ask again for the whole answer.
+                        useFields = false
+                        lastError = error
+                        retryWithoutFields = true
+                        return@use
+                    }
                     when {
                         error.isQuota -> quota.markExhausted()
                         error.isKeyProblem -> disabledReason = error.reason
                     }
-                    if (!error.isTransient) throw error
+                    if (!error.isTransient) {
+                        if (!error.isQuota && !error.isKeyProblem) failures[cacheKey] = Failure(System.currentTimeMillis(), error)
+                        throw error
+                    }
                     lastError = error
                 }
             } catch (e: YouTubeApiException) {
@@ -322,14 +445,61 @@ object YouTubeDataApi {
             } catch (e: org.json.JSONException) {
                 lastError = YouTubeApiException("badResponse", 200, "Unreadable response: ${e.message}")
             }
+            if (retryWithoutFields) continue
             if (attempt < MAX_ATTEMPTS) sleeper(backoffMs(attempt))
+            attempt++
+        }
+        if (!reachedGoogle) {
+            // Nothing reached Google (no connection), so nothing was spent: give the units back.
+            quota.refund(cost, feature.name)
+        } else {
+            lastError?.let { failures[cacheKey] = Failure(System.currentTimeMillis(), it) }
         }
         throw lastError ?: YouTubeApiException("unknown", 0, "Request failed")
     }
 
-    private fun buildUrl(path: String, params: Map<String, String>): HttpUrl {
+    /** A fresh answer from memory, or from disk (after a restart) when that is switched on. */
+    private fun cached(cacheKey: String, ttlMs: Long): JSONObject? {
+        val now = System.currentTimeMillis()
+        synchronized(cache) {
+            cache[cacheKey]?.takeIf { now - it.at < ttlMs }?.let { return it.body }
+        }
+        if (!persist) return null
+        val stored = DiskCache.read(diskKey(cacheKey), ttlMs, now) ?: return null
+        return runCatching {
+            val wrapper = JSONObject(stored)
+            val at = wrapper.optLong("at", 0L)
+            if (now - at >= ttlMs) return null
+            val body = wrapper.getJSONObject("body")
+            synchronized(cache) { cache[cacheKey] = CacheEntry(at, body) }
+            body
+        }.getOrNull()
+    }
+
+    private fun remember(cacheKey: String, json: JSONObject) {
+        val at = System.currentTimeMillis()
+        synchronized(cache) { cache[cacheKey] = CacheEntry(at, json) }
+        failures.remove(cacheKey)
+        if (persist) DiskCache.write(diskKey(cacheKey), JSONObject().put("at", at).put("body", json).toString())
+    }
+
+    private fun recentFailure(cacheKey: String): YouTubeApiException? {
+        val f = failures[cacheKey] ?: return null
+        if (System.currentTimeMillis() - f.at >= FAILURE_TTL_MS) {
+            failures.remove(cacheKey, f)
+            return null
+        }
+        return YouTubeApiException(f.error.reason, f.error.httpCode, f.error.message ?: "Request failed recently")
+    }
+
+    /** File names stay short and safe whatever the request (50 ids make a long key). */
+    internal fun diskKey(cacheKey: String): String =
+        DISK_PREFIX + MessageDigest.getInstance("SHA-256").digest(cacheKey.toByteArray()).joinToString("") { "%02x".format(it) }.take(40)
+
+    private fun buildUrl(path: String, params: Map<String, String>, withFields: Boolean): HttpUrl {
         val builder = baseUrl.toHttpUrl().newBuilder().addPathSegments(path)
         params.forEach { (k, v) -> builder.addQueryParameter(k, v) }
+        if (withFields) FIELDS[path]?.let { builder.addQueryParameter("fields", it) }
         builder.addQueryParameter("key", apiKey)
         return builder.build()
     }
@@ -520,6 +690,11 @@ class YouTubeApiException(val reason: String, val httpCode: Int, message: String
     val isKeyProblem: Boolean
         get() = reason in KEY_REASONS || (httpCode == 400 && reason == "badRequest" && message?.contains("API key", ignoreCase = true) == true)
 
+    /** Google did not accept the `fields` selection (the request is then sent without it). */
+    val isFieldsProblem: Boolean
+        get() = httpCode == 400 && (reason == "invalidParameter" || reason == "badRequest" || reason == "INVALID_ARGUMENT") &&
+            message?.contains("field", ignoreCase = true) == true
+
     /** Worth trying again shortly: server trouble, a burst limit, or the network. */
     val isTransient: Boolean
         get() = reason == "network" || reason == "badResponse" || httpCode in 500..599 || reason == "rateLimitExceeded" ||
@@ -555,6 +730,11 @@ class QuotaTracker(
      * this, which keeps the rest of the day for the 1-unit calls every screen depends on.
      */
     val expensiveLimit: Int = DEFAULT_EXPENSIVE_LIMIT,
+    /**
+     * The last units of the day are kept for essential calls (the watch, channel and playlist
+     * page you opened): charts, pictures and other extras stop this many units before the limit.
+     */
+    val reserve: Int = DEFAULT_RESERVE,
     private val now: () -> Long = { System.currentTimeMillis() }
 ) {
     @Synchronized
@@ -562,19 +742,56 @@ class QuotaTracker(
 
     /** True when [units] would fit under today's limits. Reserves nothing. */
     @Synchronized
-    fun canAfford(units: Int): Boolean {
+    fun canAfford(units: Int, essential: Boolean = true): Boolean {
         val used = usedToday()
-        val limit = if (units >= EXPENSIVE_UNITS) minOf(expensiveLimit, dailyLimit) else dailyLimit
+        val limit = when {
+            units >= EXPENSIVE_UNITS -> minOf(expensiveLimit, dailyLimit)
+            essential -> dailyLimit
+            // Never more than a fifth of the day, so a small test or custom limit still leaves room.
+            else -> (dailyLimit - minOf(reserve, dailyLimit / 5)).coerceAtLeast(0)
+        }
         return used + units <= limit
     }
 
-    /** Reserves [units] and returns true, or returns false (and reserves nothing) when they do not fit. */
+    /**
+     * Reserves [units] and returns true, or returns false (and reserves nothing) when they do not
+     * fit. [feature] names what they are for, so Settings can show where the day went.
+     */
     @Synchronized
-    fun tryCharge(units: Int): Boolean {
-        if (!canAfford(units)) return false
+    fun tryCharge(units: Int, feature: String = "", essential: Boolean = true): Boolean {
+        if (!canAfford(units, essential)) return false
         save(usedToday() + units)
+        if (feature.isNotEmpty()) addToFeature(feature, units)
         return true
     }
+
+    /** Gives back units for a call that never reached Google. */
+    @Synchronized
+    fun refund(units: Int, feature: String = "") {
+        save((usedToday() - units).coerceAtLeast(0))
+        if (feature.isNotEmpty()) addToFeature(feature, -units)
+    }
+
+    /** Today's units by feature name (only features that spent something). */
+    @Synchronized
+    fun usedByFeature(): Map<String, Int> {
+        usedToday() // resets the counts on a new day
+        return parseFeatures(store.get(KEY_BY_FEATURE).orEmpty())
+    }
+
+    private fun addToFeature(feature: String, units: Int) {
+        val counts = parseFeatures(store.get(KEY_BY_FEATURE).orEmpty()).toMutableMap()
+        val next = (counts[feature] ?: 0) + units
+        if (next > 0) counts[feature] = next else counts.remove(feature)
+        store.put(KEY_BY_FEATURE, counts.entries.joinToString(",") { "${it.key}=${it.value}" })
+    }
+
+    private fun parseFeatures(text: String): Map<String, Int> =
+        text.split(',').mapNotNull { part ->
+            val name = part.substringBefore('=', "").trim()
+            val units = part.substringAfter('=', "").trim().toIntOrNull()
+            if (name.isEmpty() || units == null || units <= 0) null else name to units
+        }.toMap()
 
     /** The API said the quota is gone (maybe used elsewhere): treat the day as spent. */
     @Synchronized
@@ -588,6 +805,7 @@ class QuotaTracker(
         if (store.get(KEY_DAY) != day) {
             store.put(KEY_DAY, day)
             store.put(KEY_USED, "0")
+            store.put(KEY_BY_FEATURE, "")
             return 0
         }
         return store.get(KEY_USED)?.toIntOrNull() ?: 0
@@ -606,7 +824,10 @@ class QuotaTracker(
         /** About 60 searches a day; the other 3,000 units are for everything else. */
         const val DEFAULT_EXPENSIVE_LIMIT = 6_000
         const val EXPENSIVE_UNITS = 50
+        /** Kept back from charts, pictures and Shorts extras for the pages you open. */
+        const val DEFAULT_RESERVE = 1_000
         private const val KEY_DAY = "yt_quota_day"
         private const val KEY_USED = "yt_quota_used"
+        private const val KEY_BY_FEATURE = "yt_quota_by_feature"
     }
 }

@@ -454,6 +454,13 @@ fun SettingsScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
                     }
                 )
             }
+            item(key = "data_by_feature") {
+                // Where today's units went, so a surprise in the total can be traced at once.
+                val byFeature = com.nexusstream.app.data.YouTubeDataApi.quotaByFeature
+                if (byFeature.isNotEmpty()) {
+                    SettingsHint("Today by feature: " + byFeature.joinToString(", ") { (feature, units) -> "${feature.label} $units" })
+                }
+            }
 
             item(key = "h_about") { SettingsHeader("About") }
             item(key = "version") { ActionRow("Version", versionName) {} }

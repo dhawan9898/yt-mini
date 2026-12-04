@@ -34,6 +34,10 @@ object FeedParsing {
     fun longUploadsFeedUrl(channelId: String): String =
         "https://www.youtube.com/feeds/videos.xml?playlist_id=UULF" + channelId.removePrefix("UC")
 
+    /** The feed of a channel's Shorts only: its "UUSH" playlist (free, like the "UULF" one). */
+    fun shortsFeedUrl(channelId: String): String =
+        "https://www.youtube.com/feeds/videos.xml?playlist_id=UUSH" + channelId.removePrefix("UC")
+
     /** Parses a YouTube channel Atom feed; malformed entries are skipped. */
     fun parseFeed(xml: String): List<RssEntry> = ENTRY.findAll(xml).mapNotNull { match ->
         val body = match.groupValues[1]
