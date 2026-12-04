@@ -604,6 +604,7 @@ object LibraryRepository {
         _history.value = emptyList()
         persist("history", _history.value)
         WatchPositions.clear()
+        WatchedVideos.clear()
     }
 
     /** YouTube's watch history: everything played except YT Music tracks, which stay in "Listen again". */

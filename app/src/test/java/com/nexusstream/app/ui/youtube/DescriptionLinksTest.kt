@@ -43,4 +43,11 @@ class DescriptionLinksTest {
     fun plainNumbersAndTimesLikeDecimalsAreIgnored() {
         assertEquals(emptyList<DescriptionLink>(), DescriptionLinks.find("Chapter 12 costs 3.50 and ratio 5:99"))
     }
+
+    @Test
+    fun findsHashtagsAndMentions() {
+        val text = "New video! #shorts #музыка @MrBeast and @some.channel-1.\nmail me@example.com, #1 fan, https://x.com/#frag"
+        assertEquals(listOf("#shorts", "#музыка"), values(text, DescriptionLink.Kind.HASHTAG))
+        assertEquals(listOf("@MrBeast", "@some.channel-1"), values(text, DescriptionLink.Kind.MENTION))
+    }
 }

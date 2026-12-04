@@ -304,6 +304,14 @@ fun WatchPlayerViewport(
             modifier = Modifier.fillMaxSize()
         )
 
+        val statsForNerds by com.nexusstream.app.ui.components.StatsForNerds.visible.collectAsState()
+        if (statsForNerds && controlsEnabled) {
+            com.nexusstream.app.ui.components.StatsForNerdsOverlay(
+                player = playbackService.getPlayer(),
+                modifier = Modifier.align(Alignment.TopStart)
+            )
+        }
+
         // End screen tiles over the last seconds of the video, placed where the creator put them.
         val endScreen by remember(extras) {
             derivedStateOf { extras?.endScreen.orEmpty().filter { position.value.positionMs in it.startMs..it.endMs } }

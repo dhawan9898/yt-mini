@@ -157,7 +157,7 @@ fun NexusApp() {
             if (backStack.lastOrNull() != route) backStack.add(route)
         }
         YouTubeNav(
-            openSearch = { push(Route.Search) },
+            openSearch = { push(Route.Search()) },
             openChannel = { url, name, avatar -> push(Route.Channel(url, name, avatar)) },
             openPlaylist = { url, title -> push(Route.Playlist(url, title)) },
             openAllSubscriptions = { push(Route.AllSubscriptions) },
@@ -475,6 +475,31 @@ fun NexusApp() {
         playVideo(item, listOf(item))
     }
 
+    // "Hey Google, play X on yt-mini": search YT Music and play the hits, like the car does.
+    // A bare "play music" carries on with the last music queue, or the user's mix.
+    val voicePlay by LaunchRequests.voicePlay.collectAsState()
+    LaunchedEffect(voicePlay, activeService) {
+        val query = voicePlay ?: return@LaunchedEffect
+        if (activeService == null) return@LaunchedEffect
+        LaunchRequests.consumeVoicePlay()
+        switchMode(AppMode.YT_MUSIC)
+        if (query.isEmpty()) {
+            // switchMode has loaded the last music queue paused; just press play.
+            val state = activeService.playbackState.value
+            if (state.currentItem != null) {
+                if (!state.isPlaying) activeService.togglePlayPause()
+                currentScreen = AppScreen.PLAYER
+            }
+            return@LaunchedEffect
+        }
+        val hits = YouTubeRepository.searchSongs(query).getOrDefault(emptyList()).take(25)
+        if (hits.isEmpty()) {
+            android.widget.Toast.makeText(context, "Couldn't find \"$query\"", android.widget.Toast.LENGTH_SHORT).show()
+        } else {
+            playTrack(hits.first(), hits)
+        }
+    }
+
     // App shortcuts and widgets.
     val destination by LaunchRequests.destination.collectAsState()
     LaunchedEffect(destination) {
@@ -605,7 +630,7 @@ fun NexusApp() {
                                     }
                                 ) {
                                 when (route) {
-                                    is Route.Search -> SearchScreen(nav, playVideo, miniPlayer)
+                                    is Route.Search -> SearchScreen(nav, playVideo, miniPlayer, initialQuery = route.query)
                                     is Route.Channel -> ChannelScreen(route, nav, if (route.music) playTrack else playVideo, miniPlayer)
                                     is Route.Playlist -> PlaylistScreen(route, nav, if (route.music) playTrack else playVideo, miniPlayer)
                                     is Route.AllSubscriptions -> AllSubscriptionsScreen(nav, miniPlayer)
@@ -665,7 +690,8 @@ fun NexusApp() {
                                         activeService.playMediaItem(item, startInVideoMode = true)
                                     },
                                     onOpenChannel = { item -> nav.openChannelOf(item) },
-                                    onClose = closePlayer
+                                    onClose = closePlayer,
+                                    onSearch = { tag -> nav.open(Route.Search(tag)) }
                                 )
                             }
                         }
@@ -687,6 +713,56 @@ fun NexusApp() {
                     modifier = Modifier.fillMaxSize()
                 )
             }
+        }
+
+        // Several videos in a row failed to start: say once that playback itself is broken
+        // (usually a YouTube change), and point to an update if one is out.
+        val playbackBroken by com.nexusstream.app.media.PlaybackHealth.broken.collectAsState()
+        if (playbackBroken) {
+            var newerTag by remember { mutableStateOf<String?>(null) }
+            var checked by remember { mutableStateOf(false) }
+            LaunchedEffect(Unit) {
+                val installed = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty()
+                newerTag = com.nexusstream.app.data.UpdateChecker.fetchLatest().getOrNull()
+                    ?.takeIf { com.nexusstream.app.data.UpdateChecker.isNewer(installed, it.tag) }?.tag
+                checked = true
+            }
+            AlertDialog(
+                onDismissRequest = { com.nexusstream.app.media.PlaybackHealth.dismiss() },
+                containerColor = OriginalColors.Sheet,
+                shape = RoundedCornerShape(28.dp),
+                title = { GlassWindowBlur(); Text("Videos aren't playing right now", color = OriginalColors.TextPrimary) },
+                text = {
+                    Text(
+                        when {
+                            !checked -> "Several videos in a row couldn't start. YouTube has probably changed something. Checking for an update…"
+                            newerTag != null -> "Several videos in a row couldn't start. YouTube has probably changed something, and version $newerTag is out. Updating usually fixes it."
+                            else -> "Several videos in a row couldn't start. YouTube has probably changed something. There's no update with a fix yet; lists and your library still work."
+                        },
+                        color = OriginalColors.TextSecondary
+                    )
+                },
+                confirmButton = {
+                    if (newerTag != null) {
+                        TextButton(onClick = {
+                            com.nexusstream.app.media.PlaybackHealth.dismiss()
+                            closePlayer()
+                            nav.open(Route.Settings)
+                        }) { Text("Update", color = OriginalColors.Accent) }
+                    } else {
+                        TextButton(onClick = { com.nexusstream.app.media.PlaybackHealth.dismiss() }) {
+                            Text("OK", color = OriginalColors.Accent)
+                        }
+                    }
+                },
+                dismissButton = if (newerTag != null) {
+                    {
+                        TextButton(onClick = { com.nexusstream.app.media.PlaybackHealth.dismiss() }) {
+                            Text("Not now", color = OriginalColors.TextSecondary)
+                        }
+                    }
+                } else null
+            )
         }
 
         if (showBreakDialog) {

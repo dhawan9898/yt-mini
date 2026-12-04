@@ -23,6 +23,7 @@ object WatchPositions {
     @Synchronized
     fun save(videoId: String, positionMs: Long, durationMs: Long) {
         if (videoId.isBlank() || GoogleAccount.incognito.value) return
+        if (durationMs > 0 && positionMs >= durationMs - END_MARGIN_MS) WatchedVideos.markFinished(videoId)
         val updated = put(all(), videoId, positionMs, durationMs, System.currentTimeMillis())
         cache = updated
         LibraryRepository.saveBlob(KEY, updated.toString())
@@ -48,7 +49,8 @@ object WatchPositions {
     /** Fraction watched (0..1) for thumbnails' progress bars, or 0 when unknown. */
     @Synchronized
     fun fraction(videoId: String): Float {
-        val entry = all().optJSONObject(videoId) ?: return 0f
+        // A finished video shows a full bar, like YouTube.
+        val entry = all().optJSONObject(videoId) ?: return if (WatchedVideos.isWatched(videoId)) 1f else 0f
         val duration = entry.optLong("d", 0L)
         if (duration <= 0) return entry.optDouble("f", 0.0).toFloat().coerceIn(0f, 1f)
         return (entry.optLong("p", 0L).toFloat() / duration).coerceIn(0f, 1f)
@@ -62,6 +64,7 @@ object WatchPositions {
     @Synchronized
     fun mergeRemote(videoId: String, percent: Int, durationMs: Long) {
         if (videoId.isBlank() || GoogleAccount.incognito.value) return
+        if (percent >= FINISHED_PERCENT) WatchedVideos.markFinished(videoId)
         val updated = mergeRemote(all(), videoId, percent, durationMs, System.currentTimeMillis()) ?: return
         cache = updated
         LibraryRepository.saveBlob(KEY, updated.toString())

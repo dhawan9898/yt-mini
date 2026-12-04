@@ -4,7 +4,8 @@ import com.nexusstream.app.model.MediaItemModel
 
 /** Pages that open on top of the YouTube home screen (a back stack of these is kept in [NexusApp]). */
 sealed interface Route {
-    data object Search : Route
+    /** Search; [query] runs straight away (a tapped #hashtag), empty opens the keyboard. */
+    data class Search(val query: String = "") : Route
     data class Channel(val url: String, val name: String, val avatarUrl: String, val music: Boolean = false) : Route
     data class Playlist(val url: String, val title: String, val music: Boolean = false) : Route
     data object AllSubscriptions : Route
