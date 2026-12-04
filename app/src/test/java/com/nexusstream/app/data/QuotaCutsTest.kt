@@ -171,6 +171,16 @@ class QuotaCutsTest {
     }
 
     @Test
+    fun sendsTheHeadersARestrictedKeyNeeds() {
+        YouTubeDataApi.configureForTest("TEST_KEY", server.url("/youtube/v3/").toString(), quota, packageName = "com.nexusstream.app", certSha1 = "c9:8d:6c:67")
+        server.enqueue(MockResponse().setBody(chart))
+        YouTubeDataApi.trending("US")
+        val request = server.takeRequest()
+        assertEquals("com.nexusstream.app", request.getHeader("X-Android-Package"))
+        assertEquals("C98D6C67", request.getHeader("X-Android-Cert"))
+    }
+
+    @Test
     fun shortsFeedIsTheChannelsUushPlaylist() {
         assertEquals(
             "https://www.youtube.com/feeds/videos.xml?playlist_id=UUSHabcdefghijklmnopqrstuv",

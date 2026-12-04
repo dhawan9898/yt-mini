@@ -180,7 +180,8 @@ object YouTubeDataApi {
         apiKey = key.trim()
         quota = quotaTracker
         androidPackage = packageName
-        androidCertSha1 = certSha1
+        // Google expects the fingerprint as plain hex ("C98D6C..."), not "C9:8D:6C:...".
+        androidCertSha1 = certSha1.replace(":", "").uppercase(Locale.US)
         disabledReason = null
         persist = persistent
         useFields = true
@@ -189,8 +190,11 @@ object YouTubeDataApi {
     }
 
     /** For tests: another server, client and a sleep that does not sleep. */
-    internal fun configureForTest(key: String, base: String, quotaTracker: QuotaTracker, http: OkHttpClient? = null, persistent: Boolean = false) {
-        configure(key, quotaTracker, persistent = persistent)
+    internal fun configureForTest(
+        key: String, base: String, quotaTracker: QuotaTracker, http: OkHttpClient? = null,
+        persistent: Boolean = false, packageName: String = "", certSha1: String = ""
+    ) {
+        configure(key, quotaTracker, packageName, certSha1, persistent)
         baseUrl = base
         sleeper = { }
         if (http != null) client = http
@@ -701,7 +705,7 @@ class YouTubeApiException(val reason: String, val httpCode: Int, message: String
             reason == "userRateLimitExceeded" || reason == "backendError"
 
     private companion object {
-        val KEY_REASONS = setOf("keyInvalid", "API_KEY_INVALID", "ipRefererBlocked", "accessNotConfigured", "keyExpired", "API_KEY_SERVICE_BLOCKED", "androidClientBlocked")
+        val KEY_REASONS = setOf("keyInvalid", "API_KEY_INVALID", "ipRefererBlocked", "accessNotConfigured", "keyExpired", "API_KEY_SERVICE_BLOCKED", "androidClientBlocked", "API_KEY_ANDROID_APP_BLOCKED")
     }
 }
 
