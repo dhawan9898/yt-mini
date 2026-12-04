@@ -20,6 +20,8 @@ data class SponsorSegment(
 object SponsorBlockApi {
     private const val BASE_URL = "https://sponsor.ajay.app/api/skipSegments"
     private val DEFAULT_CATEGORIES = listOf("sponsor", "intro", "outro", "interaction", "selfpromo")
+    /** For songs: only the non-music parts of a music video (talking, skits), never intro/outro. */
+    val MUSIC_CATEGORIES = listOf("music_offtopic")
 
     private val cache = java.util.Collections.synchronizedMap(
         object : java.util.LinkedHashMap<String, List<SponsorSegment>>(32, 0.75f, true) {
@@ -27,11 +29,15 @@ object SponsorBlockApi {
         }
     )
 
-    fun cached(videoId: String): List<SponsorSegment>? = cache[videoId]
+    fun cached(videoId: String, categories: List<String> = DEFAULT_CATEGORIES): List<SponsorSegment>? =
+        cache[cacheKey(videoId, categories)]
+
+    private fun cacheKey(videoId: String, categories: List<String>) =
+        if (categories == DEFAULT_CATEGORIES) videoId else videoId + "|" + categories.joinToString(",")
 
     suspend fun fetch(videoId: String, categories: List<String> = DEFAULT_CATEGORIES): Result<List<SponsorSegment>> =
         withContext(Dispatchers.IO) {
-            cached(videoId)?.let { return@withContext Result.success(it) }
+            cached(videoId, categories)?.let { return@withContext Result.success(it) }
             runCatching {
                 val catParam = JSONArray(categories).toString()
                 val url = "$BASE_URL?videoID=$videoId&categories=${java.net.URLEncoder.encode(catParam, "UTF-8")}"
@@ -43,13 +49,13 @@ object SponsorBlockApi {
                 NewPipeDownloader.instance.client.newCall(request).execute().use { response ->
                     if (response.code == 404) {
                         // 404 simply means no sponsor segments exist for this video.
-                        cache[videoId] = emptyList()
+                        cache[cacheKey(videoId, categories)] = emptyList()
                         return@withContext Result.success(emptyList())
                     }
                     check(response.isSuccessful) { "HTTP ${response.code}" }
                     val body = response.body?.string().orEmpty()
                     val segments = parse(body)
-                    cache[videoId] = segments
+                    cache[cacheKey(videoId, categories)] = segments
                     segments
                 }
             }
