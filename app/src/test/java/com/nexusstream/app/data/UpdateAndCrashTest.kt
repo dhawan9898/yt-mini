@@ -87,4 +87,57 @@ class UpdateAndCrashTest {
         val text = com.nexusstream.app.ui.components.FriendlyError.playback(RuntimeException("x"), "ERROR_CODE_IO_UNSPECIFIED")
         assertTrue(text, text.endsWith("(Error: IO_UNSPECIFIED)"))
     }
+
+    @Test
+    fun releaseDigestIsReadAsSha256() {
+        val hex = "a".repeat(64)
+        val json = """{"tag_name":"v3.0.30","assets":[{"name":"yt-mini-v3.0.30.apk","size":20000000,"digest":"sha256:$hex","browser_download_url":"https://h/yt-mini-v3.0.30.apk"}]}"""
+        assertEquals(hex, UpdateChecker.parseLatest(json)!!.sha256)
+        assertEquals("", UpdateChecker.sha256FromDigest("md5:abc"))
+        assertEquals("", UpdateChecker.sha256FromDigest("sha256:xyz"))
+        assertEquals("", UpdateChecker.sha256FromDigest(null))
+        // No digest listed: still parses, nothing to compare.
+        val plain = """{"tag_name":"v3.0.30","assets":[{"name":"yt-mini-v3.0.30.apk","size":1,"browser_download_url":"https://h/yt-mini-v3.0.30.apk"}]}"""
+        assertEquals("", UpdateChecker.parseLatest(plain)!!.sha256)
+    }
+
+    @Test
+    fun downloadedUpdateIsVerifiedBeforeInstalling() {
+        val sha = "b".repeat(64)
+        assertNull(UpdateChecker.verifyDownload(20_000_000, sha, 20_000_000, sha))
+        assertNull(UpdateChecker.verifyDownload(20_000_000, sha, 0, ""))
+        assertTrue(UpdateChecker.verifyDownload(19_000_000, sha, 20_000_000, sha)!!.contains("early"))
+        assertTrue(UpdateChecker.verifyDownload(21_000_000, sha, 20_000_000, sha)!!.contains("wrong size"))
+        assertTrue(UpdateChecker.verifyDownload(500, sha, 0, "")!!.contains("not the app"))
+        assertTrue(UpdateChecker.verifyDownload(20_000_000, "c".repeat(64), 20_000_000, sha)!!.contains("checksum"))
+        // GitHub may list the digest in upper case.
+        assertNull(UpdateChecker.verifyDownload(20_000_000, sha, 20_000_000, sha.uppercase()))
+    }
+
+    @Test
+    fun twoCrashesRightAfterStartTurnOnSafeMode() {
+        assertFalse(CrashReporter.shouldEnterSafeMode(0))
+        assertFalse(CrashReporter.shouldEnterSafeMode(1))
+        assertTrue(CrashReporter.shouldEnterSafeMode(2))
+        assertTrue(CrashReporter.shouldEnterSafeMode(5))
+    }
+
+    @Test
+    fun exitReportsCoverFreezesNativeCrashesAndForegroundMemoryKills() {
+        val foreground = android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+        val cached = android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_CACHED
+        assertTrue(CrashReporter.isWorthReporting(android.app.ApplicationExitInfo.REASON_ANR, cached))
+        assertTrue(CrashReporter.isWorthReporting(android.app.ApplicationExitInfo.REASON_CRASH_NATIVE, cached))
+        assertTrue(CrashReporter.isWorthReporting(android.app.ApplicationExitInfo.REASON_LOW_MEMORY, foreground))
+        assertFalse(CrashReporter.isWorthReporting(android.app.ApplicationExitInfo.REASON_LOW_MEMORY, cached))
+        // Kotlin crashes have their own report; the user swiping the app away is not a problem.
+        assertFalse(CrashReporter.isWorthReporting(android.app.ApplicationExitInfo.REASON_CRASH, foreground))
+        assertFalse(CrashReporter.isWorthReporting(android.app.ApplicationExitInfo.REASON_USER_REQUESTED, foreground))
+        val text = CrashReporter.formatExit("3.0.30", "Pixel (Android 15)", CrashReporter.reasonName(android.app.ApplicationExitInfo.REASON_ANR),
+            "Input dispatching timed out", foreground, 300_000, 400_000, 0L, "\"main\" prio=5")
+        assertTrue(text.contains("Reason: App not responding"))
+        assertTrue(text.contains("Details: Input dispatching timed out"))
+        assertTrue(text.contains("PSS 292 MB"))
+        assertTrue(text.contains("\"main\""))
+    }
 }

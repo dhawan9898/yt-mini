@@ -14,6 +14,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import com.nexusstream.app.data.AppSettings
 import com.nexusstream.app.data.CrashReporter
 import com.nexusstream.app.notifications.NotificationHelper
@@ -24,6 +26,7 @@ import com.nexusstream.app.ui.theme.paletteFor
 class MainActivity : FragmentActivity() {
     companion object {
         private var imageLoaderInstalled = false
+        private var safeModeNoticeShown = false
         /** App shortcuts and widgets: open a page ("search", "subscriptions", "shorts", "music"). */
         const val ACTION_SHORTCUT = "com.nexusstream.app.SHORTCUT"
         const val EXTRA_DESTINATION = "destination"
@@ -87,6 +90,14 @@ class MainActivity : FragmentActivity() {
             }
             androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalUriHandler provides safeUriHandler) {
                 NexusApp()
+                // After a crash loop: say what happened and offer the newest release.
+                var showSafeMode by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(CrashReporter.safeMode && !safeModeNoticeShown) }
+                if (showSafeMode) {
+                    com.nexusstream.app.ui.components.SafeModeDialog(onDismiss = {
+                        safeModeNoticeShown = true
+                        showSafeMode = false
+                    })
+                }
             }
         }
         com.nexusstream.app.ui.theme.Haptics.attach(window.decorView)

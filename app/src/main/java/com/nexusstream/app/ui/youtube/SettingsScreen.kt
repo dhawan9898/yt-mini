@@ -145,6 +145,7 @@ fun SettingsScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
     // Download of an update: null when idle, 0..1 while it downloads.
     var updateProgress by remember { mutableStateOf<Float?>(null) }
     var crashReport by remember { mutableStateOf(CrashReporter.lastReport(context)) }
+    var exitReport by remember { mutableStateOf(CrashReporter.lastExitReport(context)) }
     val versionName = remember {
         runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "?"
     }
@@ -547,6 +548,25 @@ fun SettingsScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
                     }
                 }
             }
+            exitReport?.let { report ->
+                item(key = "exit_report") {
+                    ActionRow("Share last freeze report", "Android recorded the app freezing, a native crash or a low-memory kill") {
+                        val send = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, report)
+                        }
+                        context.startActivity(Intent.createChooser(send, "Share freeze report"))
+                    }
+                }
+                if (crashReport == null) {
+                    item(key = "exit_clear") {
+                        ActionRow("Delete freeze report", null) {
+                            CrashReporter.clear(context)
+                            exitReport = null
+                        }
+                    }
+                }
+            }
             crashReport?.let { report ->
                 item(key = "crash") {
                     ActionRow("Share last crash report", "Saved on this device when the app last crashed") {
@@ -558,9 +578,10 @@ fun SettingsScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
                     }
                 }
                 item(key = "crash_clear") {
-                    ActionRow("Delete crash report", null) {
+                    ActionRow(if (exitReport != null) "Delete crash reports" else "Delete crash report", null) {
                         CrashReporter.clear(context)
                         crashReport = null
+                        exitReport = null
                     }
                 }
             }

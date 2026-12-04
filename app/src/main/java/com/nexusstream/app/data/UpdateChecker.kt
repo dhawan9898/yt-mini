@@ -22,7 +22,9 @@ data class ReleaseInfo(
     val pageUrl: String,
     /** Size of the APK in bytes, when GitHub says; 0 otherwise. */
     val sizeBytes: Long = 0L,
-    val notes: String = ""
+    val notes: String = "",
+    /** SHA-256 of the APK (hex) as GitHub lists it for the asset; empty when not given. */
+    val sha256: String = ""
 )
 
 /**
@@ -66,6 +68,7 @@ object UpdateChecker {
         val assets = release.optJSONArray("assets")
         var apk = ""
         var size = 0L
+        var sha = ""
         if (assets != null) {
             // The app itself, never a side build: GitHub lists assets alphabetically, so a
             // "yt-mini-vX-smaller-test.apk" came before "yt-mini-vX.apk" and the updater installed
@@ -77,10 +80,32 @@ object UpdateChecker {
             if (chosen != null) {
                 apk = chosen.optString("browser_download_url")
                 size = chosen.optLong("size", 0L)
+                sha = sha256FromDigest(chosen.optString("digest"))
             }
         }
-        ReleaseInfo(tag, version, apk, release.optString("html_url"), size, release.optString("body"))
+        ReleaseInfo(tag, version, apk, release.optString("html_url"), size, release.optString("body"), sha)
     }.getOrNull()
+
+    /** GitHub's asset digest is "sha256:<hex>"; anything else gives "". */
+    internal fun sha256FromDigest(digest: String?): String {
+        val d = digest?.trim().orEmpty()
+        if (!d.startsWith("sha256:", ignoreCase = true)) return ""
+        val hex = d.substring(7).lowercase()
+        return if (hex.length == 64 && hex.all { it in '0'..'9' || it in 'a'..'f' }) hex else ""
+    }
+
+    /**
+     * Why a downloaded file must not go to the installer, or null when it may. Pure, for tests.
+     * [expectedSize]/[expectedSha256] are 0/"" when unknown.
+     */
+    internal fun verifyDownload(actualSize: Long, actualSha256: String, expectedSize: Long, expectedSha256: String): String? = when {
+        expectedSize > 0 && actualSize < expectedSize -> "The download stopped early. Try again."
+        expectedSize > 0 && actualSize != expectedSize -> "The downloaded file has the wrong size. Try again."
+        actualSize < 1_000_000L -> "The downloaded file is not the app. Try again."
+        expectedSha256.isNotEmpty() && !expectedSha256.equals(actualSha256, ignoreCase = true) ->
+            "The downloaded file is damaged (checksum mismatch). Try again."
+        else -> null
+    }
 
     suspend fun fetchLatest(): Result<ReleaseInfo> = withContext(Dispatchers.IO) {
         runCatching {
@@ -136,6 +161,7 @@ object UpdateChecker {
                     if (!response.isSuccessful) throw IOException("The download failed (HTTP ${response.code})")
                     val body = response.body ?: throw IOException("The download was empty")
                     val total = body.contentLength().takeIf { it > 0 } ?: release.sizeBytes
+                    val digest = java.security.MessageDigest.getInstance("SHA-256")
                     body.byteStream().use { input ->
                         part.outputStream().use { output ->
                             val buffer = ByteArray(64 * 1024)
@@ -145,6 +171,7 @@ object UpdateChecker {
                                 val read = input.read(buffer)
                                 if (read < 0) break
                                 output.write(buffer, 0, read)
+                                digest.update(buffer, 0, read)
                                 copied += read
                                 if (total > 0) {
                                     val percent = (copied * 100 / total).toInt()
@@ -157,13 +184,16 @@ object UpdateChecker {
                         }
                     }
                     val expected = if (release.sizeBytes > 0) release.sizeBytes else total
-                    if (expected > 0 && part.length() < expected) {
+                    val actualSha = digest.digest().joinToString("") { "%02x".format(it) }
+                    verifyDownload(part.length(), actualSha, expected, release.sha256)?.let { problem ->
                         part.delete()
-                        throw IOException("The download stopped early. Try again.")
+                        throw IOException(problem)
                     }
-                    if (part.length() < 1_000_000L) {
+                    // The file must be this app (a different package would install beside it).
+                    val archive = runCatching { context.packageManager.getPackageArchiveInfo(part.path, 0) }.getOrNull()
+                    if (archive != null && archive.packageName != context.packageName) {
                         part.delete()
-                        throw IOException("The downloaded file is not the app. Try again.")
+                        throw IOException("The downloaded file is not yt-mini. Try again.")
                     }
                 }
                 apk.delete()
