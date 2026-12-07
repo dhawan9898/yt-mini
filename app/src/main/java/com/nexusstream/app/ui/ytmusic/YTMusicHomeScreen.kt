@@ -51,6 +51,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import com.nexusstream.app.ui.components.adaptiveItems
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -221,6 +222,10 @@ fun YTMusicHomeScreen(
     }
 
     val wide = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= com.nexusstream.app.ui.components.RAIL_MIN_WIDTH_DP
+    val libraryColumns = com.nexusstream.app.ui.components.gridColumnsFor(
+        com.nexusstream.app.ui.components.windowWidthDp() - (if (wide) 80 else 0),
+        com.nexusstream.app.ui.components.SONG_CELL_MIN_DP
+    )
     // Glass chrome: the header and the bottom bar float over the shelves and blur them.
     val backdrop = remember { HazeState() }
     val density = LocalDensity.current
@@ -351,7 +356,8 @@ fun YTMusicHomeScreen(
                                 contentPadding = PaddingValues(top = 8.dp, bottom = bottomSpace + 8.dp),
                                 modifier = Modifier.fillMaxSize()
                             ) {
-                                items(library.distinctBy { it.id }, key = { "lib_${it.id}" }) { track ->
+                                // Two or three columns of songs on a tablet (beside the rail).
+                                adaptiveItems(library.distinctBy { it.id }, libraryColumns, key = { "lib_${it.id}" }, spacing = 0.dp) { track ->
                                     YTMusicSearchResultRow(item = track, onClick = { playOrOpen(track, library) })
                                 }
                             }

@@ -48,6 +48,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -483,10 +485,16 @@ fun YouTubeHomeScreen(
                             if (visible.isEmpty()) {
                                 OriginalEmptyState("Nothing here", "No videos found. Pull down to refresh.", Modifier.padding(chrome))
                             } else {
+                                // One column on phones; on tablets as many 340 dp cards as fit beside the rail.
+                                val feedColumns = com.nexusstream.app.ui.components.gridColumnsFor(
+                                    com.nexusstream.app.ui.components.windowWidthDp() - (if (wide) 80 else 0),
+                                    com.nexusstream.app.ui.components.VIDEO_CELL_MIN_DP
+                                )
+                                val gridInset = if (feedColumns > 1) 12.dp else 0.dp
                                 LazyVerticalGrid(
                                     state = listState,
-                                    columns = GridCells.Adaptive(minSize = 340.dp),
-                                    contentPadding = PaddingValues(top = headerHeight + 6.dp, bottom = bottomSpace + 8.dp),
+                                    columns = GridCells.Fixed(feedColumns),
+                                    contentPadding = PaddingValues(start = gridInset, end = gridInset, top = headerHeight + 6.dp, bottom = bottomSpace + 8.dp),
                                     verticalArrangement = Arrangement.spacedBy(16.dp),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     modifier = Modifier.fillMaxSize()
@@ -509,13 +517,17 @@ fun YouTubeHomeScreen(
                                         }
                                     }
                                     if (withShelves) {
-                                        videoCells(0, SHORTS_SHELF_AFTER)
+                                        // Shelves start on a fresh line, so a row of cards is never left half empty.
+                                        val shortsAt = com.nexusstream.app.ui.components.roundUpToRow(SHORTS_SHELF_AFTER, feedColumns)
+                                        val liveAt = com.nexusstream.app.ui.components.roundUpToRow(LIVE_SHELF_AFTER, feedColumns)
+                                        val postsAt = com.nexusstream.app.ui.components.roundUpToRow(POSTS_SHELF_AFTER, feedColumns)
+                                        videoCells(0, shortsAt)
                                         item(key = "shelf_shorts", span = { GridItemSpan(maxLineSpan) }) { HomeShortsShelf(onOpenShorts = { selectTab(1) }) }
-                                        videoCells(SHORTS_SHELF_AFTER, LIVE_SHELF_AFTER)
+                                        videoCells(shortsAt, liveAt)
                                         item(key = "shelf_live", span = { GridItemSpan(maxLineSpan) }) { HomeLiveShelf(nav, onSelectVideo) }
-                                        videoCells(LIVE_SHELF_AFTER, POSTS_SHELF_AFTER)
+                                        videoCells(liveAt, postsAt)
                                         item(key = "shelf_posts", span = { GridItemSpan(maxLineSpan) }) { HomePostsShelf(nav, onSelectVideo) }
-                                        videoCells(POSTS_SHELF_AFTER, cells.size)
+                                        videoCells(postsAt, cells.size)
                                     } else {
                                         videoCells(0, cells.size)
                                     }
@@ -758,7 +770,8 @@ private fun YouTab(nav: YouTubeNav, onSelectVideo: (MediaItemModel, List<MediaIt
 
     LazyColumn(
         contentPadding = LocalChromePadding.current.plus(top = 8.dp, bottom = 8.dp),
-        modifier = Modifier.fillMaxSize()
+        // A centred column on tablets, so the rows don't stretch across the screen.
+        modifier = Modifier.fillMaxSize().wrapContentWidth().widthIn(max = com.nexusstream.app.ui.components.PAGE_MAX_WIDTH)
     ) {
         item(key = "user_account_header") {
             Row(

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import com.nexusstream.app.ui.components.adaptiveItems
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -249,6 +250,8 @@ fun ChannelScreen(
         onBack = nav.back,
         miniPlayer = miniPlayer,
         music = route.music,
+        // Videos are a grid on tablets.
+        maxContentWidth = androidx.compose.ui.unit.Dp.Unspecified,
         actions = {
             if (!route.music && !searching) {
                 IconButton(onClick = { searching = true }) {
@@ -285,6 +288,8 @@ fun ChannelScreen(
             }) { Icon(Icons.Outlined.Close, "Close search", tint = OriginalColors.TextPrimary) }
         }) else null
     ) {
+        // One column on phones; a grid of cards on tablets (the header and tabs stay full width).
+        val videoColumns = com.nexusstream.app.ui.components.gridColumns()
         val results = searchResults
         if (results != null) {
             when (results) {
@@ -298,7 +303,7 @@ fun ChannelScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.fillMaxSize()
                     ) {
-                        items(results.value, key = { "cs_${it.id}" }) { video ->
+                        adaptiveItems(results.value, videoColumns, key = { "cs_${it.id}" }) { video ->
                             YouTubeVideoCard(item = video, onClick = { onSelectVideo(video, listOf(video)) })
                         }
                     }
@@ -370,11 +375,11 @@ fun ChannelScreen(
                             }
                             val sorted = sortedVideos
                             if (sorted != null) {
-                                webTabItems(sorted, channel, nav, onSelectVideo, retry = { videoSort = "Latest" })
+                                webTabItems(sorted, channel, nav, onSelectVideo, retry = { videoSort = "Latest" }, columns = videoColumns)
                             } else if (visibleVideos.isEmpty()) {
                             item(key = "no_videos") { OriginalEmptyState("No videos", "This channel has no videos yet.", Modifier.height(240.dp)) }
                         } else {
-                            items(visibleVideos.distinctBy { it.id }, key = { "cv_${it.id}" }) { video ->
+                            adaptiveItems(visibleVideos.distinctBy { it.id }, videoColumns, key = { "cv_${it.id}" }) { video ->
                                 YouTubeVideoCard(item = video, onClick = { onSelectVideo(video, visibleVideos) })
                             }
                             }
@@ -410,7 +415,7 @@ fun ChannelScreen(
 
                     if (webTab(tab) != null) {
                         val state = webTabs[tab] ?: WebTabState()
-                        webTabItems(state, channel, nav, onSelectVideo, retry = { webTabs = webTabs - tab; webReload++ })
+                        webTabItems(state, channel, nav, onSelectVideo, retry = { webTabs = webTabs - tab; webReload++ }, columns = videoColumns)
                     }
 
                     if (loadingMore) {
@@ -500,8 +505,11 @@ private fun androidx.compose.foundation.lazy.LazyListScope.webTabItems(
     channel: ChannelPage,
     nav: YouTubeNav,
     onSelectVideo: (MediaItemModel, List<MediaItemModel>) -> Unit,
-    retry: () -> Unit
+    retry: () -> Unit,
+    /** Video columns: 1 on phones, more on tablets (Shorts get twice as many). */
+    columns: Int = 1
 ) {
+    val shortsPerRow = 3 * columns.coerceAtMost(2)
     when (val s = state.state) {
         is FeedState.Loading -> item(key = "web_loading") { Box(Modifier.height(160.dp)) { OriginalLoading() } }
         is FeedState.Error -> item(key = "web_error") { Box(Modifier.height(240.dp)) { OriginalError(s.message, onRetry = retry) } }
@@ -512,7 +520,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.webTabItems(
                 item(key = "web_empty") { OriginalEmptyState("Nothing here", "This channel has nothing in this tab yet.", Modifier.height(240.dp)) }
             }
             if (shorts.isNotEmpty()) {
-                items(shorts.distinctBy { it.id }.chunked(3), key = { "sh_${it.first().id}" }) { row ->
+                items(shorts.distinctBy { it.id }.chunked(shortsPerRow), key = { "sh_${it.first().id}" }) { row ->
                     Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
                         row.forEach { short ->
                             Column(
@@ -531,11 +539,11 @@ private fun androidx.compose.foundation.lazy.LazyListScope.webTabItems(
                                 if (short.viewsOrPlays.isNotBlank()) Text(short.viewsOrPlays, fontSize = 11.sp, color = OriginalColors.TextSecondary)
                             }
                         }
-                        repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                        repeat(shortsPerRow - row.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
             }
-            items(videos.distinctBy { it.id }, key = { "wv_${it.id}" }) { video ->
+            adaptiveItems(videos.distinctBy { it.id }, columns, key = { "wv_${it.id}" }) { video ->
                 YouTubeVideoCard(item = video, onClick = { onSelectVideo(video, videos) })
             }
             items(state.playlists, key = { "wp_${it.url}" }) { playlist ->

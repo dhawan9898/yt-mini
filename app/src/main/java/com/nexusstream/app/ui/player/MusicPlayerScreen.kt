@@ -35,6 +35,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -125,6 +127,9 @@ fun MusicPlayerScreen(
     val state by playbackService.playbackState.collectAsState()
     val item = state.currentItem ?: return
     var panel by remember { mutableStateOf(PlayerPanel.NONE) }
+    // Tablets in landscape (and unfolded foldables held sideways) get a two-pane player.
+    val windowConfig = androidx.compose.ui.platform.LocalConfiguration.current
+    val twoPane = com.nexusstream.app.ui.components.isTwoPane(windowConfig.screenWidthDp, windowConfig.screenHeightDp, windowConfig.smallestScreenWidthDp)
     var showOptions by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
     // Lyrics and Related are looked up the first time their tab is opened for a song.
@@ -177,8 +182,9 @@ fun MusicPlayerScreen(
                 scaleY = scale
                 transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0f)
             }
-            .pointerInput(panel) {
-                if (panel == PlayerPanel.NONE) {
+            .pointerInput(panel, twoPane) {
+                // Not on the two-pane tablet layout, where the panel's lists scroll vertically.
+                if (panel == PlayerPanel.NONE && !twoPane) {
                     detectVerticalDragGestures(
                         onDragStart = { isDragging = true },
                         onDragEnd = {
@@ -199,61 +205,8 @@ fun MusicPlayerScreen(
             .clip(RoundedCornerShape(topStart = cornerFor(isDragging, dragY), topEnd = cornerFor(isDragging, dragY)))
     ) {
     NowPlayingBackdrop(item)
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .statusBarsPadding()
-            .navigationBarsPadding()
-    ) {
-        // Top bar: minimize, Song | Video toggle, cast + more
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(56.dp)
-                .padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onCollapse) {
-                Icon(Icons.Rounded.KeyboardArrowDown, "Minimize", tint = Color.White, modifier = Modifier.size(30.dp))
-            }
-            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                SongVideoToggle(
-                    isVideo = state.playbackMode == PlaybackMode.VIDEO,
-                    onSelect = { playbackService.togglePlaybackMode(if (it) PlaybackMode.VIDEO else PlaybackMode.AUDIO_ONLY) }
-                )
-            }
-            CastButton()
-            IconButton(onClick = { showMenu = true }) {
-                Icon(Icons.Rounded.MoreVert, "More options", tint = Color.White)
-            }
-        }
-
-        // Main area: art / video, or the Up next / Lyrics panel
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-        ) {
-            // Art <-> Up next / Lyrics / Related: the panel rises on frosted glass, the art settles back.
-            androidx.compose.animation.AnimatedContent(
-                targetState = panel,
-                transitionSpec = {
-                    (androidx.compose.animation.fadeIn(tween(220)) +
-                        androidx.compose.animation.slideInVertically(spring(dampingRatio = 0.86f, stiffness = 380f)) { it / 6 }) togetherWith
-                        androidx.compose.animation.fadeOut(tween(160))
-                },
-                label = "PlayerPanel"
-            ) { shownPanel ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .then(
-                        if (shownPanel != PlayerPanel.NONE) Modifier
-                            .padding(horizontal = 12.dp, vertical = 4.dp)
-                            .frostedGlass(RoundedCornerShape(24.dp), strength = 0.9f)
-                        else Modifier
-                    )
-            ) {
+    // Every part of the screen, so a tablet can arrange them in two panes.
+    val panelContent: @Composable (PlayerPanel) -> Unit = { shownPanel ->
                 when (shownPanel) {
                     PlayerPanel.UP_NEXT -> UpNextPanel(
                         queue = state.queue,
@@ -356,10 +309,34 @@ fun MusicPlayerScreen(
                         }
                     }
                 }
+    }
+    val topBar: @Composable () -> Unit = {
+        // Top bar: minimize, Song | Video toggle, cast + more
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp)
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onCollapse) {
+                Icon(Icons.Rounded.KeyboardArrowDown, "Minimize", tint = Color.White, modifier = Modifier.size(30.dp))
             }
+            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                SongVideoToggle(
+                    isVideo = state.playbackMode == PlaybackMode.VIDEO,
+                    onSelect = { playbackService.togglePlaybackMode(if (it) PlaybackMode.VIDEO else PlaybackMode.AUDIO_ONLY) }
+                )
+            }
+            CastButton()
+            IconButton(onClick = { showMenu = true }) {
+                Icon(Icons.Rounded.MoreVert, "More options", tint = Color.White)
             }
         }
 
+    }
+    val controls: @Composable () -> Unit = {
+        Column(modifier = Modifier.fillMaxWidth()) {
         // Title / artist / like
         Row(
             modifier = Modifier
@@ -502,6 +479,14 @@ fun MusicPlayerScreen(
             }
         }
 
+        }
+    }
+    // On a tablet the panel is always open beside the art, Up next unless another tab is chosen.
+    val activeTab = if (twoPane && panel == PlayerPanel.NONE) PlayerPanel.UP_NEXT else panel
+    val selectTab: (PlayerPanel) -> Unit = { tab ->
+        panel = if (twoPane) tab else if (panel == tab) PlayerPanel.NONE else tab
+    }
+    val tabs: @Composable () -> Unit = {
         // Bottom tabs: UP NEXT | LYRICS | RELATED (tap active tab to return to the art), on a glass bar.
         Row(
             modifier = Modifier
@@ -510,14 +495,83 @@ fun MusicPlayerScreen(
                 .frostedGlass(RoundedCornerShape(percent = 50), strength = 0.8f),
             horizontalArrangement = Arrangement.SpaceEvenly
         ) {
-            PanelTab("UP NEXT", panel == PlayerPanel.UP_NEXT) {
-                panel = if (panel == PlayerPanel.UP_NEXT) PlayerPanel.NONE else PlayerPanel.UP_NEXT
+            PanelTab("UP NEXT", activeTab == PlayerPanel.UP_NEXT) { selectTab(PlayerPanel.UP_NEXT) }
+            PanelTab("LYRICS", activeTab == PlayerPanel.LYRICS) { selectTab(PlayerPanel.LYRICS) }
+            PanelTab("RELATED", activeTab == PlayerPanel.RELATED) { selectTab(PlayerPanel.RELATED) }
+        }
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            // A tablet held upright keeps the phone layout, but not stretched across the screen.
+            .then(if (twoPane) Modifier else Modifier.wrapContentWidth().widthIn(max = 640.dp))
+            .statusBarsPadding()
+            .navigationBarsPadding()
+    ) {
+        topBar()
+        if (!twoPane) {
+        // Main area: art / video, or the Up next / Lyrics panel
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+        ) {
+            // Art <-> Up next / Lyrics / Related: the panel rises on frosted glass, the art settles back.
+            androidx.compose.animation.AnimatedContent(
+                targetState = panel,
+                transitionSpec = {
+                    (androidx.compose.animation.fadeIn(tween(220)) +
+                        androidx.compose.animation.slideInVertically(spring(dampingRatio = 0.86f, stiffness = 380f)) { it / 6 }) togetherWith
+                        androidx.compose.animation.fadeOut(tween(160))
+                },
+                label = "PlayerPanel"
+            ) { shownPanel ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(
+                        if (shownPanel != PlayerPanel.NONE) Modifier
+                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                            .frostedGlass(RoundedCornerShape(24.dp), strength = 0.9f)
+                        else Modifier
+                    )
+            ) {
+                panelContent(shownPanel)
             }
-            PanelTab("LYRICS", panel == PlayerPanel.LYRICS) {
-                panel = if (panel == PlayerPanel.LYRICS) PlayerPanel.NONE else PlayerPanel.LYRICS
             }
-            PanelTab("RELATED", panel == PlayerPanel.RELATED) {
-                panel = if (panel == PlayerPanel.RELATED) PlayerPanel.NONE else PlayerPanel.RELATED
+        }
+
+            controls()
+            tabs()
+        } else {
+            // Tablet in landscape: art and controls on the left, Up next / Lyrics / Related on the right.
+            Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.weight(1f).fillMaxHeight().padding(bottom = 12.dp),
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp)) {
+                        panelContent(PlayerPanel.NONE)
+                    }
+                    controls()
+                }
+                Column(modifier = Modifier.weight(1f).fillMaxHeight().padding(end = 12.dp, bottom = 12.dp)) {
+                    tabs()
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(top = 8.dp)
+                            .frostedGlass(RoundedCornerShape(24.dp), strength = 0.9f)
+                            .clip(RoundedCornerShape(24.dp))
+                    ) {
+                        androidx.compose.animation.AnimatedContent(
+                            targetState = activeTab,
+                            transitionSpec = { androidx.compose.animation.fadeIn(tween(200)) togetherWith androidx.compose.animation.fadeOut(tween(150)) },
+                            label = "TabletPlayerPanel"
+                        ) { shown -> Box(Modifier.fillMaxSize()) { panelContent(shown) } }
+                    }
+                }
             }
         }
     }

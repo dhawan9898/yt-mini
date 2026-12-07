@@ -97,6 +97,41 @@ class ScreensScreenshotTest {
         snap { HistoryScreen(nav, { _, _ -> }, noMini) }
     }
 
+    // Tablets: Home with the side rail and a grid of cards, and a page of rows centred.
+    @Test fun tabletHomeLandscape() {
+        paparazzi.unsafeUpdateConfig(tabletConfig(landscape = true, dark = true))
+        ThemeState.palette = DarkPalette
+        ThemeState.clearGlass = true
+        com.nexusstream.app.data.YouTubeRepository.seedVideoFeedForTest("All", manyVideos)
+        snap {
+            com.nexusstream.app.ui.youtube.YouTubeHomeScreen(
+                currentPlayingItem = null, isPlaying = false, onSelectVideo = { _, _ -> }, onExpandPlayer = {},
+                onTogglePlayPause = {}, onClosePlayer = {}, nav = nav, playbackService = null
+            )
+        }
+    }
+
+    @Test fun tabletHomePortrait() {
+        paparazzi.unsafeUpdateConfig(tabletConfig(landscape = false, dark = false))
+        ThemeState.palette = LightPalette
+        ThemeState.clearGlass = true
+        com.nexusstream.app.data.YouTubeRepository.seedVideoFeedForTest("All", manyVideos)
+        snap {
+            com.nexusstream.app.ui.youtube.YouTubeHomeScreen(
+                currentPlayingItem = null, isPlaying = false, onSelectVideo = { _, _ -> }, onExpandPlayer = {},
+                onTogglePlayPause = {}, onClosePlayer = {}, nav = nav, playbackService = null
+            )
+        }
+    }
+
+    @Test fun tabletHistoryLandscape() {
+        paparazzi.unsafeUpdateConfig(tabletConfig(landscape = true, dark = true))
+        ThemeState.palette = DarkPalette
+        ThemeState.clearGlass = true
+        sampleVideos.forEach { LibraryRepository.recordPlayed(it) }
+        snap { HistoryScreen(nav, { _, _ -> }, playingMini) }
+    }
+
     @Test fun feedCardsDark() { theme(dark = true); snap { Feed() } }
     @Test fun feedCardsLight() { theme(dark = false); snap { Feed() } }
 
@@ -177,6 +212,11 @@ private val sampleVideos = listOf(
     video("aaaaaaaaaa3", "Window Killswitch in Python", "Daniel Hirsch", "12K views", "2 months ago", 2_537_000L),
     video("aaaaaaaaaa4", "Amrutham Serial Remastered | Episode 313", "Amrutham Serial", "661K views", "6 months ago", 1_410_000L)
 )
+
+private val manyVideos = (1..9).map { i ->
+    val v = sampleVideos[(i - 1) % sampleVideos.size]
+    v.copy(id = "bbbbbbbbbb$i", sourceUrl = "https://www.youtube.com/watch?v=bbbbbbbbbb$i")
+}
 
 private val playingMini = MiniPlayerHooks(item = sampleVideos[0], isPlaying = true, onExpand = {}, onTogglePlay = {}, onClose = {})
 

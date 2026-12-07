@@ -276,6 +276,12 @@ object YouTubeRepository {
     private val feedCache = LruStore<String, Cached<Paged<MediaItemModel>>>(maxEntries = 12)
     private val shelfCache = LruStore<String, Cached<List<MusicShelf>>>(maxEntries = 12)
 
+    /** Screenshot tests: puts a ready feed for [category] in the cache, as if it had just loaded. */
+    @androidx.annotation.VisibleForTesting
+    internal fun seedVideoFeedForTest(category: String, items: List<MediaItemModel>) {
+        feedCache[category] = Cached(System.currentTimeMillis(), Paged(items, null))
+    }
+
     /** Cached home feed for [category], if loaded earlier in this process. */
     fun cachedVideoFeed(category: String): Paged<MediaItemModel>? =
         feedCache[category]?.value

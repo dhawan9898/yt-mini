@@ -216,6 +216,8 @@ fun SearchScreen(
         title = "Search",
         onBack = nav.back,
         miniPlayer = miniPlayer,
+        // Results are already a grid of cards on tablets.
+        maxContentWidth = androidx.compose.ui.unit.Dp.Unspecified,
         header = {
             SearchField(
                 query = query,

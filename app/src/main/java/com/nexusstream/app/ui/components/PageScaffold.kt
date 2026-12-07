@@ -102,6 +102,8 @@ fun PageScaffold(
     /** Replaces the title text (e.g. with a search field). */
     header: (@Composable RowScope.() -> Unit)? = null,
     scrollsUnderChrome: Boolean = false,
+    /** On tablets the content is centred in a column this wide; pages with their own grid pass Dp.Unspecified. */
+    maxContentWidth: androidx.compose.ui.unit.Dp = PAGE_MAX_WIDTH,
     content: @Composable () -> Unit
 ) {
     val floating = miniPlayer.floating?.takeIf { miniPlayer.item != null }
@@ -180,7 +182,9 @@ fun PageScaffold(
         Box(modifier = modifier.fillMaxSize().background(background)) {
             Column(modifier = Modifier.fillMaxSize()) {
                 topBar(null, Modifier)
-                Box(modifier = Modifier.weight(1f).nestedScroll(scrollEdge.connection)) { content() }
+                Box(modifier = Modifier.weight(1f).nestedScroll(scrollEdge.connection)) {
+                    CenteredColumn(Modifier.fillMaxSize(), maxContentWidth) { content() }
+                }
                 bottomBar(null, Modifier)
             }
             floatingWindow()
@@ -195,7 +199,7 @@ fun PageScaffold(
     Box(modifier = modifier.fillMaxSize().background(background)) {
         Box(modifier = Modifier.fillMaxSize().glassBackdrop(backdrop).nestedScroll(scrollEdge.connection)) {
             CompositionLocalProvider(LocalChromePadding provides PaddingValues(top = topHeight, bottom = bottomHeight)) {
-                content()
+                CenteredColumn(Modifier.fillMaxSize(), maxContentWidth) { content() }
             }
         }
         topBar(backdrop, Modifier.align(Alignment.TopCenter).onSizeChanged { topHeight = with(density) { it.height.toDp() } })

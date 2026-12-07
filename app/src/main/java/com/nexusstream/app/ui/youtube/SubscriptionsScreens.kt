@@ -237,7 +237,8 @@ internal fun SubscriptionsTab(
             } else {
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(minSize = 340.dp),
-                    contentPadding = PaddingValues(vertical = 4.dp),
+                    // Clear of the screen edges once the cards form a grid (tablets).
+                    contentPadding = PaddingValues(horizontal = if (com.nexusstream.app.ui.components.isWideWindow()) 12.dp else 0.dp, vertical = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxSize()

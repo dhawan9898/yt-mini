@@ -39,6 +39,15 @@ class PlayerScreensScreenshotTest {
         theme = "android:Theme.Material.NoActionBar"
     )
 
+    /** Players made by this test, released afterwards so their threads don't pile up across tests. */
+    private val players = mutableListOf<ExoPlayer>()
+
+    @org.junit.After
+    fun tearDown() {
+        players.forEach { runCatching { it.release() } }
+        players.clear()
+    }
+
     @Before
     fun setUp() {
         // Shared app-wide: one test's sampled colour must not leak into the next.
@@ -56,6 +65,13 @@ class PlayerScreensScreenshotTest {
         paparazzi.unsafeUpdateConfig(
             DeviceConfig.PIXEL_6.copy(softButtons = false, fontScale = fontScale, nightMode = if (dark) NightMode.NIGHT else NightMode.NOTNIGHT)
         )
+        ThemeState.palette = if (dark) DarkPalette else LightPalette
+        ThemeState.clearGlass = true
+    }
+
+    /** A 10" tablet (Pixel C), held sideways or upright. */
+    private fun tablet(landscape: Boolean, dark: Boolean = true) {
+        paparazzi.unsafeUpdateConfig(tabletConfig(landscape, dark))
         ThemeState.palette = if (dark) DarkPalette else LightPalette
         ThemeState.clearGlass = true
     }
@@ -99,6 +115,7 @@ class PlayerScreensScreenshotTest {
                 override fun removeEventListener(eventListener: androidx.media3.exoplayer.upstream.BandwidthMeter.EventListener) = Unit
             })
             .build()
+        players += player
         MediaPlaybackService::class.java.getDeclaredField("exoPlayer").apply { isAccessible = true }.set(service, player)
         @Suppress("UNCHECKED_CAST")
         val flow = MediaPlaybackService::class.java.getDeclaredField("_playbackState")
@@ -183,4 +200,49 @@ class PlayerScreensScreenshotTest {
         val service = serviceShowing(musicState())
         snap { MusicPlayerScreen(playbackService = service, onCollapse = {}, onOpenPlaylist = { _, _ -> }, onOpenArtist = { _, _, _ -> }) }
     }
+
+    // Tablets: two panes in landscape (video + Up next, art + Up next), the phone layout upright.
+    @Test fun tabletWatchLandscape() {
+        tablet(landscape = true)
+        val service = serviceShowing(watchState())
+        snap { VideoWatchScreen(playbackService = service, onCollapse = {}, onSelectVideo = {}, onOpenChannel = {}, onClose = {}) }
+    }
+
+    @Test fun tabletWatchCommentsLandscape() {
+        tablet(landscape = true, dark = false)
+        val service = serviceShowing(watchState())
+        snap { VideoWatchScreen(playbackService = service, onCollapse = {}, onSelectVideo = {}, onOpenChannel = {}, onClose = {}, startWithComments = true) }
+    }
+
+    @Test fun tabletWatchPortrait() {
+        tablet(landscape = false)
+        val service = serviceShowing(watchState())
+        snap { VideoWatchScreen(playbackService = service, onCollapse = {}, onSelectVideo = {}, onOpenChannel = {}, onClose = {}) }
+    }
+
+    @Test fun tabletMusicPlayerLandscape() {
+        tablet(landscape = true)
+        val service = serviceShowing(musicState().copy(queue = listOf(song, song.copy(id = "bbbbbbbbbb2", title = "Save Your Tears"), song.copy(id = "bbbbbbbbbb3", title = "In Your Eyes")), queueIndex = 0))
+        snap { MusicPlayerScreen(playbackService = service, onCollapse = {}, onOpenPlaylist = { _, _ -> }, onOpenArtist = { _, _, _ -> }) }
+    }
+
+    @Test fun tabletMusicPlayerPortrait() {
+        tablet(landscape = false)
+        val service = serviceShowing(musicState())
+        snap { MusicPlayerScreen(playbackService = service, onCollapse = {}, onOpenPlaylist = { _, _ -> }, onOpenArtist = { _, _, _ -> }) }
+    }
+}
+
+/** A Pixel C (10.2", 1280 x 900 dp) in either orientation. */
+internal fun tabletConfig(landscape: Boolean, dark: Boolean): DeviceConfig {
+    val base = DeviceConfig.PIXEL_C.copy(softButtons = false, nightMode = if (dark) NightMode.NIGHT else NightMode.NOTNIGHT)
+    return if (landscape) base.copy(
+        screenWidth = maxOf(base.screenWidth, base.screenHeight),
+        screenHeight = minOf(base.screenWidth, base.screenHeight),
+        orientation = com.android.resources.ScreenOrientation.LANDSCAPE
+    ) else base.copy(
+        screenWidth = minOf(base.screenWidth, base.screenHeight),
+        screenHeight = maxOf(base.screenWidth, base.screenHeight),
+        orientation = com.android.resources.ScreenOrientation.PORTRAIT
+    )
 }

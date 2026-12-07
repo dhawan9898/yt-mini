@@ -54,6 +54,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import com.nexusstream.app.ui.components.adaptiveItems
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.animation.togetherWith
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Comment
 import androidx.compose.material.icons.rounded.Download
@@ -195,7 +198,9 @@ fun VideoWatchScreen(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
     /** Runs a search (a tapped #hashtag in the description). */
-    onSearch: (String) -> Unit = {}
+    onSearch: (String) -> Unit = {},
+    /** Opens with the comments showing (screenshot tests of the tablet side pane). */
+    startWithComments: Boolean = false
 ) {
     val playbackState by playbackService.playbackState.collectAsState()
     val mediaItem = playbackState.currentItem ?: return
@@ -249,7 +254,7 @@ fun VideoWatchScreen(
         comments = FeedState.Loading
         comments = YouTubeRepository.comments(mediaItem.watchUrl, commentSort).toFeedState()
     }
-    var showComments by remember(mediaItem.id) { mutableStateOf(false) }
+    var showComments by remember(mediaItem.id) { mutableStateOf(startWithComments) }
 
     val subscriptions by LibraryRepository.subscriptions.collectAsState()
     val isSubscribed = subscriptions.any { it.name == mediaItem.artistOrChannel }
@@ -302,7 +307,9 @@ fun VideoWatchScreen(
     val landscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     // Side-by-side page only on tablets / unfolded foldables. A phone turned sideways is wide too,
     // but there (as in the YouTube app) turning it means fullscreen.
-    val wide = configuration.screenWidthDp >= 840 && configuration.smallestScreenWidthDp >= 600
+    val wide = com.nexusstream.app.ui.components.isTwoPane(configuration.screenWidthDp, configuration.screenHeightDp, configuration.smallestScreenWidthDp)
+    // A tablet held upright (one pane) lays the related videos out two to a row.
+    val relatedColumns = if (wide) 1 else com.nexusstream.app.ui.components.gridColumnsFor(configuration.screenWidthDp, com.nexusstream.app.ui.components.VIDEO_CELL_MIN_DP)
     val showFullscreen = isFullscreen || (landscape && !wide)
     var relatedOnlyChannel by remember(mediaItem.id) { mutableStateOf(false) }
 
@@ -332,6 +339,24 @@ fun VideoWatchScreen(
         }
         return
     }
+
+    // The comments list: in a sheet on phones, in the side pane on tablets.
+    val commentsBody: @Composable () -> Unit = {
+        when (val state = comments) {
+            is FeedState.Loading -> com.nexusstream.app.ui.components.ListSkeleton(rows = 5, round = true)
+            is FeedState.Error -> OriginalError(
+                message = state.message,
+                onRetry = { commentsReload++ }
+            )
+            is FeedState.Data -> if (state.value.items.isEmpty() && state.value.createParams == null) {
+                OriginalEmptyState("No comments", "Comments may be turned off for this video.")
+            } else {
+                CommentsList(state.value, commentSort, onSort = { commentSort = it })
+            }
+        }
+    }
+    // Back closes the side pane's comments first.
+    BackHandler(enabled = wide && showComments && !isFullscreen) { showComments = false }
 
     // Drag the video down and the page follows the finger, shrinking toward the mini player;
     // let go early and it springs back. Dragging up stretches a little before fullscreen.
@@ -897,29 +922,66 @@ fun VideoWatchScreen(
                     onlyChannel = relatedOnlyChannel,
                     onToggleChannel = { relatedOnlyChannel = it },
                     onSelectVideo = onSelectVideo,
-                    onOpenChannel = onOpenChannel
+                    onOpenChannel = onOpenChannel,
+                    columns = relatedColumns
                 )
             }
         }
     }
     if (wide) {
-        LazyColumn(
+        // Tablet side pane: Up next, or the comments when they are opened (as in YouTube's
+        // tablet app, they take the place of the related videos instead of covering the video).
+        androidx.compose.animation.AnimatedContent(
+            targetState = showComments,
+            transitionSpec = {
+                (fadeIn(tween(200)) + androidx.compose.animation.slideInHorizontally(spring(dampingRatio = 0.9f, stiffness = 420f)) { it / 8 }) togetherWith
+                    fadeOut(tween(150))
+            },
+            label = "WatchSidePane",
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
-                .statusBarsPadding(),
-            contentPadding = PaddingValues(bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            relatedSection(
-                channelName = mediaItem.artistOrChannel,
-                related = recommendedVideos,
-                loading = relatedLoading,
-                onlyChannel = relatedOnlyChannel,
-                onToggleChannel = { relatedOnlyChannel = it },
-                onSelectVideo = onSelectVideo,
-                onOpenChannel = onOpenChannel
-            )
+                .statusBarsPadding()
+        ) { commentsOpen ->
+            if (commentsOpen) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(start = 4.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(OriginalColors.Sheet)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = "Comments",
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = OriginalColors.TextPrimary,
+                            modifier = Modifier.weight(1f).padding(start = 16.dp, top = 8.dp, bottom = 8.dp)
+                        )
+                        IconButton(onClick = { showComments = false }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Close comments", tint = OriginalColors.TextPrimary)
+                        }
+                    }
+                    commentsBody()
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    relatedSection(
+                        channelName = mediaItem.artistOrChannel,
+                        related = recommendedVideos,
+                        loading = relatedLoading,
+                        onlyChannel = relatedOnlyChannel,
+                        onToggleChannel = { relatedOnlyChannel = it },
+                        onSelectVideo = onSelectVideo,
+                        onOpenChannel = onOpenChannel
+                    )
+                }
+            }
         }
     }
     }
@@ -1063,7 +1125,7 @@ fun VideoWatchScreen(
         )
     }
 
-    if (showComments) {
+    if (showComments && (!wide || isFullscreen)) {
         ModalBottomSheet(
             onDismissRequest = { showComments = false },
             containerColor = OriginalColors.Sheet,
@@ -1081,18 +1143,7 @@ fun VideoWatchScreen(
                     color = OriginalColors.TextPrimary,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                 )
-                when (val state = comments) {
-                    is FeedState.Loading -> com.nexusstream.app.ui.components.ListSkeleton(rows = 5, round = true)
-                    is FeedState.Error -> OriginalError(
-                        message = state.message,
-                        onRetry = { commentsReload++ }
-                    )
-                    is FeedState.Data -> if (state.value.items.isEmpty() && state.value.createParams == null) {
-                        OriginalEmptyState("No comments", "Comments may be turned off for this video.")
-                    } else {
-                        CommentsList(state.value, commentSort, onSort = { commentSort = it })
-                    }
-                }
+                commentsBody()
             }
         }
     }
@@ -1106,7 +1157,8 @@ private fun LazyListScope.relatedSection(
     onlyChannel: Boolean,
     onToggleChannel: (Boolean) -> Unit,
     onSelectVideo: (MediaItemModel) -> Unit,
-    onOpenChannel: (MediaItemModel) -> Unit
+    onOpenChannel: (MediaItemModel) -> Unit,
+    columns: Int = 1
 ) {
     if (loading && related.isEmpty()) {
         item(key = "related_loading") {
@@ -1128,7 +1180,7 @@ private fun LazyListScope.relatedSection(
         }
     }
     val shown = if (onlyChannel) related.filter { it.artistOrChannel == channelName } else related
-    items(shown.distinctBy { it.id }, key = { "rec_${it.id}" }) { rec ->
+    adaptiveItems(shown.distinctBy { it.id }, columns, key = { "rec_${it.id}" }) { rec ->
         YouTubeVideoCard(
             item = rec,
             onClick = { onSelectVideo(rec) },

@@ -290,7 +290,7 @@ fun MultiviewScreen(
     onOpen: (MediaItemModel) -> Unit,
     miniPlayer: MiniPlayerHooks
 ) {
-    PageScaffold(title = "Multiview", onBack = nav.back, miniPlayer = miniPlayer) {
+    PageScaffold(title = "Multiview", onBack = nav.back, miniPlayer = miniPlayer, maxContentWidth = androidx.compose.ui.unit.Dp.Unspecified) {
         if (service == null) return@PageScaffold
         val streams = remember(route) { route.items.distinctBy { it.id }.take(MULTIVIEW_MAX) }
         LaunchedEffect(Unit) { service.closePlayback() }
