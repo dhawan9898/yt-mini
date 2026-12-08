@@ -759,7 +759,10 @@ private fun YouTab(nav: YouTubeNav, onSelectVideo: (MediaItemModel, List<MediaIt
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
             scope.launch {
-                val message = withContext(Dispatchers.IO) { importTakeoutFile(context, uri) }
+                // A huge or malformed export must end in a message, never a crash.
+                val message = withContext(Dispatchers.IO) {
+                    runCatching { importTakeoutFile(context, uri) }.getOrElse { "Couldn't import that file." }
+                }
                 Toast.makeText(context, message, Toast.LENGTH_LONG).show()
             }
         }

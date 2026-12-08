@@ -145,6 +145,8 @@ jobs:
             ## yt-mini v${{ env.VERSION_NAME }}
 
             ### New in this release
+            - Crash fix: pressing the home-screen widget's buttons with nothing playing (or right after closing the player) could crash the app a few seconds later.
+            - Crash fixes: importing a very large or broken Google Takeout file, restoring a broken backup, swiping Shorts or Samples while the feed refreshes, and the seek-bar preview of some videos.
             - Fix: the Video switch in the YT Music player showed only the song's cover art for songs opened from Home, search or an album. It now finds and plays the song's music video, like YT Music.
             - Crash fixes: lists that could get the same video twice (Home's Shorts, Live and Posts shelves, channel search and playlists), sharing a very long crash report, and a storyboard preview with a broken size.
             - Tablets and foldables: Home, Subscriptions and channel pages lay videos out in a grid beside a side rail (its tabs centred on the left edge); lists and Settings sit in a centred column instead of stretching across the screen.

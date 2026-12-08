@@ -307,7 +307,8 @@ private fun ShortsPager(
 
     // The next page is composed ahead, so its picture is already on screen while swiping.
     VerticalPager(state = pagerState, beyondViewportPageCount = 1, modifier = Modifier.fillMaxSize()) { page ->
-        val item = items[page]
+        // The feed can shrink (a refresh) while the pager still lays out an old page.
+        val item = items.getOrNull(page) ?: return@VerticalPager
         val isActive = page == pagerState.currentPage
         val slot = players?.slotFor(item.id)
         ShortPage(

@@ -567,6 +567,19 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // The home-screen widget's buttons start this service as a foreground service. Android
+        // then crashes the app unless startForeground() follows within seconds, even when the
+        // button does nothing (nothing loaded, or the service was already running but not in the
+        // foreground). Answer every such start: with the real notification when something is
+        // loaded, otherwise with the placeholder, taken down at once.
+        if (intent?.action != null) {
+            if (_playbackState.value.currentItem != null && ::exoPlayer.isInitialized && ::mediaSession.isInitialized) {
+                updateForegroundNotification()
+            } else {
+                startForegroundWithInitialNotification()
+                stopForeground(STOP_FOREGROUND_REMOVE)
+            }
+        }
         when (intent?.action) {
             ACTION_PLAY -> if (::exoPlayer.isInitialized && !exoPlayer.playWhenReady) exoPlayer.play()
             ACTION_PAUSE -> if (::exoPlayer.isInitialized && exoPlayer.playWhenReady) exoPlayer.pause()

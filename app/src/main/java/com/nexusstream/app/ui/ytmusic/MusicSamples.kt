@@ -186,7 +186,8 @@ private fun SamplesPager(
     }
 
     VerticalPager(state = pagerState, beyondViewportPageCount = 1, modifier = Modifier.fillMaxSize()) { page ->
-        val song = songs[page]
+        // The list can shrink (a refresh) while the pager still lays out an old page.
+        val song = songs.getOrNull(page) ?: return@VerticalPager
         val active = page == pagerState.settledPage
         val playback = playbackSnapshot
         val current = playback?.currentItem?.id == song.id

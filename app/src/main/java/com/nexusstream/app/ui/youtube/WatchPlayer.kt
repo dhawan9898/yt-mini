@@ -1139,9 +1139,10 @@ private fun ScrubPreview(visible: Boolean, fraction: Float, timeMs: Long, storyb
     val bounds = storyboard?.boundsAt(timeMs)
     val page = bounds?.get(0)
     LaunchedEffect(storyboard, page) {
-        if (storyboard != null && page != null && page !in sheets) {
+        val url = page?.let { storyboard?.urls?.getOrNull(it) }
+        if (storyboard != null && page != null && url != null && page !in sheets) {
             val request = coil.request.ImageRequest.Builder(context)
-                .data(storyboard.urls[page])
+                .data(url)
                 .allowHardware(false)
                 .build()
             val drawable = coil.Coil.imageLoader(context).execute(request).drawable

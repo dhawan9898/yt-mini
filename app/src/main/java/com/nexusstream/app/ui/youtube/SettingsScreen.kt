@@ -649,7 +649,7 @@ fun SettingsScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
             message = "Your current playlists, history, subscriptions, likes and settings will be replaced.",
             confirmLabel = "Restore",
             onConfirm = {
-                val ok = LibraryRepository.importBackup(json)
+                val ok = runCatching { LibraryRepository.importBackup(json) }.getOrDefault(false)
                 Toast.makeText(context, if (ok) "Backup restored" else "That isn't a yt-mini backup", Toast.LENGTH_LONG).show()
                 pendingRestore = null
             },
