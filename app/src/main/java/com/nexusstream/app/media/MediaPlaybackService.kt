@@ -672,6 +672,14 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
      * Seamless video-to-audio-only toggle preserving position.
      */
     fun togglePlaybackMode(targetMode: PlaybackMode) {
+        // Switched back while the music video was still being looked up: stay as we are.
+        if (modeSwitchJob?.isActive == true) {
+            modeSwitchJob?.cancel()
+            if (currentMode == targetMode) {
+                _playbackState.value = _playbackState.value.copy(playbackMode = currentMode)
+                return
+            }
+        }
         if (currentMode == targetMode) return
         // A song whose picture lives on a separate music video: load that one (or go back to the
         // song) from the same position, as the Song | Video switch of YT Music does.
@@ -683,11 +691,44 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
             )
             return
         }
+        // A song tapped from a shelf doesn't know its music video yet (only queue entries carry the
+        // pair), so Video used to show the song's still cover art instead of the video. Look the
+        // video up first, as YT Music does; a song with no video falls back to its own picture.
+        if (targetMode == PlaybackMode.VIDEO && current != null && current.sourceUrl.isNotEmpty() &&
+            current.videoId.isBlank() && (musicSession || current.contentType == MediaContentType.MUSIC_TRACK)
+        ) {
+            modeSwitchJob?.cancel()
+            _playbackState.value = _playbackState.value.copy(playbackMode = PlaybackMode.VIDEO)
+            modeSwitchJob = serviceScope.launch {
+                val pairedId = YouTubeRepository.musicVideoFor(current)
+                val now = _playbackState.value
+                if (now.currentItem?.id != current.id) return@launch
+                if (pairedId == null) {
+                    currentMode = PlaybackMode.VIDEO
+                    applyPlaybackModeTracks(PlaybackMode.VIDEO)
+                    _playbackState.value = now.copy(playbackMode = PlaybackMode.VIDEO)
+                    return@launch
+                }
+                val paired = current.copy(videoId = pairedId)
+                _playbackState.value = now.copy(
+                    currentItem = paired,
+                    queue = now.queue.map { if (it.id == current.id) paired else it }
+                )
+                loadTrack(
+                    paired, startInVideoMode = true, isRetry = true,
+                    requestedPositionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+                )
+            }
+            return
+        }
         currentMode = targetMode
 
         applyPlaybackModeTracks(targetMode)
         _playbackState.value = _playbackState.value.copy(playbackMode = targetMode)
     }
+
+    /** Looks up a song's music video when the Video toggle is pressed. */
+    private var modeSwitchJob: Job? = null
 
     private fun applyPlaybackModeTracks(mode: PlaybackMode) {
         if (!::exoPlayer.isInitialized) return
@@ -817,6 +858,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
 
         loadJob?.cancel()
         retryJob?.cancel()
+        if (!isRetry) modeSwitchJob?.cancel()
         currentResolved = null
         if (!isRetry) {
             retryCount = 0
@@ -857,7 +899,9 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
         dashActive = false
         sponsorSkipper.clear()
         if (item.id.isNotEmpty() && !item.isShort && AppSettings.sponsorBlockEnabled.value) {
-            sponsorSkipper.load(item.id, song = musicSession || item.contentType == MediaContentType.MUSIC_TRACK)
+            // A song in Video mode plays its paired music video: skip by that video's segments.
+            val playedId = if (startInVideoMode && item.videoId.isNotBlank()) item.videoId else item.id
+            sponsorSkipper.load(playedId, song = musicSession || item.contentType == MediaContentType.MUSIC_TRACK)
         }
         currentMode = if (startInVideoMode) PlaybackMode.VIDEO else PlaybackMode.AUDIO_ONLY
         applyPlaybackModeTracks(currentMode)

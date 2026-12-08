@@ -51,7 +51,8 @@ internal fun chaptersFromDescription(description: String, durationMs: Long = 0L)
         .replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'").replace("&lt;", "<").replace("&gt;", ">")
     val found = text.lines().mapNotNull { line ->
         val match = CHAPTER_LINE.find(line) ?: return@mapNotNull null
-        val parts = match.groupValues[1].split(':').map { it.toLong() }
+        // An absurdly long number in a description must not crash the page.
+        val parts = match.groupValues[1].split(':').map { it.toLongOrNull() ?: return@mapNotNull null }
         val seconds = parts.fold(0L) { total, part -> total * 60 + part }
         Chapter(match.groupValues[2], seconds * 1000L)
     }
@@ -771,6 +772,15 @@ object YouTubeRepository {
             if (musicWatchCache.size > 50) musicWatchCache.clear()
             musicWatchCache[videoId] = it
         }
+
+    /**
+     * The music video paired with a YT Music song (an audio-only "art track"), read from the same
+     * `next` answer the player's tabs use. Null when the song has no video of its own.
+     */
+    suspend fun musicVideoFor(item: MediaItemModel): String? = io {
+        musicWatch(item.id).queue.firstOrNull { it.id == item.id }?.videoId
+            ?.takeIf { it.length == 11 && it != item.id }
+    }.getOrNull()
 
     /** "Start radio": songs related to [item], for a music queue. */
     suspend fun radio(item: MediaItemModel): Result<List<MediaItemModel>> = startRadio(item).map { it.tracks }

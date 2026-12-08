@@ -327,7 +327,7 @@ internal fun LinkifiedText(
                     DescriptionLink.Kind.URL ->
                         withLink(LinkAnnotation.Url(link.value)) { withStyle(linkStyle) { append(shown) } }
                     DescriptionLink.Kind.TIMESTAMP ->
-                        withLink(LinkAnnotation.Clickable("timestamp") { currentSeek(link.value.toLong()) }) {
+                        withLink(LinkAnnotation.Clickable("timestamp") { link.value.toLongOrNull()?.let(currentSeek) }) {
                             withStyle(linkStyle) { append(shown) }
                         }
                     DescriptionLink.Kind.HASHTAG ->

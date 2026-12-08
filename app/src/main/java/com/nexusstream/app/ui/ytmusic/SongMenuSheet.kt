@@ -202,7 +202,7 @@ fun SongMenuSheet(
                     type = "text/plain"
                     putExtra(Intent.EXTRA_TEXT, item.watchUrl.replace("www.youtube.com", "music.youtube.com"))
                 }
-                context.startActivity(Intent.createChooser(send, "Share"))
+                runCatching { context.startActivity(Intent.createChooser(send, "Share")) }
                 onDismiss()
             }
         }

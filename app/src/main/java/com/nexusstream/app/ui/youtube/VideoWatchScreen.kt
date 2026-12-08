@@ -811,7 +811,7 @@ fun VideoWatchScreen(
                             type = "text/plain"
                             putExtra(Intent.EXTRA_TEXT, mediaItem.watchUrl)
                         }
-                        context.startActivity(Intent.createChooser(send, "Share"))
+                        runCatching { context.startActivity(Intent.createChooser(send, "Share")) }
                     }) {
                         Icon(Icons.Outlined.Share, null, tint = OriginalColors.TextPrimary, modifier = Modifier.size(20.dp))
                     }

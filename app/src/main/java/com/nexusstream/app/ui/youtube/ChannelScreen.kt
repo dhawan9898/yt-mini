@@ -303,7 +303,7 @@ fun ChannelScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.fillMaxSize()
                     ) {
-                        adaptiveItems(results.value, videoColumns, key = { "cs_${it.id}" }) { video ->
+                        adaptiveItems(results.value.distinctBy { it.id }, videoColumns, key = { "cs_${it.id}" }) { video ->
                             YouTubeVideoCard(item = video, onClick = { onSelectVideo(video, listOf(video)) })
                         }
                     }
@@ -546,7 +546,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.webTabItems(
             adaptiveItems(videos.distinctBy { it.id }, columns, key = { "wv_${it.id}" }) { video ->
                 YouTubeVideoCard(item = video, onClick = { onSelectVideo(video, videos) })
             }
-            items(state.playlists, key = { "wp_${it.url}" }) { playlist ->
+            items(state.playlists.distinctBy { it.url }, key = { "wp_${it.url}" }) { playlist ->
                 PlaylistResultRow(playlist) { nav.openPlaylist(playlist.url, playlist.title) }
             }
             items(state.posts.distinctBy { it.id }, key = { "post_${it.id}" }) { post ->

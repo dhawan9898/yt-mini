@@ -103,7 +103,7 @@ internal fun HomeShortsShelf(onOpenShorts: () -> Unit) {
     Column(modifier = Modifier.fillMaxWidth()) {
         ShelfTitle("Shorts", Icons.Rounded.Bolt)
         LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            itemsIndexed(shorts.take(10), key = { _, s -> "hs_short_${s.id}" }) { index, short ->
+            itemsIndexed(shorts.distinctBy { it.id }.take(10), key = { _, s -> "hs_short_${s.id}" }) { index, short ->
                 Box(
                     modifier = Modifier
                         .width(150.dp)
@@ -163,7 +163,7 @@ internal fun HomeLiveShelf(nav: YouTubeNav, onSelectVideo: (MediaItemModel, List
             }
         }
         LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(live.take(12), key = { "hs_live_${it.id}" }) { stream ->
+            items(live.distinctBy { it.id }.take(12), key = { "hs_live_${it.id}" }) { stream ->
                 Column(modifier = Modifier.width(260.dp).clickable { onSelectVideo(stream, listOf(stream)) }) {
                     Box(
                         modifier = Modifier
@@ -207,7 +207,7 @@ internal fun HomePostsShelf(nav: YouTubeNav, onSelectVideo: (MediaItemModel, Lis
     Column(modifier = Modifier.fillMaxWidth()) {
         ShelfTitle("Posts")
         LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(posts, key = { "hs_post_${it.id}" }) { post ->
+            items(posts.distinctBy { it.id }, key = { "hs_post_${it.id}" }) { post ->
                 val channelUrl = subs.firstOrNull { it.name == post.author }?.channelUrl.orEmpty()
                 Column(
                     modifier = Modifier

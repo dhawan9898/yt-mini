@@ -556,7 +556,7 @@ private fun ShortPage(
                         type = "text/plain"
                         putExtra(Intent.EXTRA_TEXT, item.watchUrl)
                     }
-                    context.startActivity(Intent.createChooser(send, "Share"))
+                    runCatching { context.startActivity(Intent.createChooser(send, "Share")) }
                 }) {
                     Icon(Icons.Outlined.Share, "Share", tint = Color.White, modifier = Modifier.size(28.dp))
                 }

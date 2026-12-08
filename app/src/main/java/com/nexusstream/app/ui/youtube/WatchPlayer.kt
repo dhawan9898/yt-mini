@@ -950,7 +950,7 @@ fun FullscreenWatchLayout(
                             type = "text/plain"
                             putExtra(Intent.EXTRA_TEXT, item.watchUrl)
                         }
-                        context.startActivity(Intent.createChooser(send, "Share"))
+                        runCatching { context.startActivity(Intent.createChooser(send, "Share")) }
                     }) {
                         Icon(Icons.Outlined.Share, "Share", tint = Color.White)
                     }
@@ -1173,7 +1173,7 @@ private fun ScrubPreview(visible: Boolean, fraction: Float, timeMs: Long, storyb
                     androidx.compose.foundation.Canvas(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .aspectRatio(w.toFloat() / h.coerceAtLeast(1))
+                            .aspectRatio(w.coerceAtLeast(1).toFloat() / h.coerceAtLeast(1))
                             .clip(RoundedCornerShape(8.dp))
                             .border(1.5.dp, Color.White, RoundedCornerShape(8.dp))
                     ) {

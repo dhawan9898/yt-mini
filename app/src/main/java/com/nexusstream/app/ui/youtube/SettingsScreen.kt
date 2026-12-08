@@ -563,7 +563,7 @@ fun SettingsScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
                             type = "text/plain"
                             putExtra(Intent.EXTRA_TEXT, report)
                         }
-                        context.startActivity(Intent.createChooser(send, "Share freeze report"))
+                        runCatching { context.startActivity(Intent.createChooser(send, "Share freeze report")) }
                     }
                 }
                 if (crashReport == null) {
@@ -582,7 +582,7 @@ fun SettingsScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
                             type = "text/plain"
                             putExtra(Intent.EXTRA_TEXT, report)
                         }
-                        context.startActivity(Intent.createChooser(send, "Share crash report"))
+                        runCatching { context.startActivity(Intent.createChooser(send, "Share crash report")) }
                     }
                 }
                 item(key = "crash_clear") {
@@ -632,7 +632,7 @@ fun SettingsScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
                         type = "text/plain"
                         putExtra(Intent.EXTRA_TEXT, "yt-mini playback self-test\n$text")
                     }
-                    context.startActivity(Intent.createChooser(send, "Share self-test"))
+                    runCatching { context.startActivity(Intent.createChooser(send, "Share self-test")) }
                 }) { Text("Share", color = LinkBlue) }
             },
             dismissButton = {

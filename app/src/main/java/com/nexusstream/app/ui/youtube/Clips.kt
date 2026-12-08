@@ -143,7 +143,7 @@ private fun shareText(context: android.content.Context, text: String) {
         type = "text/plain"
         putExtra(Intent.EXTRA_TEXT, text)
     }
-    context.startActivity(Intent.createChooser(send, "Share"))
+    runCatching { context.startActivity(Intent.createChooser(send, "Share")) }
 }
 
 /** Your clips: the clips saved on this device (they play on a loop), and the account's own clips page. */

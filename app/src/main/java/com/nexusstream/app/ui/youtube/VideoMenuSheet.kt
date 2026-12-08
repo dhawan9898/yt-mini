@@ -131,7 +131,7 @@ fun VideoMenuSheet(
                     type = "text/plain"
                     putExtra(Intent.EXTRA_TEXT, item.watchUrl)
                 }
-                context.startActivity(Intent.createChooser(send, "Share"))
+                runCatching { context.startActivity(Intent.createChooser(send, "Share")) }
                 onDismiss()
             }
             if (onOpenChannel != null) {
