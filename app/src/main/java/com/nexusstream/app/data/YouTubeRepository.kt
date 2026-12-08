@@ -774,12 +774,34 @@ object YouTubeRepository {
         }
 
     /**
-     * The music video paired with a YT Music song (an audio-only "art track"), read from the same
-     * `next` answer the player's tabs use. Null when the song has no video of its own.
+     * The music video for a YT Music song (an audio-only "art track"), for the player's Video
+     * switch. First YT Music's own pairing (from the radio answer, then asked for the video side),
+     * then a YT Music video search by title, film and artist, as many film songs have no pairing.
+     * Null when nothing matching is found: the song then shows its own (still) picture.
      */
     suspend fun musicVideoFor(item: MediaItemModel): String? = io {
-        musicWatch(item.id).queue.firstOrNull { it.id == item.id }?.videoId
+        val paired = runCatching { musicWatch(item.id).queue.firstOrNull { it.id == item.id }?.videoId }.getOrNull()
             ?.takeIf { it.length == 11 && it != item.id }
+            ?: runCatching { YTMusicApi.counterpartVideo(item.id) }.getOrNull()
+        if (paired != null) {
+            android.util.Log.i("YouTubeRepository", "Music video for ${item.id}: $paired (YT Music pairing)")
+            return@io paired
+        }
+        val query = MusicVideoMatch.query(item.title, item.artistOrChannel)
+        val found = runCatching {
+            val handler = youtube.searchQHFactory.fromQuery(query, listOf(YoutubeSearchQueryHandlerFactory.MUSIC_VIDEOS), "")
+            val musicVideos = SearchInfo.getInfo(youtube, handler).relatedItems.filterIsInstance<StreamInfoItem>()
+            val candidates = musicVideos.ifEmpty {
+                // YT Music's video search can come back empty: YouTube's own video search instead.
+                val any = youtube.searchQHFactory.fromQuery("$query video song", listOf(YoutubeSearchQueryHandlerFactory.VIDEOS), "")
+                SearchInfo.getInfo(youtube, any).relatedItems.filterIsInstance<StreamInfoItem>()
+            }.mapNotNull { s ->
+                com.nexusstream.app.DeepLinks.videoIdFrom(s.url)?.let { MusicVideoMatch.Candidate(it, s.name.orEmpty(), s.duration * 1000L) }
+            }
+            MusicVideoMatch.pick(candidates, item.id, item.title, item.durationMs)?.id
+        }.onFailure { android.util.Log.w("YouTubeRepository", "Music video search failed for ${item.id}: ${it.message}") }.getOrNull()
+        android.util.Log.i("YouTubeRepository", "Music video for ${item.id} (\"$query\"): ${found ?: "none found"}")
+        found
     }.getOrNull()
 
     /** "Start radio": songs related to [item], for a music queue. */

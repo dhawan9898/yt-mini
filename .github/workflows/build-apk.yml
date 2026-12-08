@@ -145,6 +145,7 @@ jobs:
             ## yt-mini v${{ env.VERSION_NAME }}
 
             ### New in this release
+            - Fix: the YT Music Video switch now finds the song's music video even when YT Music doesn't link one (common for film songs), by searching YouTube by title, film and artist. A spinner shows while it looks, and it tells you when the song has no video.
             - Crash fix: pressing the home-screen widget's buttons with nothing playing (or right after closing the player) could crash the app a few seconds later.
             - Crash fixes: importing a very large or broken Google Takeout file, restoring a broken backup, swiping Shorts or Samples while the feed refreshes, and the seek-bar preview of some videos.
             - Fix: the Video switch in the YT Music player showed only the song's cover art for songs opened from Home, search or an album. It now finds and plays the song's music video, like YT Music.

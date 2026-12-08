@@ -688,6 +688,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
         // Switched back while the music video was still being looked up: stay as we are.
         if (modeSwitchJob?.isActive == true) {
             modeSwitchJob?.cancel()
+            _playbackState.value = _playbackState.value.copy(isResolving = false)
             if (currentMode == targetMode) {
                 _playbackState.value = _playbackState.value.copy(playbackMode = currentMode)
                 return
@@ -711,17 +712,23 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
             current.videoId.isBlank() && (musicSession || current.contentType == MediaContentType.MUSIC_TRACK)
         ) {
             modeSwitchJob?.cancel()
-            _playbackState.value = _playbackState.value.copy(playbackMode = PlaybackMode.VIDEO)
+            // The song keeps playing while its video is looked up (a spinner shows on the button).
+            _playbackState.value = _playbackState.value.copy(playbackMode = PlaybackMode.VIDEO, isResolving = true)
             modeSwitchJob = serviceScope.launch {
                 val pairedId = YouTubeRepository.musicVideoFor(current)
                 val now = _playbackState.value
                 if (now.currentItem?.id != current.id) return@launch
                 if (pairedId == null) {
+                    Log.i(TAG, "No music video for ${current.id}; showing the song's own picture")
                     currentMode = PlaybackMode.VIDEO
                     applyPlaybackModeTracks(PlaybackMode.VIDEO)
-                    _playbackState.value = now.copy(playbackMode = PlaybackMode.VIDEO)
+                    _playbackState.value = now.copy(playbackMode = PlaybackMode.VIDEO, isResolving = false)
+                    runCatching {
+                        android.widget.Toast.makeText(this@MediaPlaybackService, "No music video found for this song", android.widget.Toast.LENGTH_SHORT).show()
+                    }
                     return@launch
                 }
+                Log.i(TAG, "Video switch: ${current.id} -> music video $pairedId")
                 val paired = current.copy(videoId = pairedId)
                 _playbackState.value = now.copy(
                     currentItem = paired,

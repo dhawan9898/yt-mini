@@ -91,6 +91,14 @@ object YTMusicApi {
         .put("playlistId", "RDAMVM$videoId")
         .put("isAudioOnly", true)))
 
+    /**
+     * The music video YT Music pairs with [videoId], asked the way its player asks when the Video
+     * side is wanted (not audio-only), which is when the song / video counterpart is sent.
+     */
+    fun counterpartVideo(videoId: String): String? =
+        parseWatch(post(NEXT, JSONObject().put("videoId", videoId).put("playlistId", "RDAMVM$videoId")))
+            .queue.firstOrNull { it.id == videoId }?.videoId?.takeIf { it.length == 11 && it != videoId }
+
     /** The next page of a radio queue. */
     fun moreRadio(continuation: String): InnerTube.Page =
         parseQueueContinuation(post(NEXT, JSONObject().put("continuation", continuation).put("isAudioOnly", true)))
