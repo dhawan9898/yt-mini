@@ -145,7 +145,7 @@ jobs:
             ## yt-mini v${{ env.VERSION_NAME }}
 
             ### New in this release
-            - Tablets and foldables: Home, Subscriptions and channel pages lay videos out in a grid beside a side rail; lists and Settings sit in a centred column instead of stretching across the screen.
+            - Tablets and foldables: Home, Subscriptions and channel pages lay videos out in a grid beside a side rail (its tabs centred on the left edge); lists and Settings sit in a centred column instead of stretching across the screen.
             - Tablet watch page held sideways: video on the left, Up next on the right, and comments open in that side panel instead of covering the video. Held upright, related videos come two to a row.
             - Tablet YT Music player held sideways: artwork and controls on the left, Up next / Lyrics / Related always open on the right. Your music library shows songs in columns.
             - Rotating or resizing in split screen never restarts the screen or interrupts playback.

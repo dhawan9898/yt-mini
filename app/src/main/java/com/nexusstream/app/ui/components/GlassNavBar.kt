@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -186,10 +187,11 @@ fun SideNavRail(
     modifier: Modifier = Modifier
 ) {
     androidx.compose.material3.NavigationRail(
-        modifier = modifier.fillMaxHeight().statusBarsPadding(),
+        modifier = modifier.fillMaxHeight().statusBarsPadding().navigationBarsPadding(),
         containerColor = Color.Transparent
     ) {
-        androidx.compose.foundation.layout.Spacer(Modifier.height(56.dp))
+        // The tabs sit in the middle of the left edge, within thumb reach on a tablet.
+        androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
         entries.forEachIndexed { index, entry ->
             val selected = index == selectedIndex
             androidx.compose.material3.NavigationRailItem(
@@ -206,6 +208,7 @@ fun SideNavRail(
                 )
             )
         }
+        androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
     }
 }
 
