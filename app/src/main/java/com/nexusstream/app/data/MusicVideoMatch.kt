@@ -25,6 +25,11 @@ object MusicVideoMatch {
         artist.split(',', '&').firstOrNull()?.trim()?.takeIf { it.isNotEmpty() }
     ).joinToString(" ")
 
+    private val LANGUAGES = setOf("telugu", "tamil", "hindi", "kannada", "malayalam", "marathi", "bengali", "punjabi", "gujarati", "english", "spanish", "korean", "japanese")
+
+    /** The language a song's title names ("[Telugu]"), so the dubbed versions' videos lose. */
+    fun language(title: String): String? = words(title).firstOrNull { it in LANGUAGES }
+
     private fun words(text: String): Set<String> = WORD.findAll(text.lowercase()).map { it.value }.toSet()
 
     /**
@@ -43,8 +48,18 @@ object MusicVideoMatch {
                 durationMs <= 0L || c.durationMs <= 0L ||
                     kotlin.math.abs(c.durationMs - durationMs) <= maxOf(45_000L, durationMs / 3)
             }
-            .maxByOrNull { (index, c) -> score(c.title) * 100 - index }
+            .maxByOrNull { (index, c) -> (score(c.title) + languageScore(c.title, language(title))) * 100 - index }
             ?.value
+    }
+
+    private fun languageScore(candidate: String, language: String?): Int {
+        if (language == null) return 0
+        val named = words(candidate).filter { it in LANGUAGES }
+        return when {
+            language in named -> 2
+            named.isNotEmpty() -> -3
+            else -> 0
+        }
     }
 
     private fun score(title: String): Int {

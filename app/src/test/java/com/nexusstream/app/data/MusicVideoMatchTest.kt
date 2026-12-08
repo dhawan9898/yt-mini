@@ -32,4 +32,17 @@ class MusicVideoMatchTest {
         assertNull(MusicVideoMatch.pick(listOf(Candidate("otherother1", "HanuMan Trailer", 118_000L)), "songsongsog", title, 118_000L))
         assertNull(MusicVideoMatch.pick(listOf(Candidate("longlonglon", "Anjanadri Theme Song 1 hour loop", 3_600_000L)), "songsongsog", title, 118_000L))
     }
+
+    @Test
+    fun prefersTheSongsLanguage() {
+        val title = "Anjanadri Theme Song (From \"HanuMan\") [Telugu]"
+        val picked = MusicVideoMatch.pick(
+            listOf(
+                MusicVideoMatch.Candidate("kannadavid1", "Anjanadri Theme Song | HanuMan (Kannada) | Prasanth Varma", 124_000),
+                MusicVideoMatch.Candidate("teluguvideo", "Anjanadri Theme Song | HanuMan (Telugu) | Prasanth Varma", 124_000),
+            ),
+            "yILVSXCmicc", title, 119_000
+        )
+        assertEquals("teluguvideo", picked?.id)
+    }
 }
