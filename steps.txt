@@ -1,0 +1,67 @@
+ANR DIALOG at home
+tap Close app at 540 1233
+shot 01-home
+shot 02-home-scrolled
+tap Shorts at 592 1660
+shot 03-shorts
+shot 04-shorts-next
+tap Subscriptions at 656 2215
+shot 05-subscriptions
+tap You at 888 2215
+shot 06-you
+shot 07-you-scrolled
+tap Settings at 598 1572
+shot 08-settings
+shot 09-settings-2
+shot 10-settings-3
+tap Downloads at 588 887
+shot 11-downloads
+tap History at 588 613
+shot 12-history
+tap Watch later at 588 1024
+shot 13-watch-later
+tap Playlists at 588 750
+shot 14-playlists
+tap Home at 192 2215
+tap Notifications at 855 219
+shot 15-notifications
+tap Search at 981 219
+shot 16-search-empty
+shot 17-search-results
+shot 18-watch
+shot 19-watch-scrolled
+MISS Comments.* .*[Cc]omments.*
+shot 20-comments
+MISS Description more ...more
+shot 21-description
+shot 22-miniplayer
+tap Home at 540 1232
+shot 23-channel
+app not in front before m: relaunching
+tap Premium at 275 218
+shot 24-music-home
+shot 25-music-home-scrolled
+shot 26-music-player
+MISS LYRICS Lyrics
+shot 27-lyrics
+MISS UP NEXT Up next
+shot 28-upnext
+MISS RELATED Related
+shot 29-related
+MISS Video
+shot 30-music-video
+MISS Song
+tap Explore at 424 2215
+shot 31-music-explore
+tap Library at 888 2215
+shot 32-music-library
+tap Search at 854 213
+shot 33-music-search
+shot 34-landscape
+shot 35-deeplink-watch
+shot 36-watch-landscape
+shot 37-light-mode
+MISS You
+shot 38-you-light
+shot 39-resume
+shot 40-deeplink-cold
