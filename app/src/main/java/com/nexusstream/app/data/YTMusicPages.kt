@@ -22,6 +22,19 @@ object YTMusicPages {
     const val RECAP = "FEmusic_listening_review"
     const val HISTORY = "FEmusic_history"
 
+    /** The Explore shortcuts the app draws itself, above the page's shelves. */
+    val EXPLORE_SHORTCUTS = setOf(NEW_RELEASES, CHARTS, MOODS, PODCASTS, RECAP)
+
+    /**
+     * Explore's own copies of the shortcuts the app already draws (YT Music sends them as a grid of
+     * buttons at the top), so the page doesn't show New releases, Charts... twice.
+     */
+    fun withoutExploreShortcuts(sections: List<YTMusicApi.Section>): List<YTMusicApi.Section> = sections.mapNotNull { section ->
+        if (section.buttons.isEmpty()) return@mapNotNull section
+        val kept = section.buttons.filter { it.browseId !in EXPLORE_SHORTCUTS }
+        if (kept.isEmpty() && section.cards.isEmpty()) null else section.copy(buttons = kept)
+    }
+
     /** Library tabs, as the app's Library chips show them. */
     enum class LibraryTab(val label: String, val browseId: String) {
         PLAYLISTS("Playlists", "FEmusic_liked_playlists"),

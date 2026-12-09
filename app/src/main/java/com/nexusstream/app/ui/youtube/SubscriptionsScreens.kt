@@ -104,7 +104,11 @@ internal fun SubscriptionsTab(
 
     val subsContext = androidx.compose.ui.platform.LocalContext.current
     LaunchedEffect(subs.map { it.name to it.channelUrl }, signedIn, reloadKey) {
-        if (!signedIn && subs.isEmpty()) return@LaunchedEffect
+        if (!signedIn && subs.isEmpty()) {
+            // Nothing to load: show the sign-in / discovery view instead of placeholders forever.
+            feed = FeedState.Data(emptyList())
+            return@LaunchedEffect
+        }
         val force = forceRefresh
         forceRefresh = false
         // Pull-to-refresh keeps the list up under its spinner; Retry on an error shows loading.

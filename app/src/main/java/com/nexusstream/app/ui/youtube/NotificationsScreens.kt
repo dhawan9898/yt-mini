@@ -1,5 +1,6 @@
 package com.nexusstream.app.ui.youtube
 
+import androidx.compose.material.icons.outlined.NotificationsNone
 import com.nexusstream.app.ui.theme.GlassIconButton as IconButton
 import android.widget.Toast
 import androidx.compose.foundation.background
@@ -116,7 +117,8 @@ fun NotificationsScreen(
         } else if (inbox.isEmpty()) {
             OriginalEmptyState(
                 title = "No notifications",
-                message = "New uploads from channels you subscribe to will appear here."
+                message = "New uploads from channels you subscribe to will appear here.",
+                icon = Icons.Outlined.NotificationsNone
             )
         } else {
             LazyColumn(modifier = Modifier.fillMaxSize()) {
@@ -163,7 +165,7 @@ private fun AccountNotificationsList(onSelectVideo: (MediaItemModel, List<MediaI
         is FeedState.Loading -> com.nexusstream.app.ui.components.ListSkeleton(round = true)
         is FeedState.Error -> OriginalError(s.message, onRetry = { reload++ })
         is FeedState.Data -> if (items.isEmpty()) {
-            OriginalEmptyState("No notifications", "Your YouTube notifications will appear here.")
+            OriginalEmptyState("No notifications", "Your YouTube notifications will appear here.", icon = Icons.Outlined.NotificationsNone)
         } else {
             OnReachEnd(listState) {
                 val token = next ?: return@OnReachEnd

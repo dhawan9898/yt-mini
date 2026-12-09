@@ -55,6 +55,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,6 +67,7 @@ import com.nexusstream.app.notifications.NotificationHelper
 import com.nexusstream.app.notifications.BackgroundJobs
 import com.nexusstream.app.data.YouTubeRepository
 import com.nexusstream.app.LaunchRequests
+import kotlinx.coroutines.flow.filterNotNull
 import androidx.compose.material3.AlertDialog
 import com.nexusstream.app.ui.youtube.SearchScreen
 import com.nexusstream.app.ui.youtube.UploadScreen
@@ -460,43 +462,49 @@ fun NexusApp() {
     }
 
     // A video opened from a notification, a YouTube link or shared text.
-    val launchRequest by LaunchRequests.video.collectAsState()
-    LaunchedEffect(launchRequest, activeService) {
-        val request = launchRequest ?: return@LaunchedEffect
+    // Collected rather than keyed on the request: consuming it changed the effect's key, which
+    // cancelled the effect while it was still looking the link up, so YouTube links opened from
+    // other apps (and "Hey Google, play ..." below) did nothing.
+    val currentPlayVideo by rememberUpdatedState(playVideo)
+    val currentPlayTrack by rememberUpdatedState(playTrack)
+    val currentSwitchMode by rememberUpdatedState(switchMode)
+    LaunchedEffect(activeService) {
         if (activeService == null) return@LaunchedEffect
-        LaunchRequests.consumeVideo()
-        val basic = LaunchRequests.minimalItem(request)
-        val item = if (request.title.isNotBlank()) {
-            basic
-        } else {
-            YouTubeRepository.videoFromUrl(basic.sourceUrl).getOrNull() ?: basic
+        LaunchRequests.video.filterNotNull().collect { request ->
+            LaunchRequests.consumeVideo()
+            val basic = LaunchRequests.minimalItem(request)
+            val item = if (request.title.isNotBlank()) {
+                basic
+            } else {
+                YouTubeRepository.videoFromUrl(basic.sourceUrl).getOrNull() ?: basic
+            }
+            currentSwitchMode(AppMode.YOUTUBE_VIDEO)
+            currentPlayVideo(item, listOf(item))
         }
-        switchMode(AppMode.YOUTUBE_VIDEO)
-        playVideo(item, listOf(item))
     }
 
     // "Hey Google, play X on yt-mini": search YT Music and play the hits, like the car does.
     // A bare "play music" carries on with the last music queue, or the user's mix.
-    val voicePlay by LaunchRequests.voicePlay.collectAsState()
-    LaunchedEffect(voicePlay, activeService) {
-        val query = voicePlay ?: return@LaunchedEffect
-        if (activeService == null) return@LaunchedEffect
-        LaunchRequests.consumeVoicePlay()
-        switchMode(AppMode.YT_MUSIC)
-        if (query.isEmpty()) {
-            // switchMode has loaded the last music queue paused; just press play.
-            val state = activeService.playbackState.value
-            if (state.currentItem != null) {
-                if (!state.isPlaying) activeService.togglePlayPause()
-                currentScreen = AppScreen.PLAYER
+    LaunchedEffect(activeService) {
+        val service = activeService ?: return@LaunchedEffect
+        LaunchRequests.voicePlay.filterNotNull().collect { query ->
+            LaunchRequests.consumeVoicePlay()
+            currentSwitchMode(AppMode.YT_MUSIC)
+            if (query.isEmpty()) {
+                // switchMode has loaded the last music queue paused; just press play.
+                val state = service.playbackState.value
+                if (state.currentItem != null) {
+                    if (!state.isPlaying) service.togglePlayPause()
+                    currentScreen = AppScreen.PLAYER
+                }
+                return@collect
             }
-            return@LaunchedEffect
-        }
-        val hits = YouTubeRepository.searchSongs(query).getOrDefault(emptyList()).take(25)
-        if (hits.isEmpty()) {
-            android.widget.Toast.makeText(context, "Couldn't find \"$query\"", android.widget.Toast.LENGTH_SHORT).show()
-        } else {
-            playTrack(hits.first(), hits)
+            val hits = YouTubeRepository.searchSongs(query).getOrDefault(emptyList()).take(25)
+            if (hits.isEmpty()) {
+                android.widget.Toast.makeText(context, "Couldn't find \"$query\"", android.widget.Toast.LENGTH_SHORT).show()
+            } else {
+                currentPlayTrack(hits.first(), hits)
+            }
         }
     }
 

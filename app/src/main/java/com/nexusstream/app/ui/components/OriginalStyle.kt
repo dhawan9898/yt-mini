@@ -220,7 +220,7 @@ fun OriginalMiniPlayer(
                 alpha = 1f - (abs(shownX) / (size.width.coerceAtLeast(1f))).coerceIn(0f, 0.6f)
             }
             .pressScale(interaction, 0.98f)
-            .liquidGlass(shape, backdrop, GlassWeight.Regular, elevation = 10.dp)
+            .liquidGlass(shape, backdrop, GlassWeight.Bar, elevation = 10.dp)
             .pointerInput(Unit) {
                 detectDragGestures(
                     onDragStart = { dragging = true },

@@ -23,7 +23,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -218,7 +217,7 @@ internal fun CompactVideoRow(
             )
         }
         IconButton(onClick = { showMenu = true }) {
-            Icon(Icons.Rounded.MoreHoriz, "Options", tint = OriginalColors.TextPrimary, modifier = Modifier.size(20.dp))
+            Icon(Icons.Rounded.MoreVert, "Options", tint = OriginalColors.TextPrimary, modifier = Modifier.size(20.dp))
         }
     }
 

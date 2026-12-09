@@ -78,7 +78,10 @@ fun GlassNavBar(
         modifier = modifier
             .fillMaxWidth()
             .height(60.dp)
-            .liquidGlass(shape, backdrop, GlassWeight.Thick, elevation = 14.dp)
+            .liquidGlass(shape, backdrop, GlassWeight.Bar, elevation = 14.dp)
+            // Clear glass: a little more body behind the tab labels, which were hard to read over
+            // bright thumbnails (seen on the emulator walk).
+            .background(ThemeState.palette.background.copy(alpha = if (ThemeState.clearGlass) 0.38f else 0f), shape)
             .padding(5.dp)
             .pointerInput(entries.size) {
                 // Slide a finger along the bar to move the selection.

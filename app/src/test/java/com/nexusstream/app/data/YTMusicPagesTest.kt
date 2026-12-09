@@ -110,4 +110,15 @@ class YTMusicPagesTest {
         assertEquals("ggMP", button.params)
         assertEquals(4294940672L, button.color)
     }
+
+    @Test
+    fun exploreDropsTheShortcutsTheAppAlreadyDraws() {
+        fun button(id: String) = YTMusicApi.NavButton(id, id, "", 0L)
+        val shortcuts = YTMusicApi.Section("", emptyList(), buttons = listOf(button(YTMusicPages.NEW_RELEASES), button(YTMusicPages.CHARTS), button(YTMusicPages.MOODS), button(YTMusicPages.PODCASTS)))
+        val moods = YTMusicApi.Section("Moods & genres", emptyList(), buttons = listOf(button("FEmusic_moods_and_genres_category"), button(YTMusicPages.CHARTS)))
+        val shelf = YTMusicApi.Section("New albums", emptyList())
+        val out = YTMusicPages.withoutExploreShortcuts(listOf(shortcuts, moods, shelf))
+        assertEquals(listOf("Moods & genres", "New albums"), out.map { it.title })
+        assertEquals(listOf("FEmusic_moods_and_genres_category"), out[0].buttons.map { it.browseId })
+    }
 }

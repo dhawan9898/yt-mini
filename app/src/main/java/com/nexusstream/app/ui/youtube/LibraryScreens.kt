@@ -1,5 +1,11 @@
 package com.nexusstream.app.ui.youtube
 
+import androidx.compose.material.icons.outlined.WatchLater
+import androidx.compose.material.icons.outlined.ThumbUp
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.SearchOff
+import androidx.compose.material.icons.outlined.VideoLibrary
+import androidx.compose.material.icons.outlined.FileDownload
 import com.nexusstream.app.ui.theme.glassTile
 import com.nexusstream.app.ui.theme.GlassTextButton as TextButton
 import com.nexusstream.app.ui.theme.GlassIconButton as IconButton
@@ -95,6 +101,7 @@ fun WatchLaterScreen(
             nav = nav,
             onSelectVideo = onSelectVideo,
             emptyTitle = "Nothing saved",
+            emptyIcon = Icons.Outlined.WatchLater,
             emptyMessage = "Videos you save for later will be listed here.",
             removeLabel = "Remove from Watch later",
             onRemove = { LibraryRepository.toggleSave(it) }
@@ -117,6 +124,7 @@ fun LikedVideosScreen(
             nav = nav,
             onSelectVideo = onSelectVideo,
             emptyTitle = "No liked videos",
+            emptyIcon = Icons.Outlined.ThumbUp,
             emptyMessage = "Videos you like will be listed here.",
             removeLabel = "Remove from liked videos",
             onRemove = { LibraryRepository.toggleLike(it) }
@@ -195,6 +203,7 @@ fun HistoryScreen(
                 nav = nav,
                 onSelectVideo = onSelectVideo,
                 emptyTitle = if (query.isBlank()) "No watch history" else "No matches",
+                emptyIcon = if (query.isBlank()) Icons.Outlined.History else Icons.Outlined.SearchOff,
                 emptyMessage = if (query.isBlank()) "Videos you watch will show up here." else "Try a different search.",
                 removeLabel = "Remove from watch history",
                 onRemove = { LibraryRepository.removeFromHistory(it.id) }
@@ -225,10 +234,11 @@ private fun VideoListBody(
     emptyTitle: String,
     emptyMessage: String,
     removeLabel: String,
-    onRemove: (MediaItemModel) -> Unit
+    onRemove: (MediaItemModel) -> Unit,
+    emptyIcon: androidx.compose.ui.graphics.vector.ImageVector = Icons.Outlined.VideoLibrary
 ) {
     if (items.isEmpty()) {
-        OriginalEmptyState(emptyTitle, emptyMessage)
+        OriginalEmptyState(emptyTitle, emptyMessage, icon = emptyIcon)
         return
     }
     LazyColumn(
@@ -291,7 +301,7 @@ fun PlaylistsScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
         }
     ) {
         if (playlists.isEmpty()) {
-            OriginalEmptyState("No playlists", "Tap + to create one, or use Save on any video.")
+            OriginalEmptyState("No playlists", "Tap + to create one, or use Save on any video.", icon = Icons.Outlined.PlaylistPlay)
         } else {
             LazyColumn(modifier = Modifier.fillMaxSize()) {
                 items(playlists.distinctBy { it.id }, key = { it.id }) { playlist ->
@@ -538,7 +548,7 @@ fun DownloadsScreen(
         }
     ) {
         if (downloads.isEmpty() && pending.isEmpty()) {
-            OriginalEmptyState("No downloads", "Download a video from its menu to watch it offline.")
+            OriginalEmptyState("No downloads", "Download a video from its menu to watch it offline.", icon = Icons.Outlined.FileDownload)
         } else {
             LazyColumn(contentPadding = PaddingValues(bottom = 12.dp), modifier = Modifier.fillMaxSize()) {
                 item(key = "storage") {

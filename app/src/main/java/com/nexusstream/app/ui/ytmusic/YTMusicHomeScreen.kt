@@ -294,6 +294,7 @@ fun YTMusicHomeScreen(
                     nav = nav,
                     onPlay = onSelectTrack,
                     reloadKey = reloadKey,
+                    transform = YTMusicPages::withoutExploreShortcuts,
                     leading = {
                         item(key = "explore-buttons") {
                             ExploreButtons(nav, signedIn)

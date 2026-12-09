@@ -185,17 +185,20 @@ fun FloatingMiniPlayer(
                     }
                     .semantics { contentDescription = "Video window: tap to open, double-tap to resize" }
             ) {
-                if (isVideo) {
-                    VideoSurface(
-                        player = playbackService.getPlayer(),
-                        fill = true,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else if (item.artworkUrl.isNotEmpty()) {
+                // The thumbnail sits underneath, so the window isn't a black box before the first
+                // frame or when the video can't play.
+                if (item.artworkUrl.isNotEmpty()) {
                     AsyncImage(
                         model = item.artworkUrl,
                         contentDescription = item.title,
                         contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                if (isVideo) {
+                    VideoSurface(
+                        player = playbackService.getPlayer(),
+                        fill = true,
                         modifier = Modifier.fillMaxSize()
                     )
                 }

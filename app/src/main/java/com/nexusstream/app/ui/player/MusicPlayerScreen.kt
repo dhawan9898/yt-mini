@@ -26,6 +26,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -594,10 +595,12 @@ fun MusicPlayerScreen(
 
 @Composable
 private fun SongVideoToggle(isVideo: Boolean, onSelect: (isVideo: Boolean) -> Unit) {
+    // Grows with the font size so "Song" / "Video" stay inside their halves at large font sizes.
+    val grow = androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceIn(1f, 2f)
     BoxWithConstraints(
         modifier = Modifier
-            .width(160.dp)
-            .height(34.dp)
+            .width(160.dp * grow)
+            .height(34.dp * grow)
             .frostedGlass(CircleShape)
             .padding(3.dp)
     ) {
@@ -623,9 +626,11 @@ private fun SongVideoToggle(isVideo: Boolean, onSelect: (isVideo: Boolean) -> Un
                         .weight(1f)
                         .fillMaxHeight()
                         .clip(CircleShape)
-                        .clickable(
+                        .selectable(
+                            selected = selected,
                             interactionSource = remember { MutableInteractionSource() },
-                            indication = null
+                            indication = null,
+                            role = androidx.compose.ui.semantics.Role.Tab
                         ) { onSelect(video) },
                     contentAlignment = Alignment.Center
                 ) {
@@ -633,6 +638,8 @@ private fun SongVideoToggle(isVideo: Boolean, onSelect: (isVideo: Boolean) -> Un
                         text = label,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        softWrap = false,
                         color = if (selected) Color.Black else Color.White
                     )
                 }

@@ -42,6 +42,16 @@ class PlayerScreensScreenshotTest {
     /** Players made by this test, released afterwards so their threads don't pile up across tests. */
     private val players = mutableListOf<ExoPlayer>()
 
+    private companion object {
+        val playbackLooper: Looper by lazy {
+            val thread = android.os.HandlerThread("ScreenshotPlayback").apply { start() }
+            var looper: Looper? = thread.looper
+            var tries = 0
+            while (looper == null && tries++ < 100) { Thread.sleep(10); looper = thread.looper }
+            checkNotNull(looper) { "playback thread did not start" }
+        }
+    }
+
     @org.junit.After
     fun tearDown() {
         players.forEach { runCatching { it.release() } }
@@ -95,6 +105,9 @@ class PlayerScreensScreenshotTest {
         }
         val player = ExoPlayer.Builder(context, androidx.media3.exoplayer.RenderersFactory { handler, _, _, _, metadata -> arrayOf(androidx.media3.exoplayer.metadata.MetadataRenderer(metadata, handler.looper)) })
             .setLooper(Looper.getMainLooper())
+            // One shared, already-running playback thread: a fresh per-player HandlerThread's looper
+            // sometimes came back null under layoutlib, failing a random screenshot test.
+            .setPlaybackLooper(playbackLooper)
             // Explicit parameters: the defaults read the phone's caption settings, a service the renderer lacks.
             .setTrackSelector(
                 @Suppress("DEPRECATION")

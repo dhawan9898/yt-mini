@@ -308,18 +308,9 @@ fun YouTubeHomeScreen(
     val floatsVideo = homeVideoMode && floatingPref
     val floatingVideo = currentPlayingItem != null && playbackService != null &&
         floatsVideo && selectedTab != 1 && !playerOpen && !pagesOpen
-    // The bottom bar floats over the content. It slides away while scrolling down and returns on
-    // scrolling up (or when switching tab).
-    var navVisible by remember { mutableStateOf(true) }
-    LaunchedEffect(selectedTab) { navVisible = true }
-    val scrollConnection = remember {
-        object : NestedScrollConnection {
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (available.y < -6f) navVisible = false else if (available.y > 6f) navVisible = true
-                return Offset.Zero
-            }
-        }
-    }
+    // The bottom bar stays put while scrolling, like YouTube's: it used to slide away on every
+    // scroll down, so switching tab first meant scrolling back up to find it.
+    val navVisible = true
     // Like YouTube: Back on another tab returns to Home before it leaves the app, and tapping
     // Home again while on it scrolls the feed back to the top.
     BackHandler(enabled = selectedTab != 0 && !playerOpen && !pagesOpen) { selectedTab = 0 }
@@ -414,7 +405,6 @@ fun YouTubeHomeScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .glassBackdrop(backdrop)
-                .nestedScroll(scrollConnection)
                 .nestedScroll(scrollEdge.connection)
         ) {
             CompositionLocalProvider(
@@ -593,11 +583,14 @@ fun YouTubeHomeScreen(
                         expanded = showExplore,
                         onDismissRequest = { showExplore = false },
                         shape = RoundedCornerShape(16.dp),
-                        containerColor = OriginalColors.Sheet
+                        // Solid: a popup menu gets no blur behind it, so the see-through sheet colour
+                        // left its labels floating over the feed's thumbnails.
+                        containerColor = com.nexusstream.app.ui.theme.ThemeState.palette.surface,
+                        shadowElevation = 8.dp
                     ) {
                         com.nexusstream.app.data.YouTubeWeb.exploreDestinations.forEach { (label, _) ->
                             androidx.compose.material3.DropdownMenuItem(
-                                text = { Text(label) },
+                                text = { Text(label, color = OriginalColors.TextPrimary) },
                                 onClick = { showExplore = false; selectedCategory = label }
                             )
                         }
@@ -631,7 +624,7 @@ fun YouTubeHomeScreen(
         }
         // Floating liquid-glass bar; it slips away while scrolling down and returns on scroll up.
         AnimatedVisibility(
-            visible = !wide && (navVisible || selectedTab == 1),
+            visible = !wide,
             enter = slideInVertically(GlassMotion.smooth()) { it } + fadeIn(GlassMotion.smooth()),
             exit = slideOutVertically(GlassMotion.smooth()) { it } + fadeOut(GlassMotion.smooth())
         ) {

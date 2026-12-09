@@ -572,7 +572,11 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
         // button does nothing (nothing loaded, or the service was already running but not in the
         // foreground). Answer every such start: with the real notification when something is
         // loaded, otherwise with the placeholder, taken down at once.
-        if (intent?.action != null) {
+        // The app's own start (no action) needs the same answer: when the activity comes back while
+        // the service is still running (recreated, or reopened from the launcher), it calls
+        // startForegroundService again, onCreate doesn't run, and without this the app froze with
+        // "startForegroundService() did not then call startForeground()" (found by the emulator walk).
+        if (intent != null) {
             if (_playbackState.value.currentItem != null && ::exoPlayer.isInitialized && ::mediaSession.isInitialized) {
                 updateForegroundNotification()
             } else {

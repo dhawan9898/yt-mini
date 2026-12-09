@@ -145,6 +145,17 @@ jobs:
             ## yt-mini v${{ env.VERSION_NAME }}
 
             ### New in this release
+            - Fix: reopening the app while something was playing (after leaving it with Back) could freeze it with "yt-mini isn't responding".
+            - Fix: YouTube links opened from other apps, and "Hey Google, play ... on yt-mini", did nothing when the app was already running. They open and play again.
+            - The bottom bar stays on screen while you scroll, like YouTube, instead of sliding away.
+            - Easier to read: the tab labels and the mini player get a deeper glass behind them, so they stay legible over bright thumbnails.
+            - The Explore menu on Home is a solid menu instead of see-through labels over the feed.
+            - YT Music Explore no longer lists New releases, Charts, Moods & genres and Podcasts twice.
+            - Subscriptions when signed out shows the sign-in and discovery page instead of loading placeholders forever.
+            - Each empty page (Downloads, History, Watch later, Liked, Playlists, Notifications) has its own symbol.
+            - The floating video window shows the thumbnail until the picture starts, instead of a black box.
+            - Large font sizes: the YT Music Song / Video switch grows with the text.
+            - Rows in Watch later, History and playlists use YouTube's vertical ⋮ menu.
             - Fix: the YT Music Video switch now finds the song's music video even when YT Music doesn't link one (common for film songs), by searching YouTube by title, film and artist. A spinner shows while it looks, and it tells you when the song has no video.
             - Crash fix: pressing the home-screen widget's buttons with nothing playing (or right after closing the player) could crash the app a few seconds later.
             - Crash fixes: importing a very large or broken Google Takeout file, restoring a broken backup, swiping Shorts or Samples while the feed refreshes, and the seek-bar preview of some videos.
