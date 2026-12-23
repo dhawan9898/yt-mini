@@ -153,6 +153,7 @@ jobs:
             - Fix: slow downloads are no longer cut off, resuming in another quality no longer joins two files, and smart downloads no longer delete songs you downloaded yourself.
             - Fix: a paused video stays paused after a retry or when the connection returns, and downloads play offline after a playback error.
             - Fix: Android Auto no longer crashes the app when it asks for a song from an earlier session.
+            - You can now add your own YouTube API key in Settings > YouTube data; the app no longer ships with one, so the official YouTube backup stays off until you add it.
 
             ### Added during 3.0
             - Fix: reopening the app while something was playing (after leaving it with Back) could freeze it with "yt-mini isn't responding".
