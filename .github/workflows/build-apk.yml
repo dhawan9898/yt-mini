@@ -66,8 +66,8 @@ jobs:
       - name: Build Android Release APK
         run: |
           ./gradlew assembleRelease \
-            -Pandroid.injected.version.code=${{ env.VERSION_CODE }} \
-            -Pandroid.injected.version.name=${{ env.VERSION_NAME }} \
+            -PreleaseVersionCode=${{ env.VERSION_CODE }} \
+            -PreleaseVersionName=${{ env.VERSION_NAME }} \
             --no-daemon --stacktrace
 
       - name: Screenshot check (report only)
@@ -95,6 +95,14 @@ jobs:
           fi
           echo "Found APK at: $APK_PATH"
           cp "$APK_PATH" "./yt-mini-v${{ env.VERSION_NAME }}.apk"
+          # An APK that reports an older version than its release is offered the same update forever.
+          AAPT=$(ls -d "$ANDROID_HOME"/build-tools/*/aapt | sort -V | tail -n 1)
+          BADGING=$("$AAPT" dump badging "$APK_PATH" | head -n 1)
+          echo "$BADGING"
+          if [[ "$BADGING" != *"versionCode='${VERSION_CODE}' versionName='${VERSION_NAME}'"* ]]; then
+            echo "::error::The APK does not carry version ${VERSION_NAME} (${VERSION_CODE})"
+            exit 1
+          fi
 
       - name: Enable KVM for the emulator
         run: |
@@ -142,6 +150,9 @@ jobs:
             ## yt-mini v${{ env.VERSION_NAME }}
 
             ### New in this release
+            - Fix: the app now knows its exact version, so it stops offering an update you already have.
+
+            ### New in 3.1.0
             - A redesigned look for phones and tablets: tabs and the mini player share one dock, and the selected tab opens into a pill with its name.
             - Live colour: the accent, the dock and a soft glow on Home take their colour from what is playing.
             - Connected motion: the player grows out of the thumbnail or dock you tapped and folds back into it, tabs slide and keep their place, and loading fades into content.
