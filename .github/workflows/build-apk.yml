@@ -158,6 +158,15 @@ jobs:
             - The next song or video starts sooner, and one that can't be played is skipped instead of stopping the queue.
             - Faster start with a large library, and no freeze while the library is being saved.
             - Fix: the saved places in videos you left part way could be lost when the app started.
+            - Fix: an expired Google session no longer empties Liked videos, Watch later or playlists on the phone.
+            - Fix: videos you removed from History, or cleared, no longer come back at the next sync, and videos watched offline stay in it.
+            - Fix: a deleted download plays from YouTube again when opened from History, likes or a playlist.
+            - Fix: Retry continues at the same place instead of starting the video over.
+            - Fix: comment replies load again, one failed request no longer ends the Shorts feed, and a failed comment keeps its text.
+            - Fix: music started from Samples goes on with the screen off, and a short no longer keeps playing under another page.
+            - Fix: seeking right after the video changes goes to the right time, and Save, Clip and Download no longer act on the next video.
+            - Fix: downloads say what they wait for, follow the Wi-Fi only setting, and stay paused or cancelled.
+            - Fix: the TV app no longer crashes when two rows share a name, and casting isn't restarted when the player is reopened.
             - Fix: the app now knows its exact version, so it stops offering an update you already have.
 
             ### New in 3.1.0
