@@ -91,7 +91,9 @@ import kotlinx.coroutines.delay
 fun isTvDevice(context: Context): Boolean {
     val pm = context.packageManager
     if (pm.hasSystemFeature(PackageManager.FEATURE_LEANBACK)) return true
-    val ui = context.getSystemService(Context.UI_MODE_SERVICE) as? android.app.UiModeManager
+    // From the application: early Android 14 never lets go of the context UiModeManager was made with,
+    // so taking it from the activity kept every closed screen in memory.
+    val ui = context.applicationContext.getSystemService(Context.UI_MODE_SERVICE) as? android.app.UiModeManager
     return ui?.currentModeType == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
 }
 
