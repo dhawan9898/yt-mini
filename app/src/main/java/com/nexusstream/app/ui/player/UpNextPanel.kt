@@ -20,23 +20,17 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Radio
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.nexusstream.app.model.MediaItemModel
+import com.nexusstream.app.ui.components.SwipeToRemove
 import com.nexusstream.app.ui.components.rememberReorderState
 import com.nexusstream.app.ui.components.reorderHandle
 import com.nexusstream.app.ui.components.reorderRow
@@ -145,7 +140,6 @@ private fun UpNextHeader(autoplay: Boolean, onAutoplayChange: (Boolean) -> Unit,
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun QueueItemRow(
     item: MediaItemModel,
@@ -156,35 +150,8 @@ private fun QueueItemRow(
     dragHandle: Modifier,
     modifier: Modifier = Modifier
 ) {
-    val currentOnRemove by rememberUpdatedState(onRemove)
-    val dismissState = rememberSwipeToDismissBoxState(
-        confirmValueChange = { value ->
-            if (value != SwipeToDismissBoxValue.Settled) {
-                currentOnRemove()
-                true
-            } else false
-        }
-    )
-    SwipeToDismissBox(
-        state = dismissState,
-        // The playing track stays put, as in the official app.
-        enableDismissFromStartToEnd = !isCurrent,
-        enableDismissFromEndToStart = !isCurrent,
-        backgroundContent = {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color(0xFF3A1F1F))
-                    .padding(horizontal = 20.dp),
-                contentAlignment = if (dismissState.dismissDirection == SwipeToDismissBoxValue.StartToEnd) {
-                    Alignment.CenterStart
-                } else Alignment.CenterEnd
-            ) {
-                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove from queue", tint = Color.White)
-            }
-        },
-        modifier = modifier
-    ) {
+    // The playing track stays put, as in the official app.
+    SwipeToRemove("Remove from queue", onRemove, modifier, enabled = !isCurrent, bothWays = true) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()

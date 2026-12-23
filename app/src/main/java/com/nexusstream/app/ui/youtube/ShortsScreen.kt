@@ -124,7 +124,9 @@ fun ShortsScreen(
     onOpenChannel: (MediaItemModel) -> Unit,
     modifier: Modifier = Modifier,
     /** Space the floating navigation bar takes at the bottom; the video runs underneath it. */
-    bottomInset: Dp = 0.dp
+    bottomInset: Dp = 0.dp,
+    /** A page or the player lies over the tab: the short waits, silent, and goes on afterwards. */
+    covered: Boolean = false
 ) {
     var feed by remember {
         mutableStateOf<FeedState<List<MediaItemModel>>>(
@@ -136,9 +138,10 @@ fun ShortsScreen(
     var reloadKey by remember { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
 
-    // Opening Shorts silences whatever was playing at once, instead of letting it run on until
-    // the first short is ready.
-    LaunchedEffect(playbackService) {
+    // Opening Shorts (or coming back to it) silences whatever was playing at once, instead of
+    // letting it run on until the first short is ready.
+    LaunchedEffect(playbackService, covered) {
+        if (covered) return@LaunchedEffect
         val state = playbackService?.playbackState?.value
         if (state?.currentItem != null) playbackService?.closePlayback()
     }
@@ -176,20 +179,30 @@ fun ShortsScreen(
     }
     // The screen stays on while Shorts play, as on YouTube.
     val hostView = androidx.compose.ui.platform.LocalView.current
-    DisposableEffect(hostView) {
-        hostView.keepScreenOn = true
+    DisposableEffect(hostView, covered) {
+        hostView.keepScreenOn = !covered
         onDispose { hostView.keepScreenOn = false }
     }
 
     // Leaving the app (home, recents, screen off) pauses the short; returning resumes it if it
     // was playing. Unlike regular videos, Shorts have no background play or picture-in-picture.
     val lifecycleOwner = LocalLifecycleOwner.current
+    val isCovered by androidx.compose.runtime.rememberUpdatedState(covered)
+    // Whether to go on once nothing holds the short back any more (the background, or a page over it).
+    var resumeOnReturn by remember(players) { mutableStateOf(false) }
+    LaunchedEffect(players, covered) {
+        if (covered) {
+            if (players?.pauseForBackground() == true) resumeOnReturn = true
+        } else if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            players?.resumeAfterBackground(resumeOnReturn)
+            resumeOnReturn = false
+        }
+    }
     DisposableEffect(lifecycleOwner, players) {
-        var resumeOnReturn = false
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_STOP -> resumeOnReturn = players?.pauseForBackground() == true
-                Lifecycle.Event.ON_START -> {
+                Lifecycle.Event.ON_STOP -> if (players?.pauseForBackground() == true) resumeOnReturn = true
+                Lifecycle.Event.ON_START -> if (!isCovered) {
                     players?.resumeAfterBackground(resumeOnReturn)
                     resumeOnReturn = false
                 }

@@ -302,7 +302,8 @@ fun YTMusicHomeScreen(
                     playbackService = playbackService,
                     onPlayFull = onSelectTrack,
                     topInset = headerHeight,
-                    bottomInset = bottomSpace
+                    bottomInset = bottomSpace,
+                    covered = pagesOpen
                 )
             } else if (tab == 3) {
                 val tabs = remember(signedIn) {

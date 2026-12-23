@@ -201,6 +201,8 @@ fun SearchScreen(
         scope.launch {
             try {
                 current.next().onSuccess { next ->
+                    // Another search was made while this page loaded: it belongs to the old results.
+                    if (cursor !== current) return@onSuccess
                     val existing = (results as? FeedState.Data)?.value.orEmpty()
                     results = FeedState.Data(existing + next.items)
                     cursor = next

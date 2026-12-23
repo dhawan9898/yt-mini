@@ -454,7 +454,8 @@ fun YouTubeHomeScreen(
                     ShortsScreen(
                         playbackService = playbackService,
                         onOpenChannel = { nav.openChannelOf(it) },
-                        bottomInset = navSpace
+                        bottomInset = navSpace,
+                        covered = pagesOpen || playerOpen
                     )
                 }
                 2 -> Box(modifier = Modifier.fillMaxSize().padding(top = plainHeader)) {
