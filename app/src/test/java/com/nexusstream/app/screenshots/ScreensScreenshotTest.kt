@@ -85,6 +85,8 @@ class ScreensScreenshotTest {
     @Test fun settingsDark() { theme(dark = true); snap { WithActivityResults { SettingsScreen(nav, noMini) } } }
     @Test fun settingsLight() { theme(dark = false); snap { WithActivityResults { SettingsScreen(nav, noMini) } } }
 
+    @Test fun apiKeyDialogDark() { theme(dark = true); snap { com.nexusstream.app.ui.youtube.ApiKeyDialog(hasKey = true, onDismiss = {}) } }
+
     @Test fun watchLaterDark() {
         theme(dark = true)
         sampleVideos.forEach { LibraryRepository.toggleSave(it) }

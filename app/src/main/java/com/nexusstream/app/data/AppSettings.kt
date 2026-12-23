@@ -187,6 +187,19 @@ object AppSettings {
     var signingCertSha1: String = ""
         private set
 
+    /**
+     * Your own YouTube Data API key, entered in Settings ("" = none, the official-API backup is off).
+     * It stays in the app's private storage and is left out of [exportJson], so a shared backup file
+     * never carries it. Change it through [YouTubeRepository.setApiKey], which also applies it.
+     */
+    private val _youtubeApiKey = MutableStateFlow("")
+    val youtubeApiKey: StateFlow<String> = _youtubeApiKey.asStateFlow()
+
+    internal fun setYoutubeApiKey(key: String) {
+        _youtubeApiKey.value = key
+        prefs?.edit()?.putString("youtube_api_key", key)?.apply()
+    }
+
     private val memoryQuota = MemoryQuotaStore()
 
     /** Where the YouTube Data API's daily quota count is kept (survives restarts once [init] has run). */
@@ -211,6 +224,7 @@ object AppSettings {
         val p = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         prefs = p
         signingCertSha1 = AppSignature.sha1(context.applicationContext)
+        _youtubeApiKey.value = p.getString("youtube_api_key", "") ?: ""
         _themeMode.value = runCatching { ThemeMode.valueOf(p.getString("theme", "SYSTEM") ?: "SYSTEM") }
             .getOrDefault(ThemeMode.SYSTEM)
         _defaultVideoHeight.value = p.getInt("default_height", 0)

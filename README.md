@@ -33,19 +33,13 @@ The Data API allows 10,000 units a day (resets at midnight Pacific time). The ap
 
 ## Building
 
-The key is not in the repository. Provide it one of three ways:
+No key is needed: `./gradlew assembleRelease`.
 
-```bash
-./gradlew assembleRelease -PytApiKey=YOUR_KEY          # command line
-export YT_API_KEY=YOUR_KEY                             # environment (CI uses the YT_API_KEY secret)
-echo "yt.api.key=YOUR_KEY" >> local.properties         # git-ignored file
-```
+### YouTube API key (optional)
 
-Without a key the build works and the official-API fallback is simply off.
+The build contains no API key. Each user adds their own in the app: **Settings > YouTube data > YouTube API key**. The app checks it with Google, then keeps it in its private storage on that device (it is not part of the backup file). Without a key the official-API fallback is simply off.
 
-### Protect the key
-
-An API key inside an APK can be copied. In the Google Cloud console, restrict it to **YouTube Data API v3** and to **Android apps** with package `com.nexusstream.app` and the SHA-1 of `keystore/nexusstream.p12`. The app sends the matching `X-Android-Package` / `X-Android-Cert` headers, so a restricted key keeps working.
+To create one, turn on **YouTube Data API v3** in the Google Cloud console and create an API key. To limit it to this app, restrict it to **YouTube Data API v3** and to **Android apps** with package `com.nexusstream.app` and the SHA-1 of `keystore/nexusstream.p12`; the app sends the matching `X-Android-Package` / `X-Android-Cert` headers.
 
 ```bash
 keytool -list -v -keystore keystore/nexusstream.p12 -storetype pkcs12 -storepass nexusstream | grep SHA1

@@ -54,6 +54,8 @@ import com.nexusstream.app.data.PlaybackDiagnostics
 import com.nexusstream.app.data.ReleaseInfo
 import com.nexusstream.app.data.ThemeMode
 import com.nexusstream.app.data.UpdateChecker
+import com.nexusstream.app.data.YouTubeDataApi
+import com.nexusstream.app.data.YouTubeRepository
 import com.nexusstream.app.data.formatBytes
 import com.nexusstream.app.ui.Route
 import com.nexusstream.app.ui.YouTubeNav
@@ -65,6 +67,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** Where Google lets you switch on YouTube Data API v3 and create a key for it. */
+private const val API_KEY_PAGE = "https://console.cloud.google.com/apis/library/youtube.googleapis.com"
 private val LinkBlue: Color get() = OriginalColors.Accent
 private val QUALITY_OPTIONS = listOf(
     "Auto" to 0, "2160p" to 2160, "1440p" to 1440, "1080p" to 1080, "720p" to 720, "480p" to 480, "360p" to 360
@@ -106,6 +110,8 @@ fun SettingsScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
     val restrictedMode by AppSettings.restrictedMode.collectAsState()
     var showAccounts by remember { mutableStateOf(false) }
     var showTvLink by remember { mutableStateOf(false) }
+    var showApiKey by remember { mutableStateOf(false) }
+    val apiKey by AppSettings.youtubeApiKey.collectAsState()
     var confirmClearHistory by remember { mutableStateOf(false) }
     var pendingRestore by remember { mutableStateOf<String?>(null) }
     var selfTestReport by remember { mutableStateOf<List<String>?>(null) }
@@ -452,14 +458,20 @@ fun SettingsScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
 
             // ---- About ----
             item(key = "h_data") { SettingsHeader("YouTube data") }
+            item(key = "api_key") {
+                ActionRow(
+                    title = "YouTube API key",
+                    subtitle = if (apiKey.isEmpty()) "Not added. Tap to add your own key" else "Added, ends in ${apiKey.takeLast(4)}. Tap to change or remove"
+                ) { showApiKey = true }
+            }
             item(key = "data_status") {
                 val api = com.nexusstream.app.data.YouTubeDataApi
                 SettingsHint(
                     "Pages load from YouTube's website first. " + when {
                         api.isAvailable -> "The official API is the backup: ${api.quotaUsed} of ${api.quotaLimit} units used today (resets at midnight Pacific time)."
-                        !api.isConfigured -> "The official API backup is off in this build."
+                        apiKey.isEmpty() -> "Add an API key to switch on the official API as a backup."
                         api.quotaUsed >= api.quotaLimit -> "The official API backup has used today's units; it is back after midnight Pacific time."
-                        else -> "The official API backup isn't accepting this app's key right now."
+                        else -> "The official API backup isn't accepting your key right now."
                     }
                 )
             }
@@ -659,6 +671,7 @@ fun SettingsScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
 
     if (showAccounts) AccountSwitcherDialog(onDismiss = { showAccounts = false })
     if (showTvLink) TvLinkDialog(onDismiss = { showTvLink = false })
+    if (showApiKey) ApiKeyDialog(hasKey = apiKey.isNotEmpty(), onDismiss = { showApiKey = false })
 
     if (confirmClearHistory) {
         ConfirmDialog(
@@ -726,6 +739,77 @@ private fun ActionRow(title: String, subtitle: String?, onClick: () -> Unit) {
             Text(subtitle, fontSize = 12.sp, color = OriginalColors.TextSecondary)
         }
     }
+}
+
+/** Add, replace or remove the YouTube Data API key. A new key is saved only once Google accepts it. */
+@Composable
+internal fun ApiKeyDialog(hasKey: Boolean, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var key by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = OriginalColors.Sheet,
+        title = { com.nexusstream.app.ui.theme.GlassWindowBlur(); Text("YouTube API key", color = OriginalColors.TextPrimary) },
+        text = {
+            Column {
+                Text(
+                    "The app works without one. A key keeps pages loading when YouTube's website doesn't answer. " +
+                        "It is stored only on this device and isn't included in backups.",
+                    fontSize = 13.sp,
+                    color = OriginalColors.TextSecondary
+                )
+                Spacer(Modifier.height(12.dp))
+                androidx.compose.material3.OutlinedTextField(
+                    value = key,
+                    onValueChange = { key = YouTubeDataApi.cleanKey(it).take(100); error = null },
+                    singleLine = true,
+                    enabled = !busy,
+                    isError = error != null,
+                    label = { Text(if (hasKey) "New API key" else "API key") },
+                    // The password keyboard doesn't suggest, correct or learn what is typed.
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                error?.let { Text(it, fontSize = 12.sp, color = OriginalColors.Danger, modifier = Modifier.padding(top = 6.dp)) }
+                Spacer(Modifier.height(8.dp))
+                TextButton(onClick = {
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(API_KEY_PAGE))) }
+                        .onFailure { error = "No browser found. Open console.cloud.google.com to create a key." }
+                }) { Text("Get a key from Google", color = LinkBlue) }
+                if (hasKey) {
+                    TextButton(enabled = !busy, onClick = {
+                        YouTubeRepository.setApiKey("")
+                        Toast.makeText(context, "API key removed", Toast.LENGTH_SHORT).show()
+                        onDismiss()
+                    }) { Text("Remove current key", color = OriginalColors.Danger) }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !busy && key.isNotEmpty(),
+                onClick = {
+                    busy = true
+                    scope.launch {
+                        when (val result = YouTubeRepository.checkApiKey(key)) {
+                            YouTubeDataApi.KeyCheck.Valid -> {
+                                YouTubeRepository.setApiKey(key)
+                                Toast.makeText(context, "API key added", Toast.LENGTH_SHORT).show()
+                                onDismiss()
+                            }
+                            is YouTubeDataApi.KeyCheck.Rejected -> error = result.message
+                            YouTubeDataApi.KeyCheck.Unreachable -> error = "Couldn't reach Google to check the key. Try again in a moment."
+                        }
+                        busy = false
+                    }
+                }
+            ) { Text(if (busy) "Checking..." else "Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
 }
 
 /** Enter the code the YouTube TV app shows to pair it as a remote-controlled screen. */

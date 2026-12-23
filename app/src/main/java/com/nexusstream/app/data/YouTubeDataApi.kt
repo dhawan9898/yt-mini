@@ -166,7 +166,7 @@ object YouTubeDataApi {
     /**
      * Sets the key and the quota counter. [packageName] / [certSha1] are sent as the
      * `X-Android-Package` / `X-Android-Cert` headers, which is what lets the key be restricted to
-     * this app in the Google Cloud console (an unrestricted key in an APK can be copied).
+     * this app in the Google Cloud console.
      * An empty [key] leaves the API switched off; everything then keeps using the extractor.
      * [persistent] keeps answers in [DiskCache] as well, so they survive the app being killed.
      */
@@ -180,14 +180,77 @@ object YouTubeDataApi {
         apiKey = key.trim()
         quota = quotaTracker
         androidPackage = packageName
-        // Google expects the fingerprint as plain hex ("C98D6C..."), not "C9:8D:6C:...".
-        androidCertSha1 = certSha1.replace(":", "").uppercase(Locale.US)
+        androidCertSha1 = plainFingerprint(certSha1)
         disabledReason = null
         persist = persistent
         useFields = true
         synchronized(cache) { cache.clear() }
         failures.clear()
     }
+
+    // ------------------------------------------------------------------ checking a key
+
+    sealed interface KeyCheck {
+        /** Google accepted the key. */
+        data object Valid : KeyCheck
+        /** Google refused it; [message] tells the user what to do about it. */
+        data class Rejected(val message: String) : KeyCheck
+        /** Google could not be asked (no connection, or trouble on its side). */
+        data object Unreachable : KeyCheck
+    }
+
+    /** A pasted key often brings spaces or a line break along. */
+    fun cleanKey(text: String): String = text.filterNot { it.isWhitespace() }
+
+    /**
+     * Tries [key] with one 1-unit request, leaving the key in use alone. A key whose quota is spent
+     * is still a good key. Blocking: call it off the main thread.
+     */
+    fun checkKey(key: String, packageName: String = "", certSha1: String = ""): KeyCheck {
+        val url = baseUrl.toHttpUrl().newBuilder().addPathSegments("videos")
+            .addQueryParameter("part", "id")
+            .addQueryParameter("id", "jNQXAC9IVRw")
+            .addQueryParameter("key", cleanKey(key))
+            .build()
+        return try {
+            client.newCall(requestFor(url, packageName, plainFingerprint(certSha1))).execute().use { response ->
+                val body = response.body?.string().orEmpty()
+                val error = classify(response.code, body)
+                when {
+                    response.isSuccessful || error.isQuota || response.code == 429 -> KeyCheck.Valid
+                    error.isTransient -> KeyCheck.Unreachable
+                    else -> KeyCheck.Rejected(rejectionMessage(error, body))
+                }
+            }
+        } catch (_: IOException) {
+            KeyCheck.Unreachable
+        }
+    }
+
+    /** Google names the cause in `errors[].reason` or, on newer errors, in `details[].reason`. */
+    private fun rejectionMessage(error: YouTubeApiException, body: String): String {
+        val details = runCatching { JSONObject(body).getJSONObject("error").optJSONArray("details") }.getOrNull()
+        val reasons = (0 until (details?.length() ?: 0))
+            .mapNotNull { details?.optJSONObject(it)?.optString("reason")?.ifEmpty { null } } + error.reason
+        return when {
+            reasons.any { it == "accessNotConfigured" || it == "SERVICE_DISABLED" } ->
+                "YouTube Data API v3 is switched off for this key. Turn it on in Google Cloud, wait a few minutes and try again."
+            "API_KEY_SERVICE_BLOCKED" in reasons ->
+                "This key isn't allowed to use YouTube Data API v3. Add it to the key's API restrictions in Google Cloud."
+            reasons.any { it in APP_RESTRICTION_REASONS } ->
+                "This key is limited to other apps or addresses. Allow this app in the key's restrictions in Google Cloud."
+            error.isKeyProblem -> "Google says this key isn't valid. Check that you copied all of it."
+            else -> "Google didn't accept this key (${error.reason})."
+        }
+    }
+
+    private val APP_RESTRICTION_REASONS = setOf(
+        "API_KEY_ANDROID_APP_BLOCKED", "API_KEY_IOS_APP_BLOCKED", "API_KEY_HTTP_REFERRER_BLOCKED",
+        "API_KEY_IP_ADDRESS_BLOCKED", "androidClientBlocked", "ipRefererBlocked"
+    )
+
+    /** Google expects the fingerprint as plain hex ("C98D6C..."), not "C9:8D:6C:...". */
+    private fun plainFingerprint(certSha1: String): String = certSha1.replace(":", "").uppercase(Locale.US)
 
     /** For tests: another server, client and a sleep that does not sleep. */
     internal fun configureForTest(
@@ -215,7 +278,7 @@ object YouTubeDataApi {
     /** True when answers are also kept on disk (see [configure]). */
     internal val isPersistent: Boolean get() = persist
 
-    /** True when the build has a key at all. */
+    /** True when a key has been entered. */
     val isConfigured: Boolean get() = apiKey.isNotEmpty()
 
     /** Units spent today and the day's cap, for Settings. */
@@ -508,11 +571,11 @@ object YouTubeDataApi {
         return builder.build()
     }
 
-    private fun requestFor(url: HttpUrl): Request {
+    private fun requestFor(url: HttpUrl, packageName: String = androidPackage, certSha1: String = androidCertSha1): Request {
         val builder = Request.Builder().url(url).header("Accept", "application/json")
         // A key restricted to this Android app is only honoured with these two headers.
-        if (androidPackage.isNotEmpty() && androidCertSha1.isNotEmpty()) {
-            builder.header("X-Android-Package", androidPackage).header("X-Android-Cert", androidCertSha1)
+        if (packageName.isNotEmpty() && certSha1.isNotEmpty()) {
+            builder.header("X-Android-Package", packageName).header("X-Android-Cert", certSha1)
         }
         return builder.build()
     }
@@ -803,6 +866,13 @@ class QuotaTracker(
 
     @Synchronized
     fun used(): Int = usedToday()
+
+    /** Starts today's count over, for a key with its own allowance. */
+    @Synchronized
+    fun reset() {
+        save(0)
+        store.put(KEY_BY_FEATURE, "")
+    }
 
     private fun usedToday(): Int {
         val day = dayKey()
