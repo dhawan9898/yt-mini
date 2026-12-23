@@ -423,7 +423,8 @@ private fun DownloadQualityContent(item: MediaItemModel, onDismiss: () -> Unit) 
                     ?: (downloadState as DownloadState.Paused).progress
                 val label = pending.firstOrNull { it.item.id == item.id }?.label.orEmpty()
                 SheetMessage(
-                    (if (downloadState is DownloadState.Paused) "Paused" else "Downloading") +
+                    ((downloadState as? DownloadState.Downloading)?.waitingFor?.let { "Waiting for $it" }
+                        ?: if (downloadState is DownloadState.Paused) "Paused" else "Downloading") +
                         " · ${(progress * 100).toInt()}%" + if (label.isNotEmpty()) " · $label" else ""
                 )
                 LinearProgressIndicator(

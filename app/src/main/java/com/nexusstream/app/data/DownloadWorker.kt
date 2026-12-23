@@ -22,6 +22,17 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         DownloadRepository.init(context)
 
         val pending = DownloadRepository.pendingFor(id) ?: return Result.success()
+        if (!isStopped) DownloadRepository.running(id)
+        return try {
+            download(id, pending)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            DownloadRepository.interrupted(context, id)
+            throw e
+        }
+    }
+
+    private suspend fun download(id: String, pending: PendingDownload): Result {
+        val context = applicationContext
         showProgress(pending, 0f)
 
         val option = DownloadRepository.freshOption(pending)

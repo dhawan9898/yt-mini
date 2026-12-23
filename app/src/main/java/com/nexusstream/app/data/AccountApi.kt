@@ -288,6 +288,7 @@ object AccountApi {
         var res = InnerTube.web("browse", JSONObject().put("browseId", "VL$playlistId"))
         var pages = 0
         while (true) {
+            checkPlaylistAnswer(res, firstPage = pages == 0)
             val (entries, next) = parsePlaylistPage(res)
             out += entries
             pages++
@@ -295,6 +296,20 @@ object AccountApi {
             res = InnerTube.web("browse", JSONObject().put("continuation", next))
         }
         return out.distinctBy { it.setVideoId.ifEmpty { it.item.id } }
+    }
+
+    /**
+     * With an expired session YouTube answers "200 OK" with an error message and no list. That is
+     * not an empty playlist: taken for one, it emptied Liked videos and Watch later on the phone.
+     */
+    internal fun checkPlaylistAnswer(root: JSONObject, firstPage: Boolean) {
+        val alerts = root.optJSONArray("alerts")
+        for (i in 0 until (alerts?.length() ?: 0)) {
+            val alert = alerts?.optJSONObject(i) ?: continue
+            val body = alert.optJSONObject("alertRenderer") ?: alert.optJSONObject("alertWithButtonRenderer") ?: continue
+            check(body.optString("type") != "ERROR") { InnerTube.text(body.optJSONObject("text")).ifEmpty { "YouTube didn't return the playlist" } }
+        }
+        check(!firstPage || root.has("contents")) { "YouTube didn't return the playlist" }
     }
 
     internal fun parsePlaylistPage(root: JSONObject): Pair<List<Entry>, String?> {

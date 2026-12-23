@@ -4,7 +4,7 @@ import com.nexusstream.app.ui.theme.glassTile
 import com.nexusstream.app.ui.theme.GlassIconButton as IconButton
 import com.nexusstream.app.ui.theme.LocalChromePadding
 import com.nexusstream.app.ui.theme.plus
-import android.widget.Toast
+import com.nexusstream.app.ui.components.Notices
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -245,7 +245,7 @@ private fun MusicPageHeader(
             return
         }
         if (playlistId.isEmpty()) {
-            Toast.makeText(context, "Nothing to play", Toast.LENGTH_SHORT).show()
+            Notices.show(context, "Nothing to play")
             return
         }
         scope.launch {
@@ -253,10 +253,10 @@ private fun MusicPageHeader(
                 .onSuccess { tracks ->
                     val queue = if (shuffle) tracks.shuffled() else tracks
                     val first = queue.firstOrNull()
-                    if (first == null) Toast.makeText(context, "Nothing to play", Toast.LENGTH_SHORT).show()
+                    if (first == null) Notices.show(context, "Nothing to play")
                     else onPlay(first, queue)
                 }
-                .onFailure { Toast.makeText(context, com.nexusstream.app.ui.components.FriendlyError.orFallback(it, "Couldn't play this"), Toast.LENGTH_SHORT).show() }
+                .onFailure { Notices.show(context, com.nexusstream.app.ui.components.FriendlyError.orFallback(it, "Couldn't play this")) }
         }
     }
 
@@ -380,7 +380,7 @@ private fun MusicPageHeader(
                             started == 0 -> "Already downloaded"
                             else -> "Downloading $started songs"
                         }
-                        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                        Notices.show(context, message)
                     }
                 }
                 Box(
@@ -394,7 +394,7 @@ private fun MusicPageHeader(
                 RoundIcon(Icons.AutoMirrored.Rounded.PlaylistAdd, "Add to queue") {
                     if (songs.isNotEmpty() && service != null) {
                         service.addToQueue(songs)
-                        Toast.makeText(context, "Added ${songs.size} songs to the queue", Toast.LENGTH_SHORT).show()
+                        Notices.show(context, "Added ${songs.size} songs to the queue")
                     }
                 }
             }

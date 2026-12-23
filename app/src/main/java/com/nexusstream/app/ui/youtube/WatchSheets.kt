@@ -197,7 +197,8 @@ internal fun TranscriptSheet(
     } ?: return
     var track by remember { mutableStateOf(defaultTrack) }
     var lines by remember(track) { mutableStateOf<FeedState<List<WatchExtras.TranscriptLine>>>(FeedState.Loading) }
-    LaunchedEffect(track) {
+    var attempt by remember { mutableStateOf(0) }
+    LaunchedEffect(track, attempt) {
         lines = withContext(Dispatchers.IO) { runCatching { WatchExtras.transcript(track) } }.toFeedState()
     }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -228,7 +229,7 @@ internal fun TranscriptSheet(
             }
             when (val state = lines) {
                 is FeedState.Loading -> OriginalLoading()
-                is FeedState.Error -> OriginalError(message = state.message, onRetry = { lines = FeedState.Loading; track = track.copy() })
+                is FeedState.Error -> OriginalError(message = state.message, onRetry = { lines = FeedState.Loading; attempt++ })
                 is FeedState.Data -> LazyColumn(state = listState, contentPadding = PaddingValues(bottom = 24.dp)) {
                     itemsIndexed(state.value) { index, line ->
                         Row(

@@ -86,6 +86,9 @@ import com.nexusstream.app.ui.youtube.GoogleSignInScreen
 import com.nexusstream.app.ui.youtube.WatchLaterScreen
 import com.nexusstream.app.ui.ytmusic.MusicBrowseScreen
 import com.nexusstream.app.ui.components.MiniPlayerHooks
+import com.nexusstream.app.ui.components.NoticeHost
+import com.nexusstream.app.ui.components.Notices
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.key
 import androidx.activity.compose.BackHandler
@@ -260,7 +263,7 @@ fun NexusApp() {
     }
     LaunchedEffect(Unit) {
         LibraryRepository.syncErrors.collect { message ->
-            android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
+            Notices.show(context, message)
         }
     }
 
@@ -373,7 +376,9 @@ fun NexusApp() {
 
     val playInOrder: (MediaItemModel, List<MediaItemModel>) -> Unit = { item, queue ->
         val playQueue = queue.ifEmpty { listOf(item) }
-        val idx = playQueue.indexOfFirst { it.id == item.id }.coerceAtLeast(0)
+        // The very entry that was tapped, if the list holds that video more than once.
+        val idx = playQueue.indexOfFirst { it === item }.takeIf { it >= 0 }
+            ?: playQueue.indexOfFirst { it.id == item.id }.coerceAtLeast(0)
         // A video always belongs to the YouTube side, even when started from a shared page.
         currentMode = AppMode.YOUTUBE_VIDEO
         activeService?.playQueue(playQueue, idx, startInVideoMode = true)
@@ -506,7 +511,7 @@ fun NexusApp() {
             }
             val hits = YouTubeRepository.searchSongs(query).getOrDefault(emptyList()).take(25)
             if (hits.isEmpty()) {
-                android.widget.Toast.makeText(context, "Couldn't find \"$query\"", android.widget.Toast.LENGTH_SHORT).show()
+                Notices.show(context, "Couldn't find \"$query\"")
             } else {
                 currentPlayTrack(hits.first(), hits)
             }
@@ -552,7 +557,11 @@ fun NexusApp() {
             secondaryColor = currentItem?.secondaryColor ?: Color(0xFFFF7675),
             musicSide = false
         ) {
-            com.nexusstream.app.ui.tv.TvApp(activeService)
+            com.nexusstream.app.ui.tv.TvApp(
+                activeService,
+                openPlayer = currentScreen != AppScreen.HOME,
+                onPlayerOpened = { currentScreen = AppScreen.HOME }
+            )
         }
         return
     }
@@ -662,7 +671,8 @@ fun NexusApp() {
                                     is Route.Multiview -> com.nexusstream.app.ui.youtube.MultiviewScreen(
                                         route, nav, activeService,
                                         onOpen = { item -> nav.back(); playVideo(item, listOf(item)) },
-                                        miniPlayer = miniPlayer
+                                        miniPlayer = miniPlayer,
+                                        covered = playerOpen || index < backStack.lastIndex
                                     )
                                     is Route.Clips -> com.nexusstream.app.ui.youtube.ClipsScreen(nav, onPlayClip = { clip ->
                                         currentMode = AppMode.YOUTUBE_VIDEO
@@ -715,6 +725,18 @@ fun NexusApp() {
             // Connection state, as YouTube shows it: a quiet pill when the connection drops, and a
             // short "Back online" when it returns (error screens then load again by themselves).
             if (!inPip) com.nexusstream.app.ui.components.OfflineBanner(Modifier.align(Alignment.TopCenter))
+            if (!inPip) {
+                // Clear of whatever rests at the bottom: the tabs, the now-playing row, or neither.
+                val railed = com.nexusstream.app.ui.components.windowWidthDp() >= com.nexusstream.app.ui.components.RAIL_MIN_WIDTH_DP
+                val docked = currentItem != null && !(videoMode && floatingMiniPlayerPref)
+                val clearance = com.nexusstream.app.ui.components.noticeClearance(
+                    tabs = !playerOpen && backStack.isEmpty() && !railed,
+                    nowPlaying = !playerOpen && docked
+                )
+                NoticeHost(
+                    Modifier.align(Alignment.BottomCenter).imePadding().navigationBarsPadding().padding(bottom = clearance)
+                )
+            }
         }
 
         // In PiP with the player minimised, the little window shows only the video (the watch page

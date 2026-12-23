@@ -205,6 +205,8 @@ fun PageTransition(
                         clip = true
                     }
                 }
+                // Touches the page doesn't use stop here instead of reaching what it covers.
+                .pointerInput(Unit) {}
         ) { content() }
     }
 }

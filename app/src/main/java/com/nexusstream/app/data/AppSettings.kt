@@ -156,8 +156,10 @@ object AppSettings {
 
     /** Ids the last smart download run added, so the next run can replace them. */
     var smartDownloadIds: Set<String>
-        get() = prefs?.getStringSet("smart_download_ids", emptySet()).orEmpty()
-        set(value) { prefs?.edit()?.putStringSet("smart_download_ids", value)?.apply() }
+        // Not "smart_download_ids": before 3.1 that list also held songs the user had downloaded
+        // themselves, and it can't be told which. Those files all stay.
+        get() = prefs?.getStringSet("smart_download_own_ids", emptySet()).orEmpty()
+        set(value) { prefs?.edit()?.putStringSet("smart_download_own_ids", value)?.apply() }
 
     fun setDoubleTapSeekSec(seconds: Int) {
         _doubleTapSeekSec.value = seconds

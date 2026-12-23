@@ -316,6 +316,7 @@ fun SettingsScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
             item(key = "wifi") {
                 SwitchRow("Download over Wi-Fi only", "Wait for an unmetered network", wifiOnly) {
                     AppSettings.setWifiOnlyDownloads(it)
+                    com.nexusstream.app.data.DownloadRepository.networkRuleChanged(context)
                 }
             }
             item(key = "manage_downloads") {

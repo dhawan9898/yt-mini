@@ -26,7 +26,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
@@ -41,8 +41,7 @@ import androidx.compose.material.icons.outlined.PauseCircle
 import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.PlaylistPlay
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Shuffle
@@ -79,6 +78,11 @@ import com.nexusstream.app.model.MediaItemModel
 import com.nexusstream.app.ui.Route
 import com.nexusstream.app.ui.YouTubeNav
 import com.nexusstream.app.ui.components.MiniPlayerHooks
+import com.nexusstream.app.ui.components.Notices
+import com.nexusstream.app.ui.components.SwipeToRemove
+import com.nexusstream.app.ui.components.rememberReorderState
+import com.nexusstream.app.ui.components.reorderHandle
+import com.nexusstream.app.ui.components.reorderRow
 import com.nexusstream.app.ui.components.OriginalColors
 import com.nexusstream.app.ui.components.OriginalEmptyState
 import com.nexusstream.app.ui.components.PageScaffold
@@ -104,7 +108,8 @@ fun WatchLaterScreen(
             emptyIcon = Icons.Outlined.WatchLater,
             emptyMessage = "Videos you save for later will be listed here.",
             removeLabel = "Remove from Watch later",
-            onRemove = { LibraryRepository.toggleSave(it) }
+            removedText = "Removed from Watch later",
+            onRemove = { LibraryRepository.removeSaved(it) }
         )
     }
 }
@@ -127,7 +132,8 @@ fun LikedVideosScreen(
             emptyIcon = Icons.Outlined.ThumbUp,
             emptyMessage = "Videos you like will be listed here.",
             removeLabel = "Remove from liked videos",
-            onRemove = { LibraryRepository.toggleLike(it) }
+            removedText = "Removed from liked videos",
+            onRemove = { LibraryRepository.removeLike(it) }
         )
     }
 }
@@ -206,6 +212,7 @@ fun HistoryScreen(
                 emptyIcon = if (query.isBlank()) Icons.Outlined.History else Icons.Outlined.SearchOff,
                 emptyMessage = if (query.isBlank()) "Videos you watch will show up here." else "Try a different search.",
                 removeLabel = "Remove from watch history",
+                removedText = "Removed from watch history",
                 onRemove = { LibraryRepository.removeFromHistory(it.id) }
             )
         }
@@ -225,7 +232,7 @@ fun HistoryScreen(
     }
 }
 
-/** Header (Play all / Shuffle) plus a compact row per video. */
+/** Header (Play all / Shuffle) plus a compact row per video; swiping a row left removes it. */
 @Composable
 private fun VideoListBody(
     items: List<MediaItemModel>,
@@ -234,13 +241,17 @@ private fun VideoListBody(
     emptyTitle: String,
     emptyMessage: String,
     removeLabel: String,
-    onRemove: (MediaItemModel) -> Unit,
+    /** Said once a video is gone, next to Undo. */
+    removedText: String,
+    /** Removes the video and returns what puts it back. */
+    onRemove: (MediaItemModel) -> (() -> Unit),
     emptyIcon: androidx.compose.ui.graphics.vector.ImageVector = Icons.Outlined.VideoLibrary
 ) {
     if (items.isEmpty()) {
         OriginalEmptyState(emptyTitle, emptyMessage, icon = emptyIcon)
         return
     }
+    val context = LocalContext.current
     LazyColumn(
         contentPadding = PaddingValues(bottom = 12.dp),
         modifier = Modifier.fillMaxSize()
@@ -256,13 +267,16 @@ private fun VideoListBody(
             )
         }
         items(items.distinctBy { it.id }, key = { "vl_${it.id}" }) { video ->
-            CompactVideoRow(
-                item = video,
-                onClick = { onSelectVideo(video, items) },
-                onChannelClick = video.channelUrl.takeIf { it.isNotBlank() }?.let { { nav.openChannelOf(video) } },
-                onRemove = { onRemove(video) },
-                removeLabel = removeLabel
-            )
+            val remove = { Notices.undo(context, removedText, onRemove(video)) }
+            SwipeToRemove(removeLabel, remove, Modifier.animateItem()) {
+                CompactVideoRow(
+                    item = video,
+                    onClick = { onSelectVideo(video, items) },
+                    onChannelClick = video.channelUrl.takeIf { it.isNotBlank() }?.let { { nav.openChannelOf(video) } },
+                    onRemove = remove,
+                    removeLabel = removeLabel
+                )
+            }
         }
     }
 }
@@ -357,7 +371,7 @@ fun PlaylistsScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
     }
 }
 
-/** One of your playlists: play, shuffle, reorder (up / down), remove, rename, delete. */
+/** One of your playlists: play, shuffle, drag into order, swipe to remove, rename, delete. */
 @Composable
 fun LocalPlaylistScreen(
     route: Route.LocalPlaylist,
@@ -401,7 +415,12 @@ fun LocalPlaylistScreen(
         if (playlist.items.isEmpty()) {
             OriginalEmptyState("Empty playlist", "Add videos with Save on any video's page or menu.")
         } else {
-            LazyColumn(contentPadding = PaddingValues(bottom = 12.dp), modifier = Modifier.fillMaxSize()) {
+            val context = LocalContext.current
+            val listState = rememberLazyListState()
+            val order = rememberReorderState(playlist.items, listState) { from, to ->
+                LibraryRepository.movePlaylistItem(playlist.id, from, to)
+            }
+            LazyColumn(state = listState, contentPadding = PaddingValues(bottom = 12.dp), modifier = Modifier.fillMaxSize()) {
                 item(key = "play_buttons") {
                     val playInOrder = com.nexusstream.app.ui.LocalPlayInOrder.current ?: onSelectVideo
                     PlayButtons(
@@ -412,38 +431,39 @@ fun LocalPlaylistScreen(
                         }
                     )
                 }
-                itemsIndexed(playlist.items, key = { index, video -> "lp_${index}_${video.id}" }) { index, video ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            IconButton(
-                                onClick = { LibraryRepository.movePlaylistItem(playlist.id, index, index - 1) },
-                                enabled = index > 0,
-                                modifier = Modifier.size(32.dp)
+                items(order.rows, key = { it.key }) { row ->
+                    val video = row.item
+                    val remove = {
+                        Notices.undo(context, "Removed from \"${playlist.name}\"", order.remove(row.key) { copy ->
+                            LibraryRepository.removeFromPlaylist(playlist.id, video.id, copy)
+                        })
+                    }
+                    SwipeToRemove("Remove from playlist", remove, Modifier.reorderRow(this, order, row.key)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            // Solid while it is lifted over the other rows.
+                            modifier = if (order.draggingKey == row.key) Modifier.background(OriginalColors.Chip) else Modifier
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.reorderHandle(order, row.key).width(40.dp).height(102.dp)
                             ) {
-                                Icon(
-                                    Icons.Rounded.KeyboardArrowUp, "Move up",
-                                    tint = if (index > 0) OriginalColors.TextPrimary else OriginalColors.Divider
+                                Icon(Icons.Rounded.DragHandle, "Drag to reorder", tint = OriginalColors.TextSecondary)
+                            }
+                            Box(modifier = Modifier.weight(1f)) {
+                                CompactVideoRow(
+                                    item = video,
+                                    onClick = {
+                                        // Its own object, so that of two copies the tapped one plays.
+                                        val tapped = video.copy()
+                                        val at = order.indexOf(row.key)
+                                        onSelectVideo(tapped, order.rows.mapIndexed { i, r -> if (i == at) tapped else r.item })
+                                    },
+                                    onChannelClick = video.channelUrl.takeIf { it.isNotBlank() }?.let { { nav.openChannelOf(video) } },
+                                    onRemove = remove,
+                                    removeLabel = "Remove from playlist"
                                 )
                             }
-                            IconButton(
-                                onClick = { LibraryRepository.movePlaylistItem(playlist.id, index, index + 1) },
-                                enabled = index < playlist.items.lastIndex,
-                                modifier = Modifier.size(32.dp)
-                            ) {
-                                Icon(
-                                    Icons.Rounded.KeyboardArrowDown, "Move down",
-                                    tint = if (index < playlist.items.lastIndex) OriginalColors.TextPrimary else OriginalColors.Divider
-                                )
-                            }
-                        }
-                        Box(modifier = Modifier.weight(1f)) {
-                            CompactVideoRow(
-                                item = video,
-                                onClick = { onSelectVideo(video, playlist.items) },
-                                onChannelClick = video.channelUrl.takeIf { it.isNotBlank() }?.let { { nav.openChannelOf(video) } },
-                                onRemove = { LibraryRepository.removeFromPlaylist(playlist.id, video.id) },
-                                removeLabel = "Remove from playlist"
-                            )
                         }
                     }
                 }
@@ -615,7 +635,7 @@ private fun PendingRow(download: PendingDownload, state: DownloadState?, context
         else -> 0f
     }
     val status = when (state) {
-        is DownloadState.Downloading -> "Downloading • ${(progress * 100).toInt()}%"
+        is DownloadState.Downloading -> state.waitingFor?.let { "Waiting for $it" } ?: "Downloading • ${(progress * 100).toInt()}%"
         is DownloadState.Paused -> "Paused • ${(progress * 100).toInt()}%"
         is DownloadState.Error -> "Failed: ${state.message}"
         else -> "Waiting"

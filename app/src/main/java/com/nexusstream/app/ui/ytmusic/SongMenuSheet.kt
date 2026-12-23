@@ -125,7 +125,7 @@ fun SongMenuSheet(
         SongSubSheet.NONE -> Unit
     }
 
-    fun toast(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+    fun toast(text: String) = com.nexusstream.app.ui.components.Notices.show(context, text)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,

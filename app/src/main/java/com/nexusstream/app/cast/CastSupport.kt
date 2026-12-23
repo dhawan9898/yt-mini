@@ -26,6 +26,7 @@ import com.nexusstream.app.data.YouTubeRepository
 import com.nexusstream.app.data.watchUrl
 import com.nexusstream.app.media.MediaPlaybackService
 import com.nexusstream.app.model.MediaItemModel
+import kotlinx.coroutines.flow.first
 
 /** Cast needs Google Play services; on devices without it everything here quietly does nothing. */
 object CastSupport {
@@ -73,6 +74,16 @@ fun CastButton(modifier: Modifier = Modifier) {
     )
 }
 
+/** Pauses the phone, also when the video is still being looked up: it would start by itself after that. */
+private suspend fun pauseOnPhone(playbackService: MediaPlaybackService, videoId: String) {
+    playbackService.getPlayer().pause()
+    val state = playbackService.playbackState.first { it.currentItem?.id != videoId || !it.isResolving }
+    if (state.currentItem?.id == videoId) playbackService.getPlayer().pause()
+}
+
+/** The session and video last sent to a receiver. */
+private var sentToReceiver: String? = null
+
 /**
  * While a Cast session is connected, sends [item] to the receiver (and again whenever the video
  * changes) and pauses local playback. Uses a single combined video + audio stream (up to 720p).
@@ -109,6 +120,12 @@ fun CastEffect(item: MediaItemModel, playbackService: MediaPlaybackService, audi
     LaunchedEffect(session, item.id) {
         val active = session ?: return@LaunchedEffect
         val client = active.remoteMediaClient ?: return@LaunchedEffect
+        // The player was closed and opened again: the TV is already playing this, further along.
+        val key = "${active.sessionId}|$audioOnly|${item.id}"
+        if (key == sentToReceiver && client.hasMediaSession()) {
+            pauseOnPhone(playbackService, item.id)
+            return@LaunchedEffect
+        }
         val target = YouTubeRepository.castTarget(item.watchUrl, audioOnly).getOrNull() ?: return@LaunchedEffect
 
         val player = playbackService.getPlayer()
@@ -131,5 +148,7 @@ fun CastEffect(item: MediaItemModel, playbackService: MediaPlaybackService, audi
                 .setCurrentTime(positionMs)
                 .build()
         )
+        sentToReceiver = key
+        pauseOnPhone(playbackService, item.id)
     }
 }

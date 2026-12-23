@@ -15,7 +15,10 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = 1
-        versionName = "3.1.0"
+        versionName = "3.2.0"
+        // Release builds pass their real version: Settings and the updater compare it with the latest release.
+        (project.findProperty("releaseVersionCode") as String?)?.let { versionCode = it.toInt() }
+        (project.findProperty("releaseVersionName") as String?)?.let { versionName = it }
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -118,7 +121,10 @@ dependencies {
     // Real YouTube / YouTube Music data + stream resolution (no API key needed)
     implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.27.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
+    // The "nio" edition, which NewPipeExtractor requires: it decodes every YouTube link with a
+    // URLDecoder method that Android itself only has since version 13. With the plain edition, search
+    // and playback failed on Android 8 to 12.
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.4")
 
     // Installs the baseline profile (src/main/baseline-prof.txt) for faster startup
     implementation("androidx.profileinstaller:profileinstaller:1.3.1")

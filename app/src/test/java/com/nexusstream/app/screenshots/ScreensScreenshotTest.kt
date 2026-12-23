@@ -99,6 +99,35 @@ class ScreensScreenshotTest {
         snap { HistoryScreen(nav, { _, _ -> }, noMini) }
     }
 
+    // One of your playlists (drag handles, no arrows), with the notice a removal leaves behind.
+    @Test fun playlistWithUndoDark() { theme(dark = true); playlistWithUndo() }
+    @Test fun playlistWithUndoLight() { theme(dark = false); playlistWithUndo() }
+
+    private fun playlistWithUndo() {
+        val id = LibraryRepository.createPlaylist("Weekend", sampleVideos).id
+        snap {
+            androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
+                com.nexusstream.app.ui.youtube.LocalPlaylistScreen(com.nexusstream.app.ui.Route.LocalPlaylist(id), nav, { _, _ -> }, playingMini)
+                com.nexusstream.app.ui.components.NoticePill(
+                    com.nexusstream.app.ui.components.Notices.Notice("Removed from \"Weekend\"", "Undo") {},
+                    Modifier.align(androidx.compose.ui.Alignment.BottomCenter)
+                        .padding(bottom = com.nexusstream.app.ui.components.noticeClearance(tabs = false, nowPlaying = true))
+                )
+            }
+        }
+    }
+
+    // Half-watched videos come back as a shelf under the first video, with how much is left.
+    @Test fun phoneHomeContinueDark() {
+        theme(dark = true)
+        com.nexusstream.app.data.WatchPositions.clear()
+        sampleVideos.forEach { LibraryRepository.recordPlayed(it) }
+        com.nexusstream.app.data.WatchPositions.save(sampleVideos[1].id, 400_000L, sampleVideos[1].durationMs)
+        com.nexusstream.app.data.WatchPositions.save(sampleVideos[2].id, 2_000_000L, sampleVideos[2].durationMs)
+        phoneHome(tab = 0)
+        com.nexusstream.app.data.WatchPositions.clear()
+    }
+
     // The whole phone Home and You tab: header, content and the bottom dock with something playing.
     @Test fun phoneHomeDark() { theme(dark = true); phoneHome(tab = 0) }
     @Test fun phoneHomeLight() { theme(dark = false); phoneHome(tab = 0) }

@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -121,9 +122,20 @@ private data class TvRow(val title: String, val items: List<MediaItemModel>)
  * playing anything opens the full-screen player. Uses the same data and player as the phone app.
  */
 @Composable
-fun TvApp(service: MediaPlaybackService?) {
+fun TvApp(
+    service: MediaPlaybackService?,
+    /** Something was started from outside (a YouTube link, a voice request): show the player. */
+    openPlayer: Boolean = false,
+    onPlayerOpened: () -> Unit = {}
+) {
     var section by remember { mutableStateOf(TvSection.HOME) }
     var playerOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(openPlayer) {
+        if (openPlayer) {
+            playerOpen = true
+            onPlayerOpened()
+        }
+    }
     val menuFocus = remember { TvSection.entries.map { FocusRequester() } }
     var menuHasFocus by remember { mutableStateOf(true) }
     LaunchedEffect(Unit) { runCatching { menuFocus[0].requestFocus() } }
@@ -272,7 +284,8 @@ private fun TvRowView(row: TvRow, play: (MediaItemModel, List<MediaItemModel>) -
     Column(modifier = Modifier.fillMaxWidth().padding(bottom = 28.dp)) {
         Text(row.title, color = Tv.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 48.dp, bottom = 14.dp))
         LazyRow(contentPadding = PaddingValues(horizontal = 48.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-            items(row.items, key = { "${row.title}_${it.id}" }) { item -> TvCard(item) { play(item, row.items) } }
+            // Positions in the keys: titles repeat, and a playlist can hold a video twice.
+            itemsIndexed(row.items, key = { index, it -> "${index}_${it.id}" }) { _, item -> TvCard(item) { play(item, row.items) } }
         }
     }
 }
@@ -289,8 +302,8 @@ private fun TvRows(rows: List<TvRow>?, emptyMessage: String, play: (MediaItemMod
             rows.all { it.items.isEmpty() } -> item(key = "empty") {
                 Text(emptyMessage, color = Tv.Secondary, fontSize = 18.sp, modifier = Modifier.padding(48.dp))
             }
-            else -> rows.filter { it.items.isNotEmpty() }.forEach { row ->
-                item(key = "row_${row.title}") { TvRowView(row, play) }
+            else -> rows.filter { it.items.isNotEmpty() }.forEachIndexed { index, row ->
+                item(key = "row_${index}_${row.title}") { TvRowView(row, play) }
             }
         }
     }

@@ -230,7 +230,8 @@ fun ChannelScreen(
     var searchText by remember(route.url) { mutableStateOf("") }
     var searchQuery by remember(route.url) { mutableStateOf<String?>(null) }
     var searchResults by remember(route.url) { mutableStateOf<FeedState<List<MediaItemModel>>?>(null) }
-    LaunchedEffect(searchQuery) {
+    var searchAttempt by remember { mutableStateOf(0) }
+    LaunchedEffect(searchQuery, searchAttempt) {
         val q = searchQuery ?: return@LaunchedEffect
         searchResults = FeedState.Loading
         val url = (page as? FeedState.Data)?.value?.url ?: route.url
@@ -294,7 +295,7 @@ fun ChannelScreen(
         if (results != null) {
             when (results) {
                 is FeedState.Loading -> com.nexusstream.app.ui.components.VideoFeedSkeleton()
-                is FeedState.Error -> OriginalError(results.message, onRetry = { val q = searchQuery; searchQuery = null; searchQuery = q })
+                is FeedState.Error -> OriginalError(results.message, onRetry = { searchAttempt++ })
                 is FeedState.Data -> if (results.value.isEmpty()) {
                     com.nexusstream.app.ui.components.OriginalEmptyState("No results", "This channel has no videos matching \"${searchQuery.orEmpty()}\".")
                 } else {

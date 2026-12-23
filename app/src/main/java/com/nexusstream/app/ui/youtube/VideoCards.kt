@@ -42,6 +42,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.nexusstream.app.data.WatchPositions
 import com.nexusstream.app.model.MediaItemModel
 import com.nexusstream.app.ui.components.OriginalColors
 import com.nexusstream.app.ui.theme.pressScale
@@ -294,19 +295,21 @@ private fun Thumbnail(
                 )
             }
         }
-        // Red bar along the bottom for a video left part way, like YouTube.
-        val watched = remember(item.id) { com.nexusstream.app.data.WatchPositions.fraction(item.id) }
-        if (watched > 0f && !previewShown) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .fillMaxWidth()
-                    .height(3.dp)
-                    .background(Color.White.copy(alpha = 0.4f))
-            ) {
-                Box(modifier = Modifier.fillMaxWidth(watched).fillMaxHeight().background(OriginalColors.Red))
-            }
-        }
+        if (!previewShown) WatchedBar(item.id, Modifier.align(Alignment.BottomStart))
+    }
+}
+
+/** How much of a video was watched, as a red bar along the bottom of its picture, like YouTube's. */
+@Composable
+internal fun WatchedBar(videoId: String, modifier: Modifier = Modifier) {
+    val revision = WatchPositions.revision.collectAsState()
+    // Places are saved every few seconds while something plays; only the bar that changed is redrawn.
+    val watched by remember(videoId) {
+        androidx.compose.runtime.derivedStateOf { revision.value; WatchPositions.fraction(videoId) }
+    }
+    if (watched <= 0f) return
+    Box(modifier.fillMaxWidth().height(3.dp).background(Color.White.copy(alpha = 0.4f))) {
+        Box(Modifier.fillMaxWidth(watched).fillMaxHeight().background(OriginalColors.Red))
     }
 }
 

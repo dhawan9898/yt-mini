@@ -92,7 +92,9 @@ fun MusicSamplesScreen(
     onPlayFull: (MediaItemModel, List<MediaItemModel>) -> Unit,
     topInset: Dp,
     bottomInset: Dp,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** A page lies over the tab: the sample waits, and goes on when the page closes. */
+    covered: Boolean = false
 ) {
     var feed by remember {
         mutableStateOf<FeedState<List<MediaItemModel>>>(SamplesSession.items?.let { FeedState.Data(it) } ?: FeedState.Loading)
@@ -117,6 +119,23 @@ fun MusicSamplesScreen(
         }
     }
 
+    // Only a sample is ever paused here: the tab stays open under the player, and the full song (or
+    // anything else) playing by then is not ours to stop.
+    fun samplePlayer() = playbackService
+        ?.takeIf { SamplesSession.playingId != null && it.playbackState.value.currentItem?.id == SamplesSession.playingId }
+        ?.getPlayer()
+    var resumeSample by remember { mutableStateOf(false) }
+    LaunchedEffect(covered) {
+        val player = samplePlayer()
+        if (covered) {
+            resumeSample = player?.playWhenReady == true
+            player?.pause()
+        } else if (resumeSample) {
+            resumeSample = false
+            player?.play()
+        }
+    }
+
     // Leaving the tab stops the sample; leaving the app pauses it (and it stays paused).
     DisposableEffect(playbackService) {
         onDispose {
@@ -129,7 +148,7 @@ fun MusicSamplesScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, playbackService) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) playbackService?.getPlayer()?.pause()
+            if (event == Lifecycle.Event.ON_STOP) samplePlayer()?.pause()
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
@@ -179,7 +198,8 @@ private fun SamplesPager(
         service.getPlayer().seekTo(start)
         while (true) {
             delay(500)
-            if (SamplesSession.playingId != song.id) break
+            // Something else plays now (the full song, a voice request): not ours to loop.
+            if (SamplesSession.playingId != song.id || service.playbackState.value.currentItem?.id != song.id) break
             val position = service.getPlayer().currentPosition
             if (position >= start + SAMPLE_MS && service.getPlayer().isPlaying) service.getPlayer().seekTo(start)
         }

@@ -66,8 +66,8 @@ jobs:
       - name: Build Android Release APK
         run: |
           ./gradlew assembleRelease \
-            -Pandroid.injected.version.code=${{ env.VERSION_CODE }} \
-            -Pandroid.injected.version.name=${{ env.VERSION_NAME }} \
+            -PreleaseVersionCode=${{ env.VERSION_CODE }} \
+            -PreleaseVersionName=${{ env.VERSION_NAME }} \
             --no-daemon --stacktrace
 
       - name: Screenshot check (report only)
@@ -95,6 +95,14 @@ jobs:
           fi
           echo "Found APK at: $APK_PATH"
           cp "$APK_PATH" "./yt-mini-v${{ env.VERSION_NAME }}.apk"
+          # An APK that reports an older version than its release is offered the same update forever.
+          AAPT=$(ls -d "$ANDROID_HOME"/build-tools/*/aapt | sort -V | tail -n 1)
+          BADGING=$("$AAPT" dump badging "$APK_PATH" | head -n 1)
+          echo "$BADGING"
+          if [[ "$BADGING" != *"versionCode='${VERSION_CODE}' versionName='${VERSION_NAME}'"* ]]; then
+            echo "::error::The APK does not carry version ${VERSION_NAME} (${VERSION_CODE})"
+            exit 1
+          fi
 
       - name: Enable KVM for the emulator
         run: |
@@ -142,6 +150,27 @@ jobs:
             ## yt-mini v${{ env.VERSION_NAME }}
 
             ### New in this release
+            - Undo: removing a video from Watch later, Liked videos, History or a playlist, or choosing Not interested or Don't recommend channel, can be taken back for a few seconds.
+            - Swipe left to remove videos in those lists, and drag to reorder playlists.
+            - Continue watching on Home: videos you left part way in the last three weeks, with the time left.
+            - Progress bars on thumbnails update right away.
+            - When a stream silently stops arriving, the app fetches it again by itself and continues, instead of showing a spinner.
+            - The next song or video starts sooner, and one that can't be played is skipped instead of stopping the queue.
+            - Faster start with a large library, and no freeze while the library is being saved.
+            - Fix: the saved places in videos you left part way could be lost when the app started.
+            - Fix: videos, search and Home didn't load on Android 8 to 12.
+            - Fix: an expired Google session no longer empties Liked videos, Watch later or playlists on the phone.
+            - Fix: videos you removed from History, or cleared, no longer come back at the next sync, and videos watched offline stay in it.
+            - Fix: a deleted download plays from YouTube again when opened from History, likes or a playlist.
+            - Fix: Retry continues at the same place instead of starting the video over.
+            - Fix: comment replies load again, one failed request no longer ends the Shorts feed, and a failed comment keeps its text.
+            - Fix: music started from Samples goes on with the screen off, and a short no longer keeps playing under another page.
+            - Fix: seeking right after the video changes goes to the right time, and Save, Clip and Download no longer act on the next video.
+            - Fix: downloads say what they wait for, follow the Wi-Fi only setting, and stay paused or cancelled.
+            - Fix: the TV app no longer crashes when two rows share a name, and casting isn't restarted when the player is reopened.
+            - Fix: the app now knows its exact version, so it stops offering an update you already have.
+
+            ### New in 3.1.0
             - A redesigned look for phones and tablets: tabs and the mini player share one dock, and the selected tab opens into a pill with its name.
             - Live colour: the accent, the dock and a soft glow on Home take their colour from what is playing.
             - Connected motion: the player grows out of the thumbnail or dock you tapped and folds back into it, tabs slide and keep their place, and loading fades into content.

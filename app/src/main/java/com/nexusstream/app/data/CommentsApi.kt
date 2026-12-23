@@ -144,7 +144,10 @@ object CommentsApi {
             date = props.optString("publishedTime"),
             pinned = view.has("pinnedText"),
             replyCount = replyCount.coerceAtLeast(0),
-            loadReplies = token?.let { t -> suspend { kotlin.runCatching { more(t, videoId).comments } } },
+            loadReplies = token?.let { t -> suspend {
+                // Called from the screen: the request must not run on the main thread.
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { kotlin.runCatching { more(t, videoId).comments } }
+            } },
             id = view.optString("commentId"),
             isLiked = state?.optString("likeState") == "TOOLBAR_LIKE_STATE_LIKED",
             isHearted = state?.optString("heartState") == "TOOLBAR_HEART_STATE_HEARTED",

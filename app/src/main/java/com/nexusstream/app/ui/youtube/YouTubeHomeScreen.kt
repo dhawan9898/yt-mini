@@ -123,7 +123,7 @@ import androidx.compose.foundation.clickable
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.BackHandler
-import android.widget.Toast
+import com.nexusstream.app.ui.components.Notices
 import android.net.Uri
 import android.content.Context
 import androidx.compose.ui.draw.clip
@@ -247,7 +247,7 @@ fun YouTubeHomeScreen(
             .onFailure {
                 // Keep showing the old list if a pull-to-refresh fails, but say why it didn't change.
                 if (feed !is FeedState.Data) feed = FeedState.Error(com.nexusstream.app.ui.components.FriendlyError.message(it))
-                else if (force && !quiet) Toast.makeText(homeContext, com.nexusstream.app.ui.components.FriendlyError.message(it), Toast.LENGTH_SHORT).show()
+                else if (force && !quiet) Notices.show(homeContext, com.nexusstream.app.ui.components.FriendlyError.message(it))
             }
         refreshing = false
     }
@@ -454,7 +454,8 @@ fun YouTubeHomeScreen(
                     ShortsScreen(
                         playbackService = playbackService,
                         onOpenChannel = { nav.openChannelOf(it) },
-                        bottomInset = navSpace
+                        bottomInset = navSpace,
+                        covered = pagesOpen || playerOpen
                     )
                 }
                 2 -> Box(modifier = Modifier.fillMaxSize().padding(top = plainHeader)) {
@@ -505,6 +506,7 @@ fun YouTubeHomeScreen(
                                     com.nexusstream.app.ui.components.windowWidthDp() - (if (wide) 80 else 0),
                                     com.nexusstream.app.ui.components.VIDEO_CELL_MIN_DP
                                 )
+                                val unfinished by rememberUnfinishedVideos()
                                 val gridInset = if (feedColumns > 1) 12.dp else 0.dp
                                 LazyVerticalGrid(
                                     state = listState,
@@ -536,7 +538,14 @@ fun YouTubeHomeScreen(
                                         val shortsAt = com.nexusstream.app.ui.components.roundUpToRow(SHORTS_SHELF_AFTER, feedColumns)
                                         val liveAt = com.nexusstream.app.ui.components.roundUpToRow(LIVE_SHELF_AFTER, feedColumns)
                                         val postsAt = com.nexusstream.app.ui.components.roundUpToRow(POSTS_SHELF_AFTER, feedColumns)
-                                        videoCells(0, shortsAt)
+                                        videoCells(0, feedColumns)
+                                        // Left out, not empty: an empty cell would still get the space between cells.
+                                        if (unfinished.isNotEmpty()) {
+                                            item(key = "shelf_continue", span = { GridItemSpan(maxLineSpan) }) {
+                                                ContinueWatchingShelf(unfinished, nav, onSelectVideo)
+                                            }
+                                        }
+                                        videoCells(feedColumns, shortsAt)
                                         item(key = "shelf_shorts", span = { GridItemSpan(maxLineSpan) }) { HomeShortsShelf(onOpenShorts = { selectTab(1) }) }
                                         videoCells(shortsAt, liveAt)
                                         item(key = "shelf_live", span = { GridItemSpan(maxLineSpan) }) { HomeLiveShelf(nav, onSelectVideo) }
@@ -773,7 +782,7 @@ private fun YouTab(nav: YouTubeNav, onSelectVideo: (MediaItemModel, List<MediaIt
                 val message = withContext(Dispatchers.IO) {
                     runCatching { importTakeoutFile(context, uri) }.getOrElse { "Couldn't import that file." }
                 }
-                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                Notices.show(context, message)
             }
         }
     }
@@ -908,6 +917,7 @@ private fun YouTab(nav: YouTubeNav, onSelectVideo: (MediaItemModel, List<MediaIt
                                         modifier = Modifier.fillMaxSize()
                                     )
                                 }
+                                WatchedBar(video.id, Modifier.align(Alignment.BottomStart))
                             }
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
