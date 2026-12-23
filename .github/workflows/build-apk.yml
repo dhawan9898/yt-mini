@@ -150,6 +150,9 @@ jobs:
             ## yt-mini v${{ env.VERSION_NAME }}
 
             ### New in this release
+            - Fix: on some Android 14 phones, memory use grew each time the app was closed and opened again.
+
+            ### New in 3.2.0
             - Undo: removing a video from Watch later, Liked videos, History or a playlist, or choosing Not interested or Don't recommend channel, can be taken back for a few seconds.
             - Swipe left to remove videos in those lists, and drag to reorder playlists.
             - Continue watching on Home: videos you left part way in the last three weeks, with the time left.
