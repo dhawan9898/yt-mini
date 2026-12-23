@@ -52,6 +52,9 @@ import com.nexusstream.app.data.LibraryRepository
 import com.nexusstream.app.data.watchUrl
 import com.nexusstream.app.media.PlaybackState
 import com.nexusstream.app.model.MediaItemModel
+import com.nexusstream.app.ui.LocalNav
+import com.nexusstream.app.ui.Route
+import com.nexusstream.app.ui.components.Notices
 import com.nexusstream.app.ui.components.PlayerOptionsSheet
 
 /**
@@ -75,6 +78,7 @@ fun VideoMenuSheet(
     }
     val context = LocalContext.current
     val service = LocalPlaybackService.current
+    val nav = LocalNav.current
     val saved by LibraryRepository.saved.collectAsState()
     val isSaved = saved.any { it.id == item.id }
     var showDownload by remember { mutableStateOf(false) }
@@ -109,19 +113,24 @@ fun VideoMenuSheet(
         Column(modifier = Modifier.navigationBarsPadding()) {
             MenuRow(Icons.AutoMirrored.Outlined.PlaylistPlay, "Play next in queue") {
                 service?.playNext(listOf(item), asVideo = true)
-                Toast.makeText(context, "Video will play next", Toast.LENGTH_SHORT).show()
+                Notices.show(context, "Video will play next")
                 onDismiss()
             }
             MenuRow(Icons.Outlined.AddToQueue, "Add to queue") {
                 service?.addToQueue(listOf(item), asVideo = true)
-                Toast.makeText(context, "Video added to queue", Toast.LENGTH_SHORT).show()
+                Notices.show(context, "Video added to queue")
                 onDismiss()
             }
             MenuRow(
                 icon = if (isSaved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
                 label = if (isSaved) "Remove from Watch later" else "Save to Watch later"
             ) {
-                LibraryRepository.toggleSave(item)
+                if (isSaved) {
+                    Notices.undo(context, "Removed from Watch later", LibraryRepository.removeSaved(item))
+                } else {
+                    LibraryRepository.toggleSave(item)
+                    Notices.show(context, "Saved to Watch later", "View") { nav?.open?.invoke(Route.WatchLater) }
+                }
                 onDismiss()
             }
             MenuRow(Icons.Outlined.PlaylistAdd, "Save to playlist") { showPlaylists = true }
@@ -147,11 +156,14 @@ fun VideoMenuSheet(
                 }
             }
             MenuRow(Icons.Outlined.VisibilityOff, "Not interested") {
-                LibraryRepository.hideVideo(item.id)
+                Notices.undo(context, "Video hidden", LibraryRepository.hideVideo(item.id))
                 onDismiss()
             }
             MenuRow(Icons.Outlined.Block, "Don't recommend channel") {
-                LibraryRepository.hideChannel(item.artistOrChannel, item.id)
+                Notices.undo(
+                    context, "${item.artistOrChannel} won't be recommended",
+                    LibraryRepository.hideChannel(item.artistOrChannel, item.id)
+                )
                 onDismiss()
             }
             MenuRow(Icons.Outlined.Flag, "Report") {

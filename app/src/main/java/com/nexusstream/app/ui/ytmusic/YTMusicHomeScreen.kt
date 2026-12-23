@@ -465,11 +465,7 @@ private fun SpeedDial(onPlay: (MediaItemModel, List<MediaItemModel>) -> Unit) {
                                 onClick = { onPlay(item, items) },
                                 onLongClick = {
                                     LibraryRepository.togglePin(item)
-                                    android.widget.Toast.makeText(
-                                        context,
-                                        if (pinned) "Unpinned from Speed dial" else "Pinned to Speed dial",
-                                        android.widget.Toast.LENGTH_SHORT
-                                    ).show()
+                                    com.nexusstream.app.ui.components.Notices.show(context, if (pinned) "Unpinned from Speed dial" else "Pinned to Speed dial")
                                 }
                             )
                     ) {

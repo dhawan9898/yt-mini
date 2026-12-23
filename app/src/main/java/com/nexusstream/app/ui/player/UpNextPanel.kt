@@ -3,7 +3,6 @@ package com.nexusstream.app.ui.player
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,30 +35,23 @@ import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import com.nexusstream.app.model.MediaItemModel
+import com.nexusstream.app.ui.components.rememberReorderState
+import com.nexusstream.app.ui.components.reorderHandle
+import com.nexusstream.app.ui.components.reorderRow
 import com.nexusstream.app.ui.theme.DarkPalette
-
-/** A queue row with a key that stays with the track while rows move (the queue may repeat a track). */
-private class QueueRow(val key: String, val item: MediaItemModel)
 
 /**
  * The UP NEXT tab, as in YouTube Music: the queue with the playing track highlighted, drag handles
@@ -77,19 +69,9 @@ fun UpNextPanel(
     onAutoplayChange: (Boolean) -> Unit,
     onStartRadio: () -> Unit
 ) {
-    // Local copy the drag reorders live; the service gets one move when the drag ends.
-    val rows = remember(queue) {
-        val seen = HashMap<String, Int>()
-        queue.map { q ->
-            val n = (seen[q.id] ?: 0) + 1
-            seen[q.id] = n
-            QueueRow("${q.id}#$n", q)
-        }.toMutableStateList()
-    }
     val listState = rememberLazyListState()
-    var draggingKey by remember { mutableStateOf<String?>(null) }
-    var dragStartIndex by remember { mutableStateOf(-1) }
-    var dragOffset by remember { mutableFloatStateOf(0f) }
+    val order = rememberReorderState(queue, listState, onMove)
+    val rows = order.rows
     val playingKey = remember(rows, currentIndex) { rows.getOrNull(currentIndex)?.key }
     val playingRow = rows.indexOfFirst { it.key == playingKey }
     val headerCount = 1
@@ -109,8 +91,6 @@ fun UpNextPanel(
         }
         itemsIndexed(rows, key = { _, row -> row.key }) { index, row ->
             val isCurrent = row.key == playingKey
-            val isDragging = row.key == draggingKey
-            val currentIndexState by rememberUpdatedState(index)
             QueueItemRow(
                 item = row.item,
                 isCurrent = isCurrent,
@@ -123,50 +103,8 @@ fun UpNextPanel(
                         onRemove(at)
                     }
                 },
-                dragHandle = Modifier.pointerInput(row.key) {
-                    detectVerticalDragGestures(
-                        onDragStart = {
-                            draggingKey = row.key
-                            dragStartIndex = currentIndexState
-                            dragOffset = 0f
-                        },
-                        onDragEnd = {
-                            val to = rows.indexOfFirst { it.key == row.key }
-                            if (dragStartIndex >= 0 && to >= 0 && to != dragStartIndex) onMove(dragStartIndex, to)
-                            draggingKey = null
-                            dragOffset = 0f
-                        },
-                        onDragCancel = {
-                            draggingKey = null
-                            dragOffset = 0f
-                        },
-                        onVerticalDrag = { change, amount ->
-                            change.consume()
-                            dragOffset += amount
-                            // Swap with the neighbour once the row has moved past half of it.
-                            val info = listState.layoutInfo.visibleItemsInfo
-                            val self = info.firstOrNull { it.key == row.key } ?: return@detectVerticalDragGestures
-                            val center = self.offset + dragOffset + self.size / 2f
-                            val target = info.firstOrNull {
-                                it.key != row.key && it.key != "header" &&
-                                    center > it.offset && center < it.offset + it.size
-                            } ?: return@detectVerticalDragGestures
-                            val from = rows.indexOfFirst { it.key == row.key }
-                            val to = rows.indexOfFirst { it.key == target.key }
-                            if (from >= 0 && to >= 0) {
-                                rows.add(to, rows.removeAt(from))
-                                dragOffset += (self.offset - target.offset).toFloat()
-                            }
-                        }
-                    )
-                },
-                modifier = Modifier
-                    .then(if (isDragging) Modifier else Modifier.animateItem())
-                    .zIndex(if (isDragging) 1f else 0f)
-                    .graphicsLayer {
-                        translationY = if (isDragging) dragOffset else 0f
-                        shadowElevation = if (isDragging) 12f else 0f
-                    }
+                dragHandle = Modifier.reorderHandle(order, row.key),
+                modifier = Modifier.reorderRow(this, order, row.key)
             )
         }
     }

@@ -3,7 +3,7 @@ package com.nexusstream.app.ui.youtube
 import com.nexusstream.app.ui.theme.glassTile
 import com.nexusstream.app.ui.theme.GlassButton as Button
 import android.content.Context
-import android.widget.Toast
+import com.nexusstream.app.ui.components.Notices
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -117,7 +117,7 @@ internal fun SubscriptionsTab(
         // A list already on screen (the saved one from last time) stays when the refresh fails.
         if (result.isSuccess || feed !is FeedState.Data) feed = result.toFeedState()
         else if (refreshing) result.exceptionOrNull()?.let {
-            android.widget.Toast.makeText(subsContext, com.nexusstream.app.ui.components.FriendlyError.message(it), android.widget.Toast.LENGTH_SHORT).show()
+            Notices.show(subsContext, com.nexusstream.app.ui.components.FriendlyError.message(it))
         }
         refreshing = false
     }
@@ -287,9 +287,9 @@ private fun SubscriptionsDiscoveryView(nav: YouTubeNav) {
                     val imported = TakeoutParsing.parseSubscriptionsCsv(text)
                     if (imported.isNotEmpty()) {
                         val count = LibraryRepository.importSubscriptions(imported)
-                        Toast.makeText(context, "Imported $count subscriptions!", Toast.LENGTH_LONG).show()
+                        Notices.show(context, "Imported $count subscriptions!")
                     } else {
-                        Toast.makeText(context, "No subscriptions found in that file.", Toast.LENGTH_SHORT).show()
+                        Notices.show(context, "No subscriptions found in that file.")
                     }
                 }
             }
