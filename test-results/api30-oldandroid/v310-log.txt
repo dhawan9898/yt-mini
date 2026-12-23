@@ -1,0 +1,55 @@
+12-23 10:54:41.267 W/nexusstream.ap( 6281): Unexpected CPU variant for X86 using defaults: x86_64
+12-23 10:54:41.346 W/nexusstream.ap( 6281): Accessing hidden method Landroid/view/View;->setScrollCaptureHint(I)V (blacklist, linking, denied)
+12-23 10:54:41.571 W/nexusstream.ap( 6281): Class androidx.compose.runtime.snapshots.SnapshotStateList failed lock verification and will run slower.
+12-23 10:54:41.571 W/nexusstream.ap( 6281): Common causes for lock verification issues are non-optimized dex code
+12-23 10:54:41.571 W/nexusstream.ap( 6281): and incorrect proguard optimizations.
+12-23 10:54:41.586 W/nexusstream.ap( 6281): Class androidx.compose.runtime.snapshots.SnapshotStateMap failed lock verification and will run slower.
+12-23 10:54:41.763 W/nexusstream.ap( 6281): Accessing hidden method Landroid/view/ScrollCaptureTarget;-><init>(Landroid/view/View;Landroid/graphics/Rect;Landroid/graphics/Point;Landroid/view/ScrollCaptureCallback;)V (blacklist, linking, denied)
+12-23 10:54:41.763 W/nexusstream.ap( 6281): Accessing hidden method Landroid/view/ScrollCaptureSession;->getSurface()Landroid/view/Surface; (blacklist, linking, denied)
+12-23 10:54:41.764 W/nexusstream.ap( 6281): Accessing hidden method Landroid/graphics/Canvas;->drawPatch(Landroid/graphics/NinePatch;Landroid/graphics/Rect;Landroid/graphics/Paint;)V (greylist-max-o, linking, denied)
+12-23 10:54:41.764 W/nexusstream.ap( 6281): Accessing hidden method Landroid/graphics/Canvas;->drawPatch(Landroid/graphics/NinePatch;Landroid/graphics/RectF;Landroid/graphics/Paint;)V (greylist-max-o, linking, denied)
+12-23 10:54:41.764 W/nexusstream.ap( 6281): Accessing hidden method Landroid/view/ScrollCaptureTarget;->setScrollBounds(Landroid/graphics/Rect;)V (blacklist, linking, denied)
+12-23 10:55:13.049 W/nexusstream.ap( 6281): Unsupported class loader
+12-23 10:55:13.056 W/nexusstream.ap( 6281): Unsupported class loader
+12-23 10:55:13.177 W/GoogleApiManager( 6281): com.google.android.gms.cast.internal.zzo could not execute call because it requires feature (integer_to_integer_map, 1).
+12-23 10:55:14.111 W/Gralloc4( 6281): allocator 3.x is not supported
+12-23 10:55:14.331 W/OpenGLRenderer( 6281): Unable to draw content from GPU into the provided bitmap
+12-23 10:55:15.054 E/MediaPlaybackService( 6281): Stream resolution failed for aqz-KE-bpKQ: No static method decode(Ljava/lang/String;Ljava/nio/charset/Charset;)Ljava/lang/String; in class Ljava/net/URLDecoder; or its super classes (declaration of 'java.net.URLDecoder' appears in /apex/com.android.art/javalib/core-oj.jar)
+12-23 10:55:15.054 E/MediaPlaybackService( 6281): java.lang.NoSuchMethodError: No static method decode(Ljava/lang/String;Ljava/nio/charset/Charset;)Ljava/lang/String; in class Ljava/net/URLDecoder; or its super classes (declaration of 'java.net.URLDecoder' appears in /apex/com.android.art/javalib/core-oj.jar)
+12-23 10:55:15.054 E/MediaPlaybackService( 6281): 	at coil.fetch.ContentUriFetcher$$ExternalSyntheticApiModelOutline0.m$1(D8$$SyntheticClass:0)
+12-23 10:55:15.054 E/MediaPlaybackService( 6281): 	at org.schabi.newpipe.extractor.utils.Utils.decodeUrlUtf8(Utils.java:46)
+12-23 10:55:15.054 E/MediaPlaybackService( 6281): 	at org.schabi.newpipe.extractor.utils.Utils.getQueryValue(Utils.java:163)
+12-23 10:55:15.054 E/MediaPlaybackService( 6281): 	at org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubePlaylistLinkHandlerFactory.getId(YoutubePlaylistLinkHandlerFactory.java:48)
+12-23 10:55:15.054 E/MediaPlaybackService( 6281): 	at org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubePlaylistLinkHandlerFactory.onAcceptUrl(YoutubePlaylistLinkHandlerFactory.java:69)
+12-23 10:55:15.054 E/MediaPlaybackService( 6281): 	at org.schabi.newpipe.extractor.linkhandler.LinkHandlerFactory.acceptUrl(LinkHandlerFactory.java:105)
+12-23 10:55:15.054 E/MediaPlaybackService( 6281): 	at org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeStreamLinkHandlerFactory.getId(YoutubeStreamLinkHandlerFactory.java:135)
+12-23 10:55:15.054 E/MediaPlaybackService( 6281): 	at org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeStreamLinkHandlerFactory.onAcceptUrl(YoutubeStreamLinkHandlerFactory.java:222)
+12-23 10:55:15.054 E/MediaPlaybackService( 6281): 	at org.schabi.newpipe.extractor.linkhandler.LinkHandlerFactory.acceptUrl(LinkHandlerFactory.java:105)
+12-23 10:55:15.054 E/MediaPlaybackService( 6281): 	at org.schabi.newpipe.extractor.linkhandler.LinkHandlerFactory.fromUrl(LinkHandlerFactory.java:79)
+12-23 10:55:15.054 E/MediaPlaybackService( 6281): 	at org.schabi.newpipe.extractor.linkhandler.LinkHandlerFactory.fromUrl(LinkHandlerFactory.java:63)
+12-23 10:55:15.054 E/MediaPlaybackService( 6281): 	at org.schabi.newpipe.extractor.StreamingService.getStreamExtractor(StreamingService.java:303)
+12-23 10:55:15.054 E/MediaPlaybackService( 6281): 	at org.schabi.newpipe.extractor.stream.StreamInfo.getInfo(StreamInfo.java:89)
+12-23 10:55:15.054 E/MediaPlaybackService( 6281): 	at com.nexusstream.app.data.YouTubeRepository.streamInfo(YouTubeRepository.kt:268)
+12-23 10:55:15.054 E/MediaPlaybackService( 6281): 	at com.nexusstream.app.data.YouTubeRepository.fetchStream(YouTubeRepository.kt:1232)
+12-23 10:55:15.054 E/MediaPlaybackService( 6281): 	at com.nexusstream.app.data.YouTubeRepository.access$fetchStream(YouTubeRepository.kt:117)
+12-23 10:55:15.054 E/MediaPlaybackService( 6281): 	at com.nexusstream.app.data.YouTubeRepository$resolveStream$2.invokeSuspend(YouTubeRepository.kt:1227)
+12-23 10:55:15.054 E/MediaPlaybackService( 6281): 	at com.nexusstream.app.data.YouTubeRepository$resolveStream$2.invoke(Unknown Source:8)
+12-23 10:55:15.054 E/MediaPlaybackService( 6281): 	at com.nexusstream.app.data.YouTubeRepository$resolveStream$2.invoke(Unknown Source:2)
+12-23 10:55:15.054 E/MediaPlaybackService( 6281): 	at com.nexusstream.app.data.YouTubeRepository$io$2.invokeSuspend(YouTubeRepository.kt:1659)
+12-23 10:55:15.054 E/MediaPlaybackService( 6281): 	at kotlin.coroutines.jvm.internal.BaseContinuationImpl.resumeWith(ContinuationImpl.kt:33)
+12-23 10:55:15.054 E/MediaPlaybackService( 6281): 	at kotlinx.coroutines.DispatchedTask.run(DispatchedTask.kt:104)
+12-23 10:55:15.054 E/MediaPlaybackService( 6281): 	at kotlinx.coroutines.internal.LimitedDispatcher$Worker.run(LimitedDispatcher.kt:111)
+12-23 10:55:15.054 E/MediaPlaybackService( 6281): 	at kotlinx.coroutines.scheduling.TaskImpl.run(Tasks.kt:99)
+12-23 10:55:15.054 E/MediaPlaybackService( 6281): 	at kotlinx.coroutines.scheduling.CoroutineScheduler.runSafely(CoroutineScheduler.kt:584)
+12-23 10:55:15.054 E/MediaPlaybackService( 6281): 	at kotlinx.coroutines.scheduling.CoroutineScheduler$Worker.executeTask(CoroutineScheduler.kt:811)
+12-23 10:55:15.054 E/MediaPlaybackService( 6281): 	at kotlinx.coroutines.scheduling.CoroutineScheduler$Worker.runWorker(CoroutineScheduler.kt:715)
+12-23 10:55:15.054 E/MediaPlaybackService( 6281): 	at kotlinx.coroutines.scheduling.CoroutineScheduler$Worker.run(CoroutineScheduler.kt:702)
+12-23 10:55:18.379 W/OpenGLRenderer( 6281): Unable to draw content from GPU into the provided bitmap
+12-23 10:55:22.383 W/OpenGLRenderer( 6281): Unable to draw content from GPU into the provided bitmap
+12-23 10:55:26.384 W/OpenGLRenderer( 6281): Unable to draw content from GPU into the provided bitmap
+12-23 10:55:30.386 W/OpenGLRenderer( 6281): Unable to draw content from GPU into the provided bitmap
+12-23 10:55:34.387 W/OpenGLRenderer( 6281): Unable to draw content from GPU into the provided bitmap
+12-23 10:55:38.388 W/OpenGLRenderer( 6281): Unable to draw content from GPU into the provided bitmap
+12-23 10:55:42.389 W/OpenGLRenderer( 6281): Unable to draw content from GPU into the provided bitmap
+12-23 10:55:15.054 E/MediaPlaybackService( 6281): Stream resolution failed for aqz-KE-bpKQ: No static method decode(Ljava/lang/String;Ljava/nio/charset/Charset;)Ljava/lang/String; in class Ljava/net/URLDecoder; or its super classes (declaration of 'java.net.URLDecoder' appears in /apex/com.android.art/javalib/core-oj.jar)
+12-23 10:55:15.054 E/MediaPlaybackService( 6281): java.lang.NoSuchMethodError: No static method decode(Ljava/lang/String;Ljava/nio/charset/Charset;)Ljava/lang/String; in class Ljava/net/URLDecoder; or its super classes (declaration of 'java.net.URLDecoder' appears in /apex/com.android.art/javalib/core-oj.jar)
