@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.material.icons.Icons
@@ -76,7 +77,9 @@ class MiniPlayerHooks(
     /** Set while a video plays: pages then show the floating picture-in-picture window, as the home screen does. */
     val floating: FloatingHooks? = null,
     /** A video minimised into the docked bar (floating window off): the bar shows its live picture. */
-    val videoPlayer: androidx.media3.common.Player? = null
+    val videoPlayer: androidx.media3.common.Player? = null,
+    /** For the progress line on the bar. */
+    val service: MediaPlaybackService? = null
 )
 
 /** The floating window reads the player state itself, so pages never recompose on position ticks. */
@@ -158,21 +161,27 @@ fun PageScaffold(
         Box(modifier = barModifier.fillMaxWidth().navigationBarsPadding()) {
             AnimatedVisibility(
                 visible = playing != null,
+                modifier = Modifier.align(Alignment.Center),
                 enter = slideInVertically(GlassMotion.smooth()) { it } + fadeIn(),
                 exit = slideOutVertically(GlassMotion.smooth()) { it } + fadeOut()
             ) {
                 val item = shownItem
                 if (item != null) {
-                    OriginalMiniPlayer(
-                        item = item,
-                        isPlaying = miniPlayer.isPlaying,
-                        onExpand = miniPlayer.onExpand,
-                        onTogglePlay = miniPlayer.onTogglePlay,
-                        onClose = miniPlayer.onClose,
-                        backdrop = backdrop,
-                        videoPlayer = miniPlayer.videoPlayer,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
-                    )
+                    Box(
+                        Modifier.widthIn(max = 560.dp)
+                            .padding(start = DOCK_INSET, end = DOCK_INSET, top = 8.dp, bottom = DOCK_INSET)
+                    ) {
+                        OriginalMiniPlayer(
+                            item = item,
+                            isPlaying = miniPlayer.isPlaying,
+                            onExpand = miniPlayer.onExpand,
+                            onTogglePlay = miniPlayer.onTogglePlay,
+                            onClose = miniPlayer.onClose,
+                            backdrop = backdrop,
+                            videoPlayer = miniPlayer.videoPlayer
+                        )
+                        PlaybackLine(miniPlayer.service, Modifier.align(Alignment.BottomCenter).padding(horizontal = 24.dp))
+                    }
                 }
             }
         }
@@ -235,6 +244,7 @@ private fun PageTitle(title: String, modifier: Modifier = Modifier) {
             text = text,
             fontSize = 18.sp,
             fontWeight = FontWeight.SemiBold,
+            fontFamily = com.nexusstream.app.ui.theme.DisplayFamily,
             color = OriginalColors.TextPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis

@@ -174,7 +174,7 @@ private fun PlaylistHeader(page: PlaylistPage, onPlayAll: () -> Unit, onShuffle:
             }
         }
         Spacer(modifier = Modifier.size(12.dp))
-        Text(page.title, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = OriginalColors.TextPrimary)
+        Text(page.title, fontSize = 22.sp, fontWeight = FontWeight.Bold, fontFamily = com.nexusstream.app.ui.theme.DisplayFamily, color = OriginalColors.TextPrimary)
         Spacer(modifier = Modifier.size(4.dp))
         Text(
             text = listOf(page.owner, if (page.videoCount > 0) "${page.videoCount} videos" else "")

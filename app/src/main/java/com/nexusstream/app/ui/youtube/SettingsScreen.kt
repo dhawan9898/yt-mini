@@ -30,6 +30,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.shape.RoundedCornerShape
+import com.nexusstream.app.ui.theme.glassTile
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -152,11 +155,11 @@ fun SettingsScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
     val storageBytes = remember(downloads, pending) { DownloadRepository.totalBytesOnDisk(context) }
 
     PageScaffold(title = "Settings", onBack = nav.back, miniPlayer = miniPlayer) {
-        LazyColumn(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             // ---- Appearance ----
             item(key = "h_appearance") { SettingsHeader("Appearance") }
             item(key = "theme") {
-                OriginalFilterChips(
+                SettingsChips(
                     labels = ThemeMode.entries.map { themeLabel(it) },
                     selected = themeLabel(theme),
                     onSelect = { label -> AppSettings.setThemeMode(ThemeMode.entries.first { themeLabel(it) == label }) },
@@ -172,7 +175,7 @@ fun SettingsScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
                 val clearGlass by AppSettings.clearGlass.collectAsState()
                 SwitchRow(
                     "Clear liquid glass",
-                    "On: see-through glass bars, tiles and sheets with a bright edge. Off: opaque frosted glass, calmer and easier to read",
+                    "On: bars and sheets let the colours behind them through. Off: nearly solid, calmer and easier to read",
                     clearGlass
                 ) { AppSettings.setClearGlass(it) }
             }
@@ -200,7 +203,7 @@ fun SettingsScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
             item(key = "h_playback") { SettingsHeader("Playback") }
             item(key = "quality_label") { SettingsHint("Video quality on Wi-Fi (Auto adapts to the connection; a quality is the most it will use)") }
             item(key = "quality") {
-                OriginalFilterChips(
+                SettingsChips(
                     labels = QUALITY_OPTIONS.map { it.first },
                     selected = QUALITY_OPTIONS.firstOrNull { it.second == defaultHeight }?.first ?: "Auto",
                     onSelect = { label -> AppSettings.setDefaultVideoHeight(QUALITY_OPTIONS.first { it.first == label }.second) },
@@ -209,7 +212,7 @@ fun SettingsScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
             }
             item(key = "mobile_quality_label") { SettingsHint("Video quality on mobile data") }
             item(key = "mobile_quality") {
-                OriginalFilterChips(
+                SettingsChips(
                     labels = QUALITY_OPTIONS.map { it.first },
                     selected = QUALITY_OPTIONS.firstOrNull { it.second == mobileHeight }?.first ?: "Auto",
                     onSelect = { label -> AppSettings.setMobileVideoHeight(QUALITY_OPTIONS.first { it.first == label }.second) },
@@ -228,7 +231,7 @@ fun SettingsScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
             item(key = "seek") {
                 val seek by AppSettings.doubleTapSeekSec.collectAsState()
                 val options = listOf(5, 10, 15, 20, 30, 60)
-                OriginalFilterChips(
+                SettingsChips(
                     labels = options.map { "$it seconds" },
                     selected = "$seek seconds",
                     onSelect = { label -> AppSettings.setDoubleTapSeekSec(label.substringBefore(' ').toInt()) },
@@ -239,7 +242,7 @@ fun SettingsScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
             item(key = "caption_size") {
                 val scale by AppSettings.captionScale.collectAsState()
                 val options = listOf("Small" to 0.75f, "Normal" to 1f, "Large" to 1.5f, "Huge" to 2f)
-                OriginalFilterChips(
+                SettingsChips(
                     labels = options.map { it.first },
                     selected = options.minByOrNull { kotlin.math.abs(it.second - scale) }?.first ?: "Normal",
                     onSelect = { label -> AppSettings.setCaptionScale(options.first { it.first == label }.second) },
@@ -250,7 +253,7 @@ fun SettingsScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
             item(key = "caption_bg") {
                 val bg by AppSettings.captionBackground.collectAsState()
                 val options = listOf("None", "Translucent", "Opaque")
-                OriginalFilterChips(
+                SettingsChips(
                     labels = options,
                     selected = options[bg.coerceIn(0, 2)],
                     onSelect = { label -> AppSettings.setCaptionBackground(options.indexOf(label)) },
@@ -261,7 +264,7 @@ fun SettingsScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
             item(key = "smart") {
                 val smart by AppSettings.smartDownloads.collectAsState()
                 val options = listOf("Off" to 0, "10 songs" to 10, "25 songs" to 25, "50 songs" to 50)
-                OriginalFilterChips(
+                SettingsChips(
                     labels = options.map { it.first },
                     selected = options.firstOrNull { it.second == smart }?.first ?: "Off",
                     onSelect = { label -> AppSettings.setSmartDownloads(options.first { it.first == label }.second) },
@@ -321,7 +324,7 @@ fun SettingsScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
                 SettingsHint("Changes what trending and search results you see. Pull down on Home to refresh.")
             }
             item(key = "region") {
-                OriginalFilterChips(
+                SettingsChips(
                     labels = ContentRegions.countries.map { it.second },
                     selected = ContentRegions.nameOf(country),
                     onSelect = { label ->
@@ -424,7 +427,7 @@ fun SettingsScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
             item(key = "language_label") { SettingsHint("App language (YouTube content and system text; the app's own labels stay in English)") }
             item(key = "language") {
                 val lang by AppSettings.appLanguage.collectAsState()
-                OriginalFilterChips(
+                SettingsChips(
                     labels = ContentRegions.appLanguages.map { it.second },
                     selected = ContentRegions.appLanguages.firstOrNull { it.first == lang }?.second ?: "Device language",
                     onSelect = { label -> AppSettings.setAppLanguage(ContentRegions.appLanguages.first { it.second == label }.first) },
@@ -678,10 +681,11 @@ fun SettingsScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
 private fun SettingsHeader(text: String) {
     Text(
         text = text,
-        fontSize = 14.sp,
-        fontWeight = FontWeight.Bold,
-        color = OriginalColors.TextSecondary,
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 6.dp)
+        fontSize = 18.sp,
+        fontWeight = FontWeight.SemiBold,
+        fontFamily = com.nexusstream.app.ui.theme.DisplayFamily,
+        color = OriginalColors.TextPrimary,
+        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 26.dp, bottom = 10.dp)
     )
 }
 
@@ -691,8 +695,21 @@ private fun SettingsHint(text: String) {
         text = text,
         fontSize = 12.sp,
         color = OriginalColors.TextSecondary,
-        modifier = Modifier.padding(horizontal = 16.dp)
+        lineHeight = 17.sp,
+        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp)
     )
+}
+
+/** One setting as its own tile, a hair apart from its neighbours. */
+@Composable
+private fun Modifier.settingTile(): Modifier = this
+    .padding(horizontal = 12.dp, vertical = 2.dp)
+    .glassTile(RoundedCornerShape(18.dp))
+
+/** A choice of a few values. */
+@Composable
+private fun SettingsChips(labels: List<String>, selected: String, onSelect: (String) -> Unit, unselectedColor: Color) {
+    OriginalFilterChips(labels = labels, selected = selected, onSelect = onSelect, unselectedColor = unselectedColor)
 }
 
 @Composable
@@ -700,8 +717,9 @@ private fun SwitchRow(title: String, subtitle: String, checked: Boolean, onChang
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .settingTile()
             .toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
@@ -718,6 +736,7 @@ private fun ActionRow(title: String, subtitle: String?, onClick: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .settingTile()
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {

@@ -157,7 +157,7 @@ private fun ShelfTitle(section: YTMusicApi.Section, onMore: (() -> Unit)?) {
             }
             if (section.title.isNotBlank()) {
                 Text(
-                    section.title, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = OriginalColors.TextPrimary,
+                    section.title, fontSize = 22.sp, fontWeight = FontWeight.Bold, fontFamily = com.nexusstream.app.ui.theme.DisplayFamily, color = OriginalColors.TextPrimary,
                     maxLines = 2, overflow = TextOverflow.Ellipsis
                 )
             }

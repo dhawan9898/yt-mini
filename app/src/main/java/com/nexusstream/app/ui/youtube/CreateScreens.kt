@@ -239,7 +239,7 @@ fun TimeWatchedScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
         val max = days.maxOf { it.second }.coerceAtLeast(1L)
         Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
             Text("Daily average", fontSize = 14.sp, color = OriginalColors.TextSecondary)
-            Text(formatWatchTime(total / days.size), fontSize = 28.sp, fontWeight = FontWeight.Bold, color = OriginalColors.TextPrimary)
+            Text(formatWatchTime(total / days.size), fontSize = 28.sp, fontWeight = FontWeight.Bold, fontFamily = com.nexusstream.app.ui.theme.DisplayFamily, color = OriginalColors.TextPrimary)
             Text("Last 7 days: ${formatWatchTime(total)}", fontSize = 13.sp, color = OriginalColors.TextSecondary)
             Spacer(Modifier.height(24.dp))
             Row(

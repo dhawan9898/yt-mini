@@ -369,13 +369,14 @@ fun VideoWatchScreen(
     val followPage: (Float, Boolean) -> Unit = { total, released ->
         dragScope.launch {
             if (!released) pageDrag.snapTo(if (total >= 0f) total else total * 0.25f)
-            else if (total < swipeThreshold) pageDrag.animateTo(0f, spring(dampingRatio = 0.62f, stiffness = 420f))
+            // Past the threshold too: the player folds away from wherever the finger left it.
+            else pageDrag.animateTo(0f, spring(dampingRatio = 0.86f, stiffness = 420f))
         }
     }
     val followFullscreen: (Float, Boolean) -> Unit = { total, released ->
         dragScope.launch {
             if (!released) fullscreenDrag.snapTo(total.coerceAtLeast(0f))
-            else if (total < swipeThreshold) fullscreenDrag.animateTo(0f, spring(dampingRatio = 0.62f, stiffness = 420f))
+            else if (total < swipeThreshold) fullscreenDrag.animateTo(0f, spring(dampingRatio = 0.86f, stiffness = 420f))
         }
     }
 
@@ -569,8 +570,8 @@ fun VideoWatchScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .glassTile(RoundedCornerShape(14.dp))
+                            .clip(RoundedCornerShape(20.dp))
+                            .glassTile(RoundedCornerShape(20.dp))
                             .clickable { showChapters = true }
                             .padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -601,8 +602,8 @@ fun VideoWatchScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .glassTile(RoundedCornerShape(14.dp))
+                            .clip(RoundedCornerShape(20.dp))
+                            .glassTile(RoundedCornerShape(20.dp))
                             .clickable { showChat = true }
                             .padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -619,8 +620,8 @@ fun VideoWatchScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .glassTile(RoundedCornerShape(14.dp))
+                            .clip(RoundedCornerShape(20.dp))
+                            .glassTile(RoundedCornerShape(20.dp))
                             .clickable {
                                 val ids = listOf(mediaItem.id) + playbackState.queue.drop(playbackState.queueIndex + 1).map { it.id }.filter { it != mediaItem.id }
                                 val at = playbackService.position.value.positionMs / 1000
@@ -646,8 +647,8 @@ fun VideoWatchScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .glassTile(RoundedCornerShape(14.dp))
+                            .clip(RoundedCornerShape(20.dp))
+                            .glassTile(RoundedCornerShape(20.dp))
                             .clickable { showTranscript = true }
                             .padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -860,8 +861,8 @@ fun VideoWatchScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .glassTile(RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(20.dp))
+                        .glassTile(RoundedCornerShape(20.dp))
                         .clickable { showComments = true }
                         .padding(14.dp)
                 ) {
@@ -894,7 +895,7 @@ fun VideoWatchScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        comments is FeedState.Loading -> Text("Loading comments...", fontSize = 14.sp, color = OriginalColors.TextSecondary)
+                        comments is FeedState.Loading -> com.nexusstream.app.ui.components.LineSkeleton()
                         comments is FeedState.Error -> Text("Comments unavailable", fontSize = 14.sp, color = OriginalColors.TextSecondary)
                         else -> Text("No comments yet", fontSize = 14.sp, color = OriginalColors.TextSecondary)
                     }
@@ -956,6 +957,7 @@ fun VideoWatchScreen(
                             text = "Comments",
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold,
+                            fontFamily = com.nexusstream.app.ui.theme.DisplayFamily,
                             color = OriginalColors.TextPrimary,
                             modifier = Modifier.weight(1f).padding(start = 16.dp, top = 8.dp, bottom = 8.dp)
                         )
@@ -1079,6 +1081,7 @@ fun VideoWatchScreen(
                         text = "Chapters",
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
+                        fontFamily = com.nexusstream.app.ui.theme.DisplayFamily,
                         color = OriginalColors.TextPrimary,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                     )
@@ -1140,6 +1143,7 @@ fun VideoWatchScreen(
                     text = "Comments",
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
+                    fontFamily = com.nexusstream.app.ui.theme.DisplayFamily,
                     color = OriginalColors.TextPrimary,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                 )

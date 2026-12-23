@@ -51,9 +51,9 @@ import com.nexusstream.app.ui.components.FLOATING_INSET
 import com.nexusstream.app.ui.components.FloatingBarShape
 import com.nexusstream.app.ui.components.FloatingSheetShape
 import com.nexusstream.app.ui.components.floatingSheet
-import com.nexusstream.app.ui.components.GlassNavBar
+import com.nexusstream.app.ui.components.AppDock
+import com.nexusstream.app.ui.components.DockPlayer
 import com.nexusstream.app.ui.components.OriginalColors
-import com.nexusstream.app.ui.components.OriginalMiniPlayer
 import com.nexusstream.app.ui.theme.DarkPalette
 import com.nexusstream.app.ui.theme.GlassWeight
 import com.nexusstream.app.ui.theme.LightPalette
@@ -210,22 +210,12 @@ private fun HomeScene() {
                 }
             }
         }
-        Column(modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp)) {
-            OriginalMiniPlayer(
-                item = nowPlaying,
-                isPlaying = true,
-                onExpand = {},
-                onTogglePlay = {},
-                onClose = {},
-                backdrop = backdrop,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-            )
-            GlassNavBar(
-                entries = navEntries, selectedIndex = 0, onSelect = {}, backdrop = backdrop,
-                // As in the app: inset from the sides and lifted off the bottom edge.
-                modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 10.dp)
-            )
-        }
+        AppDock(
+            entries = navEntries, selectedIndex = 0, onSelect = {},
+            player = DockPlayer(nowPlaying, isPlaying = true, onExpand = {}, onTogglePlay = {}, onClose = {}),
+            playbackService = null, backdrop = backdrop,
+            modifier = Modifier.align(Alignment.BottomCenter)
+        )
     }
 }
 

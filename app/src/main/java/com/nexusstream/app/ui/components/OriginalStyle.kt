@@ -90,11 +90,10 @@ object OriginalColors {
     /** Sheets and dialogs: frosted glass where the window behind can be blurred, solid otherwise. */
     val Sheet: Color get() = ThemeState.palette.let {
         when {
-            // Clear glass: sheets and dialogs are see-through. Where Android blurs the app behind
-            // them (Android 12+, cross-window blur on) they can be very clear; without that blur a
-            // little more body keeps their text readable over the page.
-            ThemeState.clearGlass && ThemeState.windowBlur -> it.surface.copy(alpha = if (it.isDark) 0.30f else 0.38f)
-            ThemeState.clearGlass -> it.surface.copy(alpha = if (it.isDark) 0.62f else 0.68f)
+            // Clear glass: the blurred app behind tints sheets and dialogs. Without that blur
+            // (before Android 12, or switched off) they are close to solid, so text stays readable.
+            ThemeState.clearGlass && ThemeState.windowBlur -> it.surface.copy(alpha = if (it.isDark) 0.78f else 0.84f)
+            ThemeState.clearGlass -> it.surface.copy(alpha = 0.96f)
             ThemeState.windowBlur -> it.surface.copy(alpha = if (it.isDark) 0.90f else 0.92f)
             else -> it.surface
         }
@@ -104,8 +103,8 @@ object OriginalColors {
     val TextSecondary: Color get() = ThemeState.palette.textSecondary
     /** Text colour for use on a TextPrimary-coloured filled button. */
     val OnInverse: Color get() = ThemeState.palette.onInverse
-    /** The one accent colour: links, "new" dots, dialog actions. */
-    val Accent: Color get() = ThemeState.palette.accent
+    /** The one accent colour (links, "new" dots, dialog actions): the colour of what is playing. */
+    val Accent: Color get() = com.nexusstream.app.ui.theme.LiveTint.readable
     /** Errors. */
     val Danger: Color get() = ThemeState.palette.danger
     /** Brand red: logos, progress, live badges. */
@@ -136,8 +135,8 @@ fun OriginalFilterChips(
             item {
                 Box(
                     modifier = Modifier
-                        .size(32.dp)
-                        .glassTile(RoundedCornerShape(10.dp))
+                        .size(36.dp)
+                        .glassTile(RoundedCornerShape(12.dp))
                         .clickable(onClick = onLeadingClick),
                     contentAlignment = Alignment.Center
                 ) {
@@ -160,16 +159,16 @@ fun OriginalFilterChips(
             )
             Box(
                 modifier = Modifier
-                    .heightIn(min = 32.dp)
+                    .heightIn(min = 36.dp)
                     .bouncyClickable(pressedScale = 0.94f) {
                         if (!isSelected) view.selectionTick()
                         onSelect(label)
                     }
                     .glassTile(
-                        RoundedCornerShape(10.dp),
+                        RoundedCornerShape(12.dp),
                         fill = if (selectedness > 0.02f) OriginalColors.TextPrimary.copy(alpha = selectedness) else null
                     )
-                    .padding(horizontal = 12.dp),
+                    .padding(horizontal = 14.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
@@ -198,21 +197,29 @@ fun OriginalMiniPlayer(
     onClose: (() -> Unit)? = null,
     backdrop: HazeState? = null,
     /** A video playing minimised: its live picture replaces the artwork (16:9), as in YouTube's mini player. */
-    videoPlayer: androidx.media3.common.Player? = null
+    videoPlayer: androidx.media3.common.Player? = null,
+    /** Part of the dock, which draws the glass itself. */
+    embedded: Boolean = false
 ) {
-    val currentOnExpand by rememberUpdatedState(onExpand)
+    // The player grows out of this bar, wherever it is.
+    val expand = {
+        PlayerOrigin.set(PlayerOrigin.rest)
+        onExpand()
+    }
+    val currentOnExpand by rememberUpdatedState(expand)
     val currentOnClose by rememberUpdatedState(onClose)
     var dragX by remember { mutableFloatStateOf(0f) }
     var dragY by remember { mutableFloatStateOf(0f) }
     var dragging by remember { mutableStateOf(false) }
     val shownX by animateFloatAsState(if (dragging) dragX else 0f, if (dragging) snap<Float>() else GlassMotion.bouncy<Float>(), label = "MiniDragX")
     val shownY by animateFloatAsState(if (dragging) dragY else 0f, if (dragging) snap<Float>() else GlassMotion.bouncy<Float>(), label = "MiniDragY")
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(24.dp)
     val interaction = remember { MutableInteractionSource() }
 
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .playerRestsHere()
             .graphicsLayer {
                 translationX = shownX
                 // Rubber band: an upward pull moves it a little, hinting that it expands.
@@ -220,7 +227,7 @@ fun OriginalMiniPlayer(
                 alpha = 1f - (abs(shownX) / (size.width.coerceAtLeast(1f))).coerceIn(0f, 0.6f)
             }
             .pressScale(interaction, 0.98f)
-            .liquidGlass(shape, backdrop, GlassWeight.Bar, elevation = 10.dp)
+            .then(if (embedded) Modifier else Modifier.liquidGlass(shape, backdrop, GlassWeight.Bar, elevation = 10.dp))
             .pointerInput(Unit) {
                 detectDragGestures(
                     onDragStart = { dragging = true },
@@ -247,19 +254,19 @@ fun OriginalMiniPlayer(
                     dragY += amount.y
                 }
             }
-            .clickable(interactionSource = interaction, indication = null, onClick = onExpand)
+            .clickable(interactionSource = interaction, indication = null, onClickLabel = "Open player", onClick = expand)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(60.dp)
-                .padding(start = 10.dp, end = 6.dp),
+                .padding(start = 12.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
                     .then(if (videoPlayer != null) Modifier.size(width = 76.dp, height = 43.dp) else Modifier.size(42.dp))
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(12.dp))
                     .background(item.dominantColor)
             ) {
                 if (videoPlayer != null) {
@@ -345,56 +352,6 @@ data class BottomNavEntry(
 )
 
 /**
- * Flat bottom navigation bar.
- */
-@Composable
-fun OriginalBottomNav(
-    entries: List<BottomNavEntry>,
-    selectedIndex: Int,
-    onSelect: (Int) -> Unit,
-    background: Color,
-    modifier: Modifier = Modifier
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .background(background)
-            .height(56.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        entries.forEachIndexed { index, entry ->
-            val tint = if (index == selectedIndex) OriginalColors.TextPrimary else OriginalColors.TextSecondary
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        role = Role.Tab
-                    ) { onSelect(index) },
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Icon(
-                    imageVector = if (index == selectedIndex) entry.selectedIcon else entry.icon,
-                    contentDescription = entry.label,
-                    tint = tint,
-                    modifier = Modifier.size(24.dp)
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = entry.label,
-                    fontSize = 10.sp,
-                    color = tint,
-                    fontWeight = if (index == selectedIndex) FontWeight.Medium else FontWeight.Normal
-                )
-            }
-        }
-    }
-}
-
-/**
  * Centered empty-state message for tabs with no content yet.
  */
 @Composable
@@ -413,7 +370,7 @@ fun OriginalEmptyState(
     ) {
         StateBadge(icon)
         Spacer(modifier = Modifier.height(16.dp))
-        Text(text = title, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = OriginalColors.TextPrimary, textAlign = TextAlign.Center)
+        Text(text = title, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, fontFamily = com.nexusstream.app.ui.theme.DisplayFamily, color = OriginalColors.TextPrimary, textAlign = TextAlign.Center)
         Spacer(modifier = Modifier.height(6.dp))
         Text(text = message, fontSize = 14.sp, lineHeight = 20.sp, color = OriginalColors.TextSecondary, textAlign = TextAlign.Center)
     }
@@ -482,7 +439,7 @@ fun OriginalError(message: String, onRetry: () -> Unit, modifier: Modifier = Mod
     ) {
         StateBadge(if (message == FriendlyError.OFFLINE) Icons.Outlined.WifiOff else Icons.Outlined.ErrorOutline)
         Spacer(modifier = Modifier.height(16.dp))
-        Text(text = if (message == FriendlyError.OFFLINE && !online) "You're offline" else "Couldn't load content", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, color = OriginalColors.TextPrimary, textAlign = TextAlign.Center)
+        Text(text = if (message == FriendlyError.OFFLINE && !online) "You're offline" else "Couldn't load content", fontSize = 19.sp, fontWeight = FontWeight.SemiBold, fontFamily = com.nexusstream.app.ui.theme.DisplayFamily, color = OriginalColors.TextPrimary, textAlign = TextAlign.Center)
         Spacer(modifier = Modifier.height(6.dp))
         Text(
             text = message, fontSize = 14.sp, lineHeight = 20.sp, color = OriginalColors.TextSecondary,

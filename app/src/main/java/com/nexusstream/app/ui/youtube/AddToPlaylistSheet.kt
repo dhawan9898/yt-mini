@@ -67,6 +67,7 @@ fun AddToPlaylistSheet(item: MediaItemModel, onDismiss: () -> Unit) {
                 text = "Save to...",
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
+                fontFamily = com.nexusstream.app.ui.theme.DisplayFamily,
                 color = OriginalColors.TextPrimary,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
             )

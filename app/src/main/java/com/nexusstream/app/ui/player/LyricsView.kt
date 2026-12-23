@@ -231,6 +231,7 @@ private fun KaraokeWordsFlow(
                 text = "${word.word} ",
                 fontSize = 25.sp,
                 fontWeight = FontWeight.Bold,
+                fontFamily = com.nexusstream.app.ui.theme.DisplayFamily,
                 color = animatedWordColor,
                 modifier = Modifier.drawWithContent {
                     drawContent()

@@ -214,6 +214,7 @@ internal fun TranscriptSheet(
                 text = "Transcript",
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
+                fontFamily = com.nexusstream.app.ui.theme.DisplayFamily,
                 color = OriginalColors.TextPrimary,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
             )
@@ -285,6 +286,7 @@ internal fun LiveChatSheet(start: com.nexusstream.app.data.LiveChat.Start, posit
                 text = if (start.replay) "Live chat replay" else "Live chat",
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
+                fontFamily = com.nexusstream.app.ui.theme.DisplayFamily,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
             )
             error?.let { Text(it, fontSize = 12.sp, color = OriginalColors.TextSecondary, modifier = Modifier.padding(horizontal = 16.dp)) }

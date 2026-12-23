@@ -159,7 +159,7 @@ fun MusicPlayerScreen(
     var dragY by remember { mutableFloatStateOf(0f) }
     val animatedDragY by animateFloatAsState(
         targetValue = dragY,
-        animationSpec = spring(dampingRatio = 0.62f, stiffness = 420f),
+        animationSpec = spring(dampingRatio = 0.86f, stiffness = 420f),
         label = "PlayerDrag"
     )
     var isDragging by remember { mutableStateOf(false) }
@@ -190,7 +190,9 @@ fun MusicPlayerScreen(
                         onDragStart = { isDragging = true },
                         onDragEnd = {
                             isDragging = false
-                            if (dragY > size.height * 0.15f) onCollapse() else dragY = 0f
+                            if (dragY > size.height * 0.15f) onCollapse()
+                            // Either way the page returns under the finger: closing folds it away from there.
+                            dragY = 0f
                         },
                         onDragCancel = {
                             isDragging = false
@@ -277,7 +279,7 @@ fun MusicPlayerScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .aspectRatio(16f / 9f)
-                                    .clip(RoundedCornerShape(14.dp))
+                                    .clip(RoundedCornerShape(28.dp))
                                     .background(Color.Black)
                             )
                         } else {
@@ -286,8 +288,8 @@ fun MusicPlayerScreen(
                                     .fillMaxWidth()
                                     .aspectRatio(1f)
                                     .graphicsLayer { scaleX = artScale; scaleY = artScale }
-                                    .shadow(28.dp, RoundedCornerShape(14.dp), ambientColor = Color.Black, spotColor = Color.Black)
-                                    .clip(RoundedCornerShape(14.dp))
+                                    .shadow(28.dp, RoundedCornerShape(28.dp), ambientColor = Color.Black, spotColor = Color.Black)
+                                    .clip(RoundedCornerShape(28.dp))
                                     .background(item.dominantColor)
                             ) {
                                 if (item.artworkUrl.isNotEmpty()) {
@@ -348,8 +350,9 @@ fun MusicPlayerScreen(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = item.title,
-                    fontSize = 20.sp,
+                    fontSize = 22.sp,
                     fontWeight = FontWeight.Bold,
+                    fontFamily = com.nexusstream.app.ui.theme.DisplayFamily,
                     color = Color.White,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
