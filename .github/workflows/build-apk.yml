@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [speed]
+        mode: [leak]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -27,6 +27,10 @@ jobs:
           (cd ../cand && chmod +x gradlew && ./gradlew assembleRelease -Pandroid.injected.version.code=$(git rev-list --count HEAD) --no-daemon -q)
           cp "$(find ../cand/app/build/outputs/apk/release -name '*.apk' | head -n 1)" candidate.apk
           curl -sfLo release310.apk https://github.com/dhawan9898/yt-mini/releases/download/v3.1.0/yt-mini-v3.1.0.apk
+      - name: Heap analyser
+        run: |
+          curl -sfLo shark.zip https://github.com/square/leakcanary/releases/download/v2.14/shark-cli-2.14.zip
+          unzip -q shark.zip
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

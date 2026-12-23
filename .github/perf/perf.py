@@ -316,6 +316,22 @@ if mode == "speed":
                 scenarios(build)
             except Exception as e:
                 out("error", build=build, error=repr(e))
+elif mode == "leak":
+    install(APKS["candidate"])
+    seed()
+
+    def run():
+        long_session("candidate", 8)
+        p = pid().split()[0]
+        sh(f"kill -10 {p}")
+        time.sleep(5)
+        sh(f"am dumpheap {p} /data/local/tmp/app.hprof", timeout=300)
+        time.sleep(30)
+        out("dump", size=sh("ls -l /data/local/tmp/app.hprof").strip())
+        adb("pull", "/data/local/tmp/app.hprof", "app.hprof", timeout=300)
+        r = subprocess.run(["shark-cli-2.14/bin/shark-cli", "--hprof", "app.hprof", "analyze"], capture_output=True, text=True, timeout=900)
+        print("\n".join("SHARK " + l[:240] for l in (r.stdout + r.stderr).splitlines()[:500]), flush=True)
+    logged("candidate", run)
 else:
     build = {"endurance-candidate": "candidate", "endurance-release": "release310"}[mode]
     install(APKS[build])
