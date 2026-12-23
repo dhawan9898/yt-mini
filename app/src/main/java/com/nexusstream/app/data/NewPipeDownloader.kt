@@ -95,10 +95,12 @@ class NewPipeDownloader private constructor(
         val instance: NewPipeDownloader by lazy {
             NewPipeDownloader(
                 OkHttpClient.Builder()
-                    .readTimeout(30, TimeUnit.SECONDS)
-                    .connectTimeout(15, TimeUnit.SECONDS)
+                    // Pages and answers are small: a server that says nothing for this long won't
+                    // answer, and the second try (see [call]) usually does.
+                    .readTimeout(15, TimeUnit.SECONDS)
+                    .connectTimeout(10, TimeUnit.SECONDS)
                     // Never hang for longer than this, whatever the server does.
-                    .callTimeout(60, TimeUnit.SECONDS)
+                    .callTimeout(30, TimeUnit.SECONDS)
                     .addNetworkInterceptor(SessionGuard)
                     .build()
             )
