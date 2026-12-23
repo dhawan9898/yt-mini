@@ -29,7 +29,8 @@ import androidx.work.workDataOf
 /** Status of an offline download. */
 sealed class DownloadState {
     object NotDownloaded : DownloadState()
-    data class Downloading(val progress: Float) : DownloadState()
+    /** [waitingFor] says what it is waiting for ("Wi-Fi", "a connection") when it can't run yet. */
+    data class Downloading(val progress: Float, val waitingFor: String? = null) : DownloadState()
     /** Stopped by the user or by an app restart; resumes from the partial file. */
     data class Paused(val progress: Float) : DownloadState()
     data class Downloaded(val localPath: String) : DownloadState()
@@ -105,7 +106,7 @@ object DownloadRepository {
         val pending = PendingDownload(item, option.label, option.extension, option.isVideo, merged = option.audioUrl != null)
         partFiles(dir, pending).forEach { it.delete() } // a new download never continues an old partial file
         upsertPending(pending)
-        setState(item.id, DownloadState.Downloading(0f))
+        setState(item.id, DownloadState.Downloading(0f, waitingFor(context)))
         enqueue(context, item.id)
     }
 
@@ -140,8 +141,46 @@ object DownloadRepository {
     fun resume(context: Context, id: String) {
         val pending = _pending.value.firstOrNull { it.item.id == id } ?: return
         appContext = context.applicationContext
-        setState(id, DownloadState.Downloading(progressOf(pending)))
+        setState(id, DownloadState.Downloading(progressOf(pending), waitingFor(context)))
         enqueue(context, id)
+    }
+
+    /** "Download over Wi-Fi only" was switched: downloads queued or running follow it from now on. */
+    fun networkRuleChanged(context: Context) {
+        val states = _states.value
+        _pending.value.map { it.item.id }.filter { states[it] is DownloadState.Downloading }.forEach { resume(context, it) }
+    }
+
+    /** What a download started now has to wait for, or null when it can run at once. */
+    private fun waitingFor(context: Context): String? = runCatching {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+        waitingFor(
+            online = caps?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true,
+            metered = cm.isActiveNetworkMetered, wifiOnly = AppSettings.wifiOnlyDownloads.value
+        )
+    }.getOrNull()
+
+    /** Pure, for tests. */
+    internal fun waitingFor(online: Boolean, metered: Boolean, wifiOnly: Boolean): String? = when {
+        wifiOnly && (!online || metered) -> "Wi-Fi"
+        !online -> "a connection"
+        else -> null
+    }
+
+    /** The background worker took the download up (also after the app was closed in between). */
+    internal fun running(id: String) {
+        val pending = pendingFor(id) ?: return
+        setState(id, DownloadState.Downloading(progressOf(pending)))
+    }
+
+    /** Android stopped the worker (the network it needs is gone) and will start it again by itself. */
+    internal fun interrupted(context: Context, id: String) {
+        val waiting = waitingFor(context) ?: "a connection"
+        _states.update { states ->
+            val now = states[id]
+            if (now is DownloadState.Downloading) states + (id to now.copy(waitingFor = waiting)) else states
+        }
     }
 
     /** Stops the download and deletes the partial file. */
@@ -238,7 +277,8 @@ object DownloadRepository {
         var lastReport = 0L
         val report: suspend (Float) -> Unit = { progress ->
             if (currentCoroutineContext().isActive) {
-                setState(id, DownloadState.Downloading(progress))
+                // Only while it still counts as running: a late update must not undo Pause or Cancel.
+                _states.update { if (it[id] is DownloadState.Downloading) it + (id to DownloadState.Downloading(progress)) else it }
                 val now = System.currentTimeMillis()
                 if (now - lastReport > 1000) {
                     lastReport = now
@@ -253,7 +293,7 @@ object DownloadRepository {
                 val total = transfer(part, option.url) { done, size ->
                     if (size > 0) report(done.toFloat() / size)
                 }
-                upsertPending(start.copy(bytesDone = part.length(), totalBytes = total))
+                updatePending(start.copy(bytesDone = part.length(), totalBytes = total))
                 finish(dir, _pending.value.firstOrNull { it.item.id == id } ?: start, part)
                 return true
             }
@@ -277,11 +317,11 @@ object DownloadRepository {
             val videoTotal = transfer(videoPart, option.url) { done, total ->
                 report(overall(done, total, 0L, audioHint))
             }
-            upsertPending(start.copy(bytesDone = bytesOnDisk(dir, start), totalBytes = videoTotal + audioHint))
+            updatePending(start.copy(bytesDone = bytesOnDisk(dir, start), totalBytes = videoTotal + audioHint))
             val audioTotal = transfer(audioPart, audioUrl) { done, total ->
                 report(overall(videoTotal, videoTotal, done, total))
             }
-            upsertPending(start.copy(bytesDone = bytesOnDisk(dir, start), totalBytes = videoTotal + audioTotal))
+            updatePending(start.copy(bytesDone = bytesOnDisk(dir, start), totalBytes = videoTotal + audioTotal))
             report(0.99f)
 
             val muxed = File(dir, "${fileName(start)}.${start.extension}.mux")
@@ -296,7 +336,7 @@ object DownloadRepository {
             // Paused or cancelled just as the connection failed: a cancelled download must not come back.
             currentCoroutineContext().ensureActive()
             // Keep the partial files and pending entry so the user can resume.
-            upsertPending(start.copy(bytesDone = bytesOnDisk(dir, start)))
+            updatePending(start.copy(bytesDone = bytesOnDisk(dir, start)))
             setState(id, DownloadState.Error(com.nexusstream.app.ui.components.FriendlyError.orFallback(e, "Download failed")))
             return false
         }
@@ -392,6 +432,10 @@ object DownloadRepository {
     private const val CHUNK_BYTES = 10L * 1024 * 1024
 
     private fun finish(dir: File, pending: PendingDownload, completed: File) {
+        if (pendingFor(pending.item.id) == null) {
+            completed.delete()
+            throw CancellationException("The download was cancelled")
+        }
         val finalFile = File(dir, "${fileName(pending)}.${pending.extension}")
         finalFile.delete()
         check(completed.renameTo(finalFile)) { "Couldn't save the downloaded file" }
@@ -434,6 +478,12 @@ object DownloadRepository {
 
     private fun upsertPending(pending: PendingDownload) {
         _pending.update { list -> list.filter { it.item.id != pending.item.id } + pending }
+        persistPending()
+    }
+
+    /** [upsertPending] for a running transfer: a download cancelled meanwhile stays cancelled. */
+    private fun updatePending(pending: PendingDownload) {
+        _pending.update { list -> list.map { if (it.item.id == pending.item.id) pending else it } }
         persistPending()
     }
 

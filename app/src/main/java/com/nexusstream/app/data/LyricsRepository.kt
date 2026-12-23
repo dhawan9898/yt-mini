@@ -122,7 +122,10 @@ object LyricsRepository {
                 val lines = parseLrc(r.optString("syncedLyrics"))
                 if (lines.isNotEmpty()) return@runCatching Lyrics(lines, source = "Source: LRCLIB")
             }
-            results.firstNotNullOfOrNull { r -> r.optString("plainLyrics").takeIf { it.isNotBlank() } }
+            results.firstNotNullOfOrNull { r ->
+                // null for an instrumental, which optString would turn into the word "null".
+                if (r.isNull("plainLyrics")) null else r.optString("plainLyrics").takeIf { it.isNotBlank() }
+            }
                 ?.let { return@runCatching Lyrics(emptyList(), plain = it.trim(), source = "Source: LRCLIB") }
             videoId?.let { YouTubeRepository.musicLyrics(it) }
                 ?.let { return@runCatching Lyrics(emptyList(), plain = it.text, source = it.source) }

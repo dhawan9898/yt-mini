@@ -1,5 +1,6 @@
 package com.nexusstream.app.media
 
+import com.nexusstream.app.data.watchUrl
 import com.nexusstream.app.model.MediaItemModel
 import com.nexusstream.app.model.PlaybackMode
 import com.nexusstream.app.model.StreamRepeatMode
@@ -41,6 +42,17 @@ internal fun upcomingItem(state: PlaybackState, related: List<MediaItemModel>, m
     // The music queue grows by itself well before its end.
     music || !state.autoplayNext -> null
     else -> related.firstOrNull { rel -> state.queue.none { it.id == rel.id } }
+}
+
+/**
+ * History, playlists and likes can hold the downloaded copy of a video. Once that file is deleted
+ * ([exists] says no) it is streamed like any other.
+ */
+internal fun streamedIfFileIsGone(item: MediaItemModel, exists: (String) -> Boolean): MediaItemModel {
+    if (item.sourceUrl.isNotEmpty() || item.id.length != 11 || !item.audioUrl.startsWith("file:")) return item
+    val path = runCatching { java.net.URI(item.audioUrl).path }.getOrNull() ?: return item
+    if (exists(path)) return item
+    return item.copy(audioUrl = "", videoUrl = "", sourceUrl = item.watchUrl)
 }
 
 /** The page whose streams are played: in Video mode a song plays its paired music video. */

@@ -728,9 +728,11 @@ object YouTubeRepository {
     /** Following pages of the Shorts sequence from [token], then [fallback] when it runs out. */
     private fun reelPages(token: String, fallback: (suspend () -> Result<Paged<MediaItemModel>>)?): suspend () -> Result<Paged<MediaItemModel>> = {
         io {
-            val (ids, more) = runCatching { YouTubeWeb.reelSequence(null, token) }.getOrDefault(emptyList<String>() to null)
+            val sequence = runCatching { YouTubeWeb.reelSequence(null, token) }
+            val (ids, more) = sequence.getOrDefault(emptyList<String>() to null)
             if (ids.isEmpty()) {
-                fallback?.invoke()?.getOrThrow() ?: Paged(emptyList(), null)
+                // A failed request is not the end of the feed: let it be tried again.
+                fallback?.invoke()?.getOrThrow() ?: Paged(emptyList<MediaItemModel>(), null).also { sequence.getOrThrow() }
             } else {
                 Paged(ids.map(::bareShort), if (more != null) reelPages(more, fallback) else fallback)
             }
@@ -745,9 +747,10 @@ object YouTubeRepository {
         val seed = base.items.firstOrNull()?.id ?: return base
         fun next(token: String?, fallback: (suspend () -> Result<Paged<MediaItemModel>>)?): suspend () -> Result<Paged<MediaItemModel>> = {
             io {
-                val (ids, more) = runCatching { YouTubeWeb.reelSequence(if (token == null) seed else null, token) }.getOrDefault(emptyList<String>() to null)
+                val sequence = runCatching { YouTubeWeb.reelSequence(if (token == null) seed else null, token) }
+                val (ids, more) = sequence.getOrDefault(emptyList<String>() to null)
                 if (ids.isEmpty()) {
-                    fallback?.invoke()?.getOrThrow() ?: Paged(emptyList(), null)
+                    fallback?.invoke()?.getOrThrow() ?: Paged(emptyList<MediaItemModel>(), null).also { sequence.getOrThrow() }
                 } else {
                     val items = ids.map { id -> InnerTube.build(id, "", "", "https://i.ytimg.com/vi/$id/oar2.jpg", "", 0, "", "", "", false).copy(isShort = true) }
                     Paged(items, if (more != null) next(more, fallback) else fallback)
@@ -1083,14 +1086,18 @@ object YouTubeRepository {
         }
 
         coroutineScope {
-            subs.take(30).map { sub ->
-                async { runCatching { feedFor(sub) }.getOrDefault(emptyList()) }
-            }.awaitAll().flatten()
+            someOf(subs.take(30).map { sub -> async { runCatching { feedFor(sub) } } }.awaitAll()).flatten()
         }.distinctBy { it.id }.sortedByDescending { it.publishedAtMs }
             .also {
                 subFeedCache = subKey(subs) to it
                 saveSubscriptionSnapshot(subs, it)
             }
+    }
+
+    /** What loaded, leaving out what failed; when nothing did, the failure (offline is not "no uploads"). */
+    internal fun <T> someOf(results: List<Result<T>>): List<T> {
+        if (results.isNotEmpty() && results.all { it.isFailure }) results.first().getOrThrow()
+        return results.mapNotNull { it.getOrNull() }
     }
 
     /** Forces a refresh of subscribed channels from Google Account into LibraryRepository. */

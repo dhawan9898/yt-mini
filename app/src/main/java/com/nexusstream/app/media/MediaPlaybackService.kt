@@ -139,6 +139,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
     private var waitingForNetwork = false
     // Fresh links fetched for an expired one on the current item (an expired link is not a real failure).
     private var linkRefreshes = 0
+    private var lastLinkRefreshAtMs = 0L
     private val stallWatch = StallWatch()
     /** Items skipped one after another because they would not play; any item that plays resets it. */
     private var skippedInARow = 0
@@ -876,7 +877,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
     }
 
     private fun loadTrack(
-        item: MediaItemModel,
+        requested: MediaItemModel,
         startInVideoMode: Boolean = false,
         isRetry: Boolean = false,
         requestedPositionMs: Long = 0L
@@ -885,6 +886,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
         val autoPlay = loadAutoPlay
         loadAutoPlay = true
         if (!::exoPlayer.isInitialized) return
+        val item = streamedIfFileIsGone(requested) { java.io.File(it).exists() }
         if (!isRetry) saveCurrentPosition()
         // A video left part way resumes there, like YouTube; music and Shorts start over.
         val startPositionMs = if (requestedPositionMs == 0L && !isRetry && !musicSession && resumable(item)) {
@@ -997,6 +999,8 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
         // the new one resolves.
         exoPlayer.stop()
         exoPlayer.clearMediaItems()
+        // Clearing reported position 0: if the lookup fails, Retry must still know the place.
+        publishPosition(startPositionMs, 0L)
         _playbackState.value = _playbackState.value.copy(isResolving = true)
         // Video mode of a song plays its paired music video (the song itself may have no picture).
         val streamSourceUrl = streamSourceOf(item, currentMode)
@@ -1063,11 +1067,20 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
         YouTubeRepository.prefetchStream(streamSourceOf(next, currentMode))
     }
 
+    /** Counts one refresh of the stream links: at most two close together, so a broken video can't loop. */
+    private fun mayRefreshLinks(): Boolean {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastLinkRefreshAtMs > 5 * 60_000L) linkRefreshes = 0
+        if (linkRefreshes >= 2) return false
+        linkRefreshes++
+        lastLinkRefreshAtMs = now
+        return true
+    }
+
     /** Playback has waited for data for too long without an error: ask for fresh links and go on from here. */
     private fun recoverFromStall() {
         val item = _playbackState.value.currentItem ?: return
-        if (item.sourceUrl.isEmpty() || linkRefreshes >= 2 || !isOnline()) return
-        linkRefreshes++
+        if (item.sourceUrl.isEmpty() || !isOnline() || !mayRefreshLinks()) return
         Log.i(TAG, "No data for a while: fetching fresh links ($linkRefreshes).")
         loadTrack(
             item, startInVideoMode = currentMode == PlaybackMode.VIDEO, isRetry = true,
@@ -1785,8 +1798,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
         }
 
         // The stream link expired (403/410): fresh links fix it, it is not a failure of the stream.
-        if (PatientLoadPolicy.isExpiredLink(error) && linkRefreshes < 2 && current0 != null && current0.sourceUrl.isNotEmpty() && ::exoPlayer.isInitialized) {
-            linkRefreshes++
+        if (PatientLoadPolicy.isExpiredLink(error) && current0 != null && current0.sourceUrl.isNotEmpty() && ::exoPlayer.isInitialized && mayRefreshLinks()) {
             Log.i(TAG, "Stream link expired: fetching fresh links ($linkRefreshes).")
             loadAutoPlay = resumePlaying
             loadTrack(current0, startInVideoMode = currentMode == PlaybackMode.VIDEO, isRetry = true, requestedPositionMs = exoPlayer.currentPosition)

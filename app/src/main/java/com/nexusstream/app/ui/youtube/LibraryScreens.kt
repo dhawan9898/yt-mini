@@ -628,7 +628,7 @@ private fun PendingRow(download: PendingDownload, state: DownloadState?, context
         else -> 0f
     }
     val status = when (state) {
-        is DownloadState.Downloading -> "Downloading • ${(progress * 100).toInt()}%"
+        is DownloadState.Downloading -> state.waitingFor?.let { "Waiting for $it" } ?: "Downloading • ${(progress * 100).toInt()}%"
         is DownloadState.Paused -> "Paused • ${(progress * 100).toInt()}%"
         is DownloadState.Error -> "Failed: ${state.message}"
         else -> "Waiting"

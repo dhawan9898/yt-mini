@@ -72,4 +72,21 @@ class PlaybackResilienceTest {
         assertEquals(song.sourceUrl, streamSourceOf(song, PlaybackMode.AUDIO_ONLY))
         assertEquals("a download has no page", "", streamSourceOf(item("d", videoId = "clip", source = ""), PlaybackMode.VIDEO))
     }
+
+    // ---- deleted downloads ----
+
+    @Test
+    fun aDeletedDownloadIsStreamedAgain() {
+        val file = "file:///data/user/0/app/files/downloads/dQw4w9WgXcQ.mp4"
+        val local = item("dQw4w9WgXcQ", source = "").copy(audioUrl = file, videoUrl = file)
+        assertEquals(local, streamedIfFileIsGone(local) { true })
+        val streamed = streamedIfFileIsGone(local) { path ->
+            assertEquals("/data/user/0/app/files/downloads/dQw4w9WgXcQ.mp4", path)
+            false
+        }
+        assertEquals("https://www.youtube.com/watch?v=dQw4w9WgXcQ", streamed.sourceUrl)
+        assertEquals("", streamed.audioUrl)
+        val online = item("dQw4w9WgXcQ")
+        assertEquals(online, streamedIfFileIsGone(online) { false })
+    }
 }
