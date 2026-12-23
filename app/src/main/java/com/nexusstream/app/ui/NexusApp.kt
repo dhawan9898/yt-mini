@@ -108,6 +108,9 @@ import com.nexusstream.app.ui.components.OriginalColors
 import com.nexusstream.app.ui.player.MusicPlayerScreen
 import com.nexusstream.app.ui.theme.NexusTheme
 import com.nexusstream.app.ui.theme.GlassMotion
+import com.nexusstream.app.ui.components.ExpandingPlayer
+import com.nexusstream.app.ui.components.PageTransition
+import com.nexusstream.app.ui.components.underPage
 import com.nexusstream.app.ui.theme.GlassWindowBlur
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.Animatable
@@ -443,15 +446,17 @@ fun NexusApp() {
 
     val playerOpen = currentScreen != AppScreen.HOME
     val miniPlayer = MiniPlayerHooks(
-        // Hidden while the player sheet covers the pages; it slides back in on minimise.
-        item = currentItem.takeIf { !playerOpen },
+        // The bar stays in place under the open player, so the player can fold back into it. A video's
+        // floating window goes away instead: the picture can only be in one place.
+        item = currentItem.takeIf { !playerOpen || !(videoMode && floatingMiniPlayerPref) },
         isPlaying = isPlayingState,
         onExpand = expandPlayer,
         onTogglePlay = { activeService?.togglePlayPause() },
         onClose = closePlayer,
         floating = if (activeService != null && videoMode && floatingMiniPlayerPref)
             com.nexusstream.app.ui.components.FloatingHooks(activeService) else null,
-        videoPlayer = if (activeService != null && videoMode && !floatingMiniPlayerPref) activeService.getPlayer() else null
+        videoPlayer = if (activeService != null && videoMode && !floatingMiniPlayerPref && !playerOpen) activeService.getPlayer() else null,
+        service = activeService
     )
     // Music tracks (albums, artist pages) play as audio in the now-playing screen.
     val playTrack: (MediaItemModel, List<MediaItemModel>) -> Unit = { item, queue ->
@@ -558,6 +563,7 @@ fun NexusApp() {
         secondaryColor = currentItem?.secondaryColor ?: Color(0xFFFF7675),
         musicSide = currentMode == AppMode.YT_MUSIC
     ) {
+        com.nexusstream.app.ui.theme.FollowArtworkTint(currentItem?.artworkUrl)
         val shellBackground by animateColorAsState(
             targetValue = if (currentMode == AppMode.YT_MUSIC) OriginalColors.MusicBackground else OriginalColors.YouTubeBackground,
             animationSpec = tween(300),
@@ -577,10 +583,9 @@ fun NexusApp() {
                         modifier = Modifier.underPage(pageOffsets, -1),
                         targetState = currentMode,
                         transitionSpec = {
-                            // YouTube <-> YT Music: a soft cross-dissolve with a little depth.
-                            // A liquid morph: the new app swells in from slightly smaller and settles with a bounce.
-                            (fadeIn(tween(260)) + scaleIn(GlassMotion.bouncy(), initialScale = 0.94f)) togetherWith
-                                (fadeOut(tween(180)) + scaleOut(GlassMotion.smooth(), targetScale = 1.03f))
+                            // YouTube <-> YT Music: the new app comes forward as the old one falls away.
+                            (fadeIn(tween(280, delayMillis = 60)) + scaleIn(GlassMotion.smooth(), initialScale = 0.93f)) togetherWith
+                                (fadeOut(tween(160)) + scaleOut(GlassMotion.smooth(), targetScale = 1.06f))
                         },
                         label = "AppModeMorph"
                     ) { mode ->
@@ -678,11 +683,12 @@ fun NexusApp() {
                         }
                     }
 
-                    // The player is a sheet over everything: it rises from the mini player with a
-                    // spring and sinks back into it, following the finger when dragged down.
+                    // The player lies over everything: it grows out of the thumbnail or mini player
+                    // that was tapped and folds back into the mini player, following the finger
+                    // when dragged down.
                     var lastPlayerScreen by remember { mutableStateOf(AppScreen.WATCH) }
                     if (currentScreen != AppScreen.HOME) lastPlayerScreen = currentScreen
-                    PlayerSheet(visible = currentScreen != AppScreen.HOME && activeService != null) {
+                    ExpandingPlayer(visible = currentScreen != AppScreen.HOME && activeService != null) {
                         if (activeService != null) {
                             when (lastPlayerScreen) {
                                 AppScreen.PLAYER -> MusicPlayerScreen(
@@ -800,104 +806,4 @@ fun NexusApp() {
         }
     }
     }
-}
-
-/**
- * A page of the stack: slides in from the right edge, slides back out when [closing] (then calls
- * [onClosed]), and follows a predictive back gesture ([dragProgress]) in between, dimming what is
- * underneath as it covers it, like an iOS navigation push.
- */
-@Composable
-private fun PageTransition(
-    index: Int,
-    offsets: androidx.compose.runtime.snapshots.SnapshotStateMap<Int, Float>,
-    closing: Boolean,
-    dragProgress: Float,
-    onClosed: () -> Unit,
-    content: @Composable () -> Unit
-) {
-    val offset = remember { Animatable(1f) }
-    // The page lands like a drop of liquid: a little smaller while it slides in, then a springy settle.
-    val pop = remember { Animatable(0.94f) }
-    LaunchedEffect(Unit) { pop.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = 260f)) }
-    val currentOnClosed by androidx.compose.runtime.rememberUpdatedState(onClosed)
-    LaunchedEffect(closing) {
-        if (closing) {
-            offset.animateTo(1f, spring(dampingRatio = 1f, stiffness = 420f, visibilityThreshold = 0.002f))
-            currentOnClosed()
-        } else {
-            offset.animateTo(0f, spring(dampingRatio = 1f, stiffness = 340f, visibilityThreshold = 0.002f))
-        }
-    }
-    LaunchedEffect(dragProgress) {
-        if (closing) return@LaunchedEffect
-        if (dragProgress > 0f) offset.snapTo(dragProgress * 0.9f)
-        else if (offset.value > 0f) offset.animateTo(0f, spring(dampingRatio = 1f, stiffness = 380f, visibilityThreshold = 0.002f))
-    }
-    LaunchedEffect(index) {
-        androidx.compose.runtime.snapshotFlow { offset.value }.collect { offsets[index] = it }
-    }
-    androidx.compose.runtime.DisposableEffect(index) { onDispose { offsets.remove(index) } }
-    Box(modifier = Modifier.fillMaxSize().underPage(offsets, index)) {
-        // Shade over the page underneath, fading as this page slides away.
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer { alpha = 1f - offset.value }
-                .background(Color.Black.copy(alpha = 0.22f))
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    // Never past the left edge: the springy settle comes from the scale, not the slide.
-                    translationX = offset.value.coerceAtLeast(0f) * size.width
-                    scaleX = pop.value
-                    scaleY = pop.value
-                    shadowElevation = if (offset.value > 0.001f) 24.dp.toPx() else 0f
-                }
-        ) { content() }
-    }
-}
-
-/**
- * The iOS parallax: while the page above layer [index] covers it, this layer slides a quarter of
- * the way to the left, and comes back as that page is swiped or animated away.
- */
-private fun Modifier.underPage(offsets: Map<Int, Float>, index: Int): Modifier = graphicsLayer {
-    val above = offsets[index + 1]
-    translationX = if (above == null) 0f else -(1f - above) * 0.25f * size.width
-}
-
-/** The player sheet's entrance and exit: up from the bottom with a slight spring, down and out. */
-@Composable
-private fun PlayerSheet(visible: Boolean, content: @Composable () -> Unit) {
-    // Opened from a tapped thumbnail: the page grows out of it (moves up from where the picture
-    // was and widens to full width) while it fades in over the feed, like YouTube.
-    val origin = remember(visible) { if (visible) com.nexusstream.app.ui.components.PlayerOrigin.take() else null }
-    val screenWidthPx = with(androidx.compose.ui.platform.LocalDensity.current) {
-        androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp.toPx()
-    }
-    val enter = if (origin != null && screenWidthPx > 0f) {
-        val grow = spring<Float>(dampingRatio = 0.86f, stiffness = 380f)
-        slideInVertically(spring(dampingRatio = 0.86f, stiffness = 380f)) { origin.top.toInt() } +
-            scaleIn(
-                grow,
-                initialScale = (origin.width / screenWidthPx).coerceIn(0.3f, 1f),
-                transformOrigin = androidx.compose.ui.graphics.TransformOrigin((origin.center.x / screenWidthPx).coerceIn(0f, 1f), 0f)
-            ) +
-            fadeIn(tween(200))
-    } else {
-        // Rises from the mini player and lands with a soft bounce.
-        slideInVertically(spring(dampingRatio = 0.74f, stiffness = 340f)) { it } +
-            scaleIn(spring(dampingRatio = 0.6f, stiffness = 300f), initialScale = 0.94f) +
-            fadeIn(tween(160))
-    }
-    AnimatedVisibility(
-        visible = visible,
-        enter = enter,
-        exit = slideOutVertically(spring(dampingRatio = 1f, stiffness = 420f)) { it } +
-            fadeOut(tween(240, delayMillis = 120)),
-        modifier = Modifier.fillMaxSize()
-    ) { content() }
 }

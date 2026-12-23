@@ -64,6 +64,7 @@ fun RelatedPanel(
                         text = section.title,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.Bold,
+                        fontFamily = com.nexusstream.app.ui.theme.DisplayFamily,
                         color = Color.White,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                     )

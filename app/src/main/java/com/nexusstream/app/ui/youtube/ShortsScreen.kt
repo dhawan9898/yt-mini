@@ -667,7 +667,7 @@ private fun ShortComments(item: MediaItemModel, onDismiss: () -> Unit) {
     ) {
         com.nexusstream.app.ui.theme.GlassWindowBlur()
         Column(modifier = Modifier.fillMaxWidth().fillMaxHeight(0.75f)) {
-            Text("Comments", fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            Text("Comments", fontSize = 18.sp, fontWeight = FontWeight.Bold, fontFamily = com.nexusstream.app.ui.theme.DisplayFamily, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
             when (val state = page) {
                 is FeedState.Loading -> OriginalLoading()
                 is FeedState.Error -> OriginalError(state.message, onRetry = { reload++ })

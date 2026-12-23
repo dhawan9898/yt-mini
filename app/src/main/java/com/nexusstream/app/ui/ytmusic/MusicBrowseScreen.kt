@@ -278,6 +278,7 @@ private fun MusicPageHeader(
                     header.title,
                     fontSize = 34.sp,
                     fontWeight = FontWeight.Bold,
+                    fontFamily = com.nexusstream.app.ui.theme.DisplayFamily,
                     color = OriginalColors.TextPrimary,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -331,7 +332,7 @@ private fun MusicPageHeader(
             }
             Spacer(Modifier.height(16.dp))
             Text(
-                header.title, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = OriginalColors.TextPrimary,
+                header.title, fontSize = 24.sp, fontWeight = FontWeight.Bold, fontFamily = com.nexusstream.app.ui.theme.DisplayFamily, color = OriginalColors.TextPrimary,
                 textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis
             )
             if (header.artistName.isNotBlank()) {

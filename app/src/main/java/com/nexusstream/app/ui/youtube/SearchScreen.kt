@@ -564,7 +564,7 @@ private fun SearchFiltersSheet(initial: YouTubeWeb.SearchFilters, onApply: (YouT
     androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, containerColor = OriginalColors.Sheet, contentColor = OriginalColors.TextPrimary, modifier = Modifier.floatingSheet(), shape = FloatingSheetShape, contentWindowInsets = { FloatingSheetInsets }) {
         com.nexusstream.app.ui.theme.GlassWindowBlur()
         LazyColumn(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(bottom = 24.dp)) {
-            item { Text("Search filters", fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(16.dp)) }
+            item { Text("Search filters", fontSize = 18.sp, fontWeight = FontWeight.Bold, fontFamily = com.nexusstream.app.ui.theme.DisplayFamily, modifier = Modifier.padding(16.dp)) }
             item { FilterLabel("Sort by") }
             item {
                 OriginalFilterChips(

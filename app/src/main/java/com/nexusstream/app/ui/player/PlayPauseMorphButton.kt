@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Fill
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nexusstream.app.ui.theme.liquidGlassSurface
@@ -70,9 +71,13 @@ fun PlayPauseMorphButton(
             .pressScale(interaction, 0.88f)
             .then(
                 if (flatBackground != null) {
-                    Modifier
-                        .clip(CircleShape)
-                        .background(flatBackground)
+                    // A circle that says "play" squares off a little into a cushion while it plays.
+                    Modifier.graphicsLayer {
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(
+                            percent = lerp(50f, 36f, morphProgress.value.coerceIn(0f, 1f)).toInt()
+                        )
+                        clip = true
+                    }.background(flatBackground)
                 } else {
                     Modifier.liquidGlassSurface(
                         shape = CircleShape,

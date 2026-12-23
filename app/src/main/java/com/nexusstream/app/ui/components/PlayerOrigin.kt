@@ -13,6 +13,9 @@ object PlayerOrigin {
     private var bounds: Rect? = null
     private var setAt = 0L
 
+    /** Where the mini player (dock, page bar or floating window) was last: the player folds back to it. */
+    var rest: Rect? = null
+
     fun set(rect: Rect?) {
         bounds = rect?.takeIf { it.width > 0f && it.height > 0f }
         setAt = System.currentTimeMillis()

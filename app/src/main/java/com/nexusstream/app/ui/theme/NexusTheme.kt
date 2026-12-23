@@ -162,6 +162,12 @@ val RobotoFamily = FontFamily(
     }
 )
 
+/** Sora (bundled, OFL): page titles, section headings and the names of what is playing. */
+val DisplayFamily = FontFamily(
+    Font(R.font.sora_semibold, FontWeight.SemiBold),
+    Font(R.font.sora_bold, FontWeight.Bold)
+)
+
 private fun robotoTypography(): Typography {
     val base = Typography()
     return base.copy(
@@ -230,7 +236,7 @@ fun NexusTheme(
             onSecondary = palette.onInverse,
             secondaryContainer = palette.chip,
             onSecondaryContainer = palette.text,
-            tertiary = palette.accent,
+            tertiary = LiveTint.readable,
             background = palette.background,
             onBackground = palette.text,
             surface = palette.surface,
@@ -256,7 +262,7 @@ fun NexusTheme(
             onSecondary = palette.onInverse,
             secondaryContainer = palette.chip,
             onSecondaryContainer = palette.text,
-            tertiary = palette.accent,
+            tertiary = LiveTint.readable,
             background = palette.background,
             onBackground = palette.text,
             surface = palette.surface,

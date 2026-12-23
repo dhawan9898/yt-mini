@@ -464,6 +464,7 @@ private fun ChannelHeader(
                     channel.name,
                     fontSize = 22.sp,
                     fontWeight = FontWeight.Bold,
+                    fontFamily = com.nexusstream.app.ui.theme.DisplayFamily,
                     color = OriginalColors.TextPrimary,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis

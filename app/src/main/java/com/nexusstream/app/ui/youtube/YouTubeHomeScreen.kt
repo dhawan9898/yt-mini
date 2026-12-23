@@ -52,6 +52,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -139,7 +140,15 @@ import com.nexusstream.app.ui.YouTubeNav
 import com.nexusstream.app.ui.components.BottomNavEntry
 import com.nexusstream.app.ui.components.FeedState
 import com.nexusstream.app.ui.components.OnReachEnd
-import com.nexusstream.app.ui.components.GlassNavBar
+import com.nexusstream.app.ui.components.AppDock
+import com.nexusstream.app.ui.components.DOCK_PLAYER_HEIGHT
+import com.nexusstream.app.ui.components.DOCK_SPACE
+import com.nexusstream.app.ui.components.DockPlayer
+import com.nexusstream.app.ui.components.foldingRow
+import com.nexusstream.app.ui.theme.auraBackground
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.layout.statusBars
 import com.nexusstream.app.ui.components.FloatingMiniPlayer
 import com.nexusstream.app.model.PlaybackMode
 import androidx.compose.ui.zIndex
@@ -179,7 +188,8 @@ fun YouTubeHomeScreen(
 ) {
     // Saveable, so switching to YT Music and back returns to the same tab and topic.
     var selectedCategory by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("All") }
-    var selectedTab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
+    // An app shortcut may ask for a tab before Home exists: start on it, with no flash of the feed.
+    var selectedTab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(com.nexusstream.app.LaunchRequests.homeTab.value ?: 0) }
     val requestedTab by com.nexusstream.app.LaunchRequests.homeTab.collectAsState()
     LaunchedEffect(requestedTab) {
         requestedTab?.let { selectedTab = it; com.nexusstream.app.LaunchRequests.homeTab.value = null }
@@ -314,20 +324,31 @@ fun YouTubeHomeScreen(
     // Like YouTube: Back on another tab returns to Home before it leaves the app, and tapping
     // Home again while on it scrolls the feed back to the top.
     BackHandler(enabled = selectedTab != 0 && !playerOpen && !pagesOpen) { selectedTab = 0 }
+    val fold = com.nexusstream.app.ui.components.rememberHeaderFold()
+    LaunchedEffect(selectedTab, selectedCategory) { fold.open() }
     val selectTab: (Int) -> Unit = { index ->
-        if (index == 0 && selectedTab == 0) scope.launch { listState.animateScrollToItem(0) }
+        if (index == 0 && selectedTab == 0) scope.launch {
+            launch { fold.open() }
+            listState.animateScrollToItem(0)
+        }
         selectedTab = index
     }
     val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     // Wide screens get a side rail instead of the floating bottom bar.
     val wide = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= com.nexusstream.app.ui.components.RAIL_MIN_WIDTH_DP
-    val navSpace = if (wide) navBarInset else NAV_BAR_SPACE + navBarInset
+    val navSpace = if (wide) navBarInset else DOCK_SPACE + navBarInset
 
     // Glass chrome: the header (with the topic chips) and the bottom bar float over the feed and
     // blur it as it scrolls underneath.
     val backdrop = remember { HazeState() }
     val density = LocalDensity.current
-    var headerHeight by remember { mutableStateOf(0.dp) }
+    // The open header, from its parts: it folds while scrolling, but lists always start below the
+    // whole of it. The chips are only on Home.
+    var titleRowHeight by remember { mutableStateOf(56.dp) }
+    var chipsHeight by remember { mutableStateOf(52.dp) }
+    val statusInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val plainHeader = statusInset + 12.dp + titleRowHeight
+    val headerHeight = plainHeader + chipsHeight
     // Clear glass at the top of the feed, frosting over as it scrolls under the header (iOS).
     val scrollEdge = rememberScrollEdge()
     val frost = rememberScrollEdgeFrost(scrollEdge)
@@ -366,7 +387,7 @@ fun YouTubeHomeScreen(
             if (listState.isScrollInProgress) return@snapshotFlow null
             val info = listState.layoutInfo
             val top = with(density) { headerHeight.toPx() } - 4f
-            val bottom = info.viewportSize.height - with(density) { (NAV_BAR_SPACE + 8.dp).toPx() }
+            val bottom = info.viewportSize.height - with(density) { (DOCK_SPACE + 8.dp).toPx() }
             info.visibleItemsInfo.firstOrNull { cell ->
                 val y = cell.offset.y - info.viewportStartOffset
                 (cell.key as? String)?.startsWith("yt_") == true &&
@@ -399,12 +420,13 @@ fun YouTubeHomeScreen(
             label = "FloatingBottom"
         )
         // The audio mini player sits on top of the bar, so lists leave room for both.
-        val bottomSpace = navSpace + if (currentPlayingItem != null && selectedTab != 1 && !floatsVideo) MINI_PLAYER_SPACE else 0.dp
-        val chrome = PaddingValues(top = if (selectedTab != 1) headerHeight else 0.dp, bottom = bottomSpace)
+        val bottomSpace = navSpace + if (currentPlayingItem != null && !floatsVideo) DOCK_PLAYER_HEIGHT + 2.dp else 0.dp
+        val chrome = PaddingValues(top = if (selectedTab == 0) headerHeight else plainHeader, bottom = bottomSpace)
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .glassBackdrop(backdrop)
+                .auraBackground()
                 .nestedScroll(scrollEdge.connection)
         ) {
             CompositionLocalProvider(
@@ -420,11 +442,12 @@ fun YouTubeHomeScreen(
                     onClose = onClosePlayer,
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(top = headerHeight, end = 12.dp, bottom = floatingBottom + 12.dp)
+                        .padding(top = plainHeader, end = 12.dp, bottom = floatingBottom + 12.dp)
                 )
             }
             }
-            when (selectedTab) {
+            com.nexusstream.app.ui.components.TabSwitcher(selectedTab, Modifier.fillMaxSize()) { tab ->
+            when (tab) {
                 // Shorts fill the whole screen, under the status bar too (light status icons), as on YouTube.
                 1 -> Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
                     com.nexusstream.app.ui.theme.SystemBarIcons(lightIcons = true)
@@ -434,10 +457,12 @@ fun YouTubeHomeScreen(
                         bottomInset = navSpace
                     )
                 }
-                2 -> Box(modifier = Modifier.fillMaxSize().padding(top = headerHeight)) {
+                2 -> Box(modifier = Modifier.fillMaxSize().padding(top = plainHeader)) {
                     SubscriptionsTab(nav = nav, onSelectVideo = onSelectVideo)
                 }
-                3 -> YouTab(nav = nav, onSelectVideo = onSelectVideo)
+                3 -> CompositionLocalProvider(LocalChromePadding provides PaddingValues(top = plainHeader, bottom = bottomSpace)) {
+                    YouTab(nav = nav, onSelectVideo = onSelectVideo)
+                }
                 else -> PullToRefreshBox(
                     isRefreshing = refreshing,
                     onRefresh = {
@@ -455,9 +480,9 @@ fun YouTubeHomeScreen(
                             modifier = Modifier.align(Alignment.TopCenter).padding(top = headerHeight)
                         )
                     },
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier.fillMaxSize().nestedScroll(fold.connection)
                 ) {
-                    when (val state = feed) {
+                    com.nexusstream.app.ui.components.FeedSwitcher(feed, Modifier.fillMaxSize()) { state -> when (state) {
                         is FeedState.Loading -> com.nexusstream.app.ui.components.VideoFeedSkeleton(contentPadding = chrome)
                         is FeedState.Error -> OriginalError(
                             message = state.message,
@@ -541,26 +566,34 @@ fun YouTubeHomeScreen(
                                 OnReachEnd(listState) { loadMore() }
                             }
                         }
-                    }
+                    } }
                 }
+            }
             }
             }
         }
 
         // Shorts is full screen: no header or chips there.
-        if (selectedTab != 1) {
+        androidx.compose.animation.AnimatedVisibility(
+            visible = selectedTab != 1,
+            enter = fadeIn(GlassMotion.smooth()) + slideInVertically(GlassMotion.smooth()) { -it / 2 },
+            exit = fadeOut(GlassMotion.snappy()) + slideOutVertically(GlassMotion.smooth()) { -it / 2 },
+            modifier = Modifier.align(Alignment.TopCenter)
+        ) {
             Column(
                 modifier = Modifier
-                    .align(Alignment.TopCenter)
                     .fillMaxWidth()
-                    .onSizeChanged { headerHeight = with(density) { it.height.toDp() } }
-                    // A floating glass capsule, clear of the screen edges (iOS 26 style), over a fade
-                    // that veils what scrolls under the status bar.
+                    // A floating glass capsule, clear of the screen edges, over a fade that veils
+                    // what scrolls under the status bar.
                     .statusBarFade(frost)
                     .statusBarsPadding()
                     .padding(horizontal = FLOATING_INSET, vertical = 6.dp)
                     .liquidGlass(FloatingBarShape, backdrop, GlassWeight.Bar, clarity = 1f - frost)
             ) {
+                Box(
+                    Modifier.foldingRow(fold)
+                        .onSizeChanged { titleRowHeight = with(density) { it.height.toDp() } }
+                ) {
                 YouTubeHeader(
                     unreadCount = inbox.count { it.publishedAtMs > inboxSeenAt },
                     onNotifications = { nav.open(Route.Notifications) },
@@ -569,7 +602,13 @@ fun YouTubeHomeScreen(
                     onSearch = nav.openSearch,
                     onLogo = onSwitchApp
                 )
-                if (selectedTab == 0) {
+                }
+                AnimatedVisibility(
+                    visible = selectedTab == 0,
+                    enter = expandVertically(GlassMotion.smooth()) + fadeIn(GlassMotion.smooth()),
+                    exit = shrinkVertically(GlassMotion.smooth()) + fadeOut(GlassMotion.snappy())
+                ) {
+                    Box(Modifier.onSizeChanged { chipsHeight = with(density) { it.height.toDp() } }) {
                     OriginalFilterChips(
                         labels = categories,
                         selected = selectedCategory,
@@ -595,59 +634,36 @@ fun YouTubeHomeScreen(
                             )
                         }
                     }
+                    }
                 }
             }
         }
 
-
-    // Bottom overlay: the mini player (audio) and the navigation bar float over the scrolling content.
-    Column(modifier = Modifier.align(Alignment.BottomCenter)) {
-        AnimatedVisibility(
-            visible = currentPlayingItem != null && selectedTab != 1 && !floatsVideo && !playerOpen,
-            enter = slideInVertically(GlassMotion.smooth()) { it / 2 } + fadeIn(GlassMotion.smooth()),
-            exit = slideOutVertically(GlassMotion.smooth()) { it / 2 } + fadeOut(GlassMotion.smooth())
-        ) {
-            val item = currentPlayingItem
-            if (item != null) {
-                OriginalMiniPlayer(
-                    item = item,
+        // The dock: now playing and the tabs, floating over the scrolling content.
+        AppDock(
+            entries = navEntries,
+            selectedIndex = selectedTab,
+            onSelect = selectTab,
+            player = currentPlayingItem?.takeIf { selectedTab != 1 && !floatsVideo }?.let {
+                DockPlayer(
+                    item = it,
                     isPlaying = isPlaying,
                     onExpand = onExpandPlayer,
                     onTogglePlay = onTogglePlayPause,
                     onClose = onClosePlayer,
-                    backdrop = backdrop,
-                    // A docked video shows its live picture in the bar (Settings: floating mini player off).
-                    videoPlayer = if (homeVideoMode && playbackService != null) playbackService.getPlayer() else null,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    // A docked video shows its live picture (Settings: floating mini player off), but
+                    // not under the open player: the picture can only be in one place.
+                    videoPlayer = if (homeVideoMode && !playerOpen) playbackService?.getPlayer() else null
                 )
-            }
-        }
-        // Floating liquid-glass bar; it slips away while scrolling down and returns on scroll up.
-        AnimatedVisibility(
-            visible = !wide,
-            enter = slideInVertically(GlassMotion.smooth()) { it } + fadeIn(GlassMotion.smooth()),
-            exit = slideOutVertically(GlassMotion.smooth()) { it } + fadeOut(GlassMotion.smooth())
-        ) {
-            GlassNavBar(
-                entries = navEntries,
-                selectedIndex = selectedTab,
-                onSelect = selectTab,
-                backdrop = backdrop,
-                modifier = Modifier
-                    .navigationBarsPadding()
-                    .padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 10.dp)
-            )
-        }
-    }
+            },
+            playbackService = playbackService,
+            backdrop = backdrop,
+            showTabs = !wide,
+            modifier = Modifier.align(Alignment.BottomCenter)
+        )
     }
     }
 }
-
-/** Room kept under lists for the floating bar. */
-private val NAV_BAR_SPACE = 78.dp
-
-/** Height of the glass mini player plus its padding. */
-internal val MINI_PLAYER_SPACE = 72.dp
 
 /** Subscriptions + the most-watched channels, used to mix personal uploads into the feed. */
 private fun personalChannels(): List<String> {
@@ -690,13 +706,14 @@ private fun YouTubeHeader(unreadCount: Int, onNotifications: () -> Unit, onCreat
                     modifier = Modifier.size(18.dp)
                 )
             }
-            Spacer(modifier = Modifier.width(4.dp))
+            Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = "Premium",
-                fontSize = 22.sp,
+                fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
+                fontFamily = com.nexusstream.app.ui.theme.DisplayFamily,
                 color = OriginalColors.TextPrimary,
-                letterSpacing = (-1.2).sp
+                letterSpacing = (-0.6).sp
             )
         }
 
@@ -807,6 +824,7 @@ private fun YouTab(nav: YouTubeNav, onSelectVideo: (MediaItemModel, List<MediaIt
                         text = if (signedIn) (userProfile?.displayName ?: "Google User") else "Sign in",
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
+                        fontFamily = com.nexusstream.app.ui.theme.DisplayFamily,
                         color = OriginalColors.TextPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -848,6 +866,7 @@ private fun YouTab(nav: YouTubeNav, onSelectVideo: (MediaItemModel, List<MediaIt
                         text = "History",
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
+                        fontFamily = com.nexusstream.app.ui.theme.DisplayFamily,
                         color = OriginalColors.TextPrimary,
                         modifier = Modifier.weight(1f)
                     )
@@ -871,14 +890,14 @@ private fun YouTab(nav: YouTubeNav, onSelectVideo: (MediaItemModel, List<MediaIt
                     items(history.distinctBy { it.id }.take(10), key = { "hs_${it.id}" }) { video ->
                         Column(
                             modifier = Modifier
-                                .width(160.dp)
+                                .width(176.dp)
                                 .clickable { onSelectVideo(video, history) }
                         ) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .aspectRatio(16f / 9f)
-                                    .clip(RoundedCornerShape(8.dp))
+                                    .clip(RoundedCornerShape(16.dp))
                                     .background(OriginalColors.Chip)
                             ) {
                                 if (video.artworkUrl.isNotEmpty()) {
@@ -912,17 +931,29 @@ private fun YouTab(nav: YouTubeNav, onSelectVideo: (MediaItemModel, List<MediaIt
             item(key = "history_gap") { Spacer(modifier = Modifier.height(8.dp)) }
         }
 
-        item(key = "row_history") { LibraryRow(Icons.Outlined.History, "History", history.size) { nav.open(Route.History) } }
-        item(key = "row_playlists") { LibraryRow(Icons.Outlined.PlaylistPlay, "Playlists", playlists.size) { nav.open(Route.Playlists) } }
-        item(key = "row_downloads") {
-            LibraryRow(Icons.Outlined.FileDownload, "Downloads", downloads.size + pendingDownloads.size) { nav.open(Route.Downloads) }
-        }
-        item(key = "row_watch_later") { LibraryRow(Icons.Outlined.WatchLater, "Watch later", saved.size) { nav.open(Route.WatchLater) } }
-        item(key = "row_liked") { LibraryRow(Icons.Outlined.ThumbUp, "Liked videos", LibraryRepository.likedVideos(liked).size) { nav.open(Route.Liked) } }
-        // Clips saved on this device work signed out too; the page links to the account's clips.
-        item(key = "row_clips") {
-            val clipCount by LibraryRepository.clips.collectAsState()
-            LibraryRow(Icons.Outlined.ContentCut, "Your clips", clipCount.size.takeIf { it > 0 }) { nav.open(Route.Clips) }
+        // The library as tiles, two (on tablets three) to a row: bigger targets, all in view at once.
+        item(key = "library_tiles") {
+            // Clips saved on this device work signed out too; the page links to the account's clips.
+            val clips by LibraryRepository.clips.collectAsState()
+            val tiles = listOf(
+                LibraryTile(Icons.Outlined.History, "History", history.size, Route.History),
+                LibraryTile(Icons.Outlined.WatchLater, "Watch later", saved.size, Route.WatchLater),
+                LibraryTile(Icons.Outlined.PlaylistPlay, "Playlists", playlists.size, Route.Playlists),
+                LibraryTile(Icons.Outlined.ThumbUp, "Liked videos", LibraryRepository.likedVideos(liked).size, Route.Liked),
+                LibraryTile(Icons.Outlined.FileDownload, "Downloads", downloads.size + pendingDownloads.size, Route.Downloads),
+                LibraryTile(Icons.Outlined.ContentCut, "Your clips", clips.size, Route.Clips)
+            )
+            val columns = if (com.nexusstream.app.ui.components.isWideWindow()) 3 else 2
+            Column(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                tiles.chunked(columns).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.height(IntrinsicSize.Min)) {
+                        row.forEach { tile -> LibraryTileCard(tile, Modifier.weight(1f).fillMaxHeight()) { nav.open(tile.route) } }
+                    }
+                }
+            }
         }
         if (com.nexusstream.app.data.GoogleAccount.isSignedIn()) {
             item(key = "row_movies") {
@@ -939,6 +970,27 @@ private fun YouTab(nav: YouTubeNav, onSelectVideo: (MediaItemModel, List<MediaIt
         item(key = "row_settings") { LibraryRow(Icons.Outlined.Settings, "Settings", null) { nav.open(Route.Settings) } }
         item(key = "row_import") {
             LibraryRow(Icons.Outlined.FileUpload, "Import from Google Takeout", null) { picker.launch("*/*") }
+        }
+    }
+}
+
+private class LibraryTile(val icon: ImageVector, val title: String, val count: Int, val route: Route)
+
+@Composable
+private fun LibraryTileCard(tile: LibraryTile, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(22.dp)
+    Column(
+        modifier = modifier
+            .clickable(onClick = onClick)
+            .glassTile(shape)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        Icon(tile.icon, contentDescription = null, tint = OriginalColors.Accent, modifier = Modifier.size(24.dp))
+        Spacer(modifier = Modifier.height(18.dp))
+        Column {
+            Text(tile.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = OriginalColors.TextPrimary)
+            Text(if (tile.count == 0) "Empty" else tile.count.toString(), fontSize = 13.sp, color = OriginalColors.TextSecondary)
         }
     }
 }

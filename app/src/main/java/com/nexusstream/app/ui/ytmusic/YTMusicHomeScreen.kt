@@ -118,7 +118,11 @@ import com.nexusstream.app.data.MusicShelf
 import com.nexusstream.app.data.YouTubeRepository
 import com.nexusstream.app.model.MediaItemModel
 import com.nexusstream.app.ui.components.BottomNavEntry
-import com.nexusstream.app.ui.components.GlassNavBar
+import com.nexusstream.app.ui.components.AppDock
+import com.nexusstream.app.ui.components.DOCK_PLAYER_HEIGHT
+import com.nexusstream.app.ui.components.DOCK_SPACE
+import com.nexusstream.app.ui.components.DockPlayer
+import com.nexusstream.app.ui.theme.auraBackground
 import com.nexusstream.app.ui.components.OriginalColors
 import com.nexusstream.app.ui.components.FeedState
 import com.nexusstream.app.ui.components.OriginalError
@@ -234,7 +238,7 @@ fun YTMusicHomeScreen(
     val scrollEdge = rememberScrollEdge()
     val frost = rememberScrollEdgeFrost(scrollEdge)
     val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val bottomSpace = navBarInset + (if (wide) 0.dp else 78.dp) + (if (currentPlayingItem != null) 72.dp else 0.dp)
+    val bottomSpace = navBarInset + (if (wide) 0.dp else DOCK_SPACE) + (if (currentPlayingItem != null) DOCK_PLAYER_HEIGHT + 2.dp else 0.dp)
 
     Row(modifier = modifier.fillMaxSize().background(OriginalColors.MusicBackground)) {
     if (wide) com.nexusstream.app.ui.components.SideNavRail(navEntries, selectedTab, onSelect = { selectedTab = it })
@@ -243,28 +247,19 @@ fun YTMusicHomeScreen(
             .weight(1f)
             .fillMaxHeight()
     ) {
-        // YT Music's ambient glow at the top of the page, tinted by what is playing. It sits
-        // under the glass header, which picks it up as a soft wash of colour.
-        val ambientTarget = currentPlayingItem?.dominantColor
-            ?.takeIf { it != Color.Unspecified && it.alpha > 0f }
-            ?: Color(0xFF5B6B8C)
-        val ambient by androidx.compose.animation.animateColorAsState(ambientTarget, tween(900), label = "MusicAmbient")
-        val ambientAlpha = if (ThemeState.palette.isDark) 0.42f else 0.22f
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .glassBackdrop(backdrop)
+                // The glow of what is playing. It sits under the glass header, which picks it up.
+                .auraBackground(1.4f)
                 .nestedScroll(scrollEdge.connection)
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(360.dp)
-                    .background(Brush.verticalGradient(listOf(ambient.copy(alpha = ambientAlpha), Color.Transparent)))
-            )
             CompositionLocalProvider(LocalChromePadding provides PaddingValues(top = headerHeight, bottom = bottomSpace)) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            if (isSearchActive && searchQuery.isNotBlank()) {
+        // Search results are one more place beside the tabs.
+        val place = if (isSearchActive && searchQuery.isNotBlank()) SEARCH_PLACE else selectedTab
+        com.nexusstream.app.ui.components.TabSwitcher(place, Modifier.fillMaxSize()) { tab ->
+            if (tab == SEARCH_PLACE) {
                 Column(modifier = Modifier.fillMaxSize().padding(top = headerHeight)) {
                     OriginalFilterChips(
                         labels = YTMusicPages.SearchFilter.entries.map { it.label },
@@ -288,7 +283,7 @@ fun YTMusicHomeScreen(
                         is FeedState.Error -> LegacyMusicSearch(searchState, nav, onSelectTrack, onRetry = { reloadKey++ })
                     }
                 }
-            } else if (selectedTab == 1) {
+            } else if (tab == 1) {
                 MusicPageList(
                     browseId = YTMusicPages.EXPLORE,
                     nav = nav,
@@ -301,7 +296,7 @@ fun YTMusicHomeScreen(
                         }
                     }
                 )
-            } else if (selectedTab == 2) {
+            } else if (tab == 2) {
                 // Samples: a full-screen vertical feed of short music-video previews.
                 MusicSamplesScreen(
                     playbackService = playbackService,
@@ -309,7 +304,7 @@ fun YTMusicHomeScreen(
                     topInset = headerHeight,
                     bottomInset = bottomSpace
                 )
-            } else if (selectedTab == 3) {
+            } else if (tab == 3) {
                 val tabs = remember(signedIn) {
                     (if (signedIn) YTMusicPages.LibraryTab.entries.map { it.label } + listOf("History", "Recap", "New episodes", "Episodes for later") else emptyList()) +
                         listOf("Downloads", "On this device")
@@ -419,41 +414,25 @@ fun YTMusicHomeScreen(
             )
         }
 
-        // Bottom overlay: the mini player and the navigation bar float over the shelves.
-        Column(modifier = Modifier.align(Alignment.BottomCenter)) {
-            AnimatedVisibility(
-                visible = currentPlayingItem != null && !playerOpen && selectedTab != 2,
-                enter = slideInVertically(GlassMotion.smooth()) { it / 2 } + fadeIn(GlassMotion.smooth()),
-                exit = slideOutVertically(GlassMotion.smooth()) { it / 2 } + fadeOut(GlassMotion.smooth())
-            ) {
-                val item = currentPlayingItem
-                if (item != null) {
-                    OriginalMiniPlayer(
-                        item = item,
-                        isPlaying = isPlaying,
-                        onExpand = onExpandPlayer,
-                        onTogglePlay = onTogglePlayPause,
-                        onClose = onClosePlayer,
-                        backdrop = backdrop,
-                        modifier = Modifier
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
-                            .then(if (wide) Modifier.navigationBarsPadding() else Modifier)
-                    )
-                }
-            }
-            if (!wide) GlassNavBar(
-                entries = navEntries,
-                selectedIndex = selectedTab,
-                onSelect = { selectedTab = it },
-                backdrop = backdrop,
-                modifier = Modifier
-                    .navigationBarsPadding()
-                    .padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 10.dp)
-            )
-        }
+        // The dock: now playing and the tabs, floating over the shelves.
+        AppDock(
+            entries = navEntries,
+            selectedIndex = selectedTab,
+            onSelect = { selectedTab = it },
+            player = currentPlayingItem?.takeIf { selectedTab != 2 }?.let {
+                DockPlayer(it, isPlaying, onExpandPlayer, onTogglePlayPause, onClosePlayer)
+            },
+            playbackService = playbackService,
+            backdrop = backdrop,
+            showTabs = !wide,
+            modifier = Modifier.align(Alignment.BottomCenter)
+        )
     }
     }
 }
+
+/** Search results' own place in the tab switcher, after the four tabs. */
+private const val SEARCH_PLACE = 4
 
 /** Explore's top buttons, as in the app: New releases, Charts, Moods & genres, Podcasts. */
 /**
@@ -480,7 +459,7 @@ private fun SpeedDial(onPlay: (MediaItemModel, List<MediaItemModel>) -> Unit) {
                         modifier = Modifier
                             .weight(1f)
                             .aspectRatio(1f)
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(16.dp))
                             .background(OriginalColors.MusicChip)
                             .combinedClickable(
                                 onClick = { onPlay(item, items) },
@@ -537,8 +516,8 @@ private fun ExploreButtons(nav: YouTubeNav, signedIn: Boolean) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .glassTile(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(16.dp))
+                    .glassTile(RoundedCornerShape(16.dp))
                     .clickable { nav.open(Route.MusicBrowse(browseId, label)) }
                     .padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -647,8 +626,8 @@ private fun YTMusicHeader(
                 modifier = Modifier
                     .weight(1f)
                     .height(40.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .glassTile(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(16.dp))
+                    .glassTile(RoundedCornerShape(16.dp))
                     .padding(horizontal = 16.dp),
                 contentAlignment = Alignment.CenterStart
             ) {
@@ -676,7 +655,7 @@ private fun YTMusicHeader(
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(16.dp))
                     .clickable(onClickLabel = "Switch to YouTube", onClick = onLogo)
                     .padding(4.dp)
             ) {
@@ -698,6 +677,7 @@ private fun YTMusicHeader(
                     text = "Music",
                     fontSize = 21.sp,
                     fontWeight = FontWeight.Bold,
+                    fontFamily = com.nexusstream.app.ui.theme.DisplayFamily,
                     color = OriginalColors.TextPrimary,
                     letterSpacing = (-0.5).sp
                 )
@@ -729,6 +709,7 @@ private fun YTMusicShelfCarousel(
                 text = shelf.title,
                 fontSize = 24.sp,
                 fontWeight = FontWeight.Bold,
+                fontFamily = com.nexusstream.app.ui.theme.DisplayFamily,
                 color = OriginalColors.TextPrimary
             )
             Text(

@@ -81,7 +81,7 @@ fun GoogleSignInScreen(nav: YouTubeNav) {
             IconButton(onClick = nav.back) {
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = OriginalColors.TextPrimary)
             }
-            Text("Sign in to Google", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = OriginalColors.TextPrimary)
+            Text("Sign in to Google", fontSize = 18.sp, fontWeight = FontWeight.Bold, fontFamily = com.nexusstream.app.ui.theme.DisplayFamily, color = OriginalColors.TextPrimary)
         }
         loadError?.let {
             Text(it, fontSize = 12.sp, color = OriginalColors.Danger, modifier = Modifier.padding(12.dp))
@@ -215,14 +215,14 @@ private fun SignedInPanel(nav: YouTubeNav, onSignOut: () -> Unit) {
             IconButton(onClick = nav.back) {
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = OriginalColors.TextPrimary)
             }
-            Text("Google Account", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = OriginalColors.TextPrimary)
+            Text("Google Account", fontSize = 18.sp, fontWeight = FontWeight.Bold, fontFamily = com.nexusstream.app.ui.theme.DisplayFamily, color = OriginalColors.TextPrimary)
         }
         Column(
             modifier = Modifier.fillMaxSize().padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center
         ) {
-            Text("You're signed in", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = OriginalColors.TextPrimary)
+            Text("You're signed in", fontSize = 22.sp, fontWeight = FontWeight.Bold, fontFamily = com.nexusstream.app.ui.theme.DisplayFamily, color = OriginalColors.TextPrimary)
             androidx.compose.foundation.layout.Spacer(Modifier.height(8.dp))
             Text(
                 "Your login is saved on this device and stays until you sign out.",
