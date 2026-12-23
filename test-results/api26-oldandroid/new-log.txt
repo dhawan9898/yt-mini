@@ -1,60 +1,18 @@
-12-23 10:54:09.730 W/zygote64( 4660): Unexpected CPU variant for X86 using defaults: x86_64
-12-23 10:54:10.032 W/zygote64( 4660): Class androidx.compose.runtime.snapshots.SnapshotStateList failed lock verification and will run slower.
-12-23 10:54:10.032 W/zygote64( 4660): Common causes for lock verification issues are non-optimized dex code
-12-23 10:54:10.032 W/zygote64( 4660): and incorrect proguard optimizations.
-12-23 10:54:10.067 W/zygote64( 4660): Class androidx.compose.runtime.snapshots.SnapshotStateMap failed lock verification and will run slower.
-12-23 10:54:10.774 I/zygote64( 4660): Rejecting re-init on previously-failed class java.lang.Class<uJ>: java.lang.NoClassDefFoundError: Failed resolution of: Landroid/webkit/TracingController;
-12-23 10:54:10.774 I/zygote64( 4660): Caused by: java.lang.ClassNotFoundException: Didn't find class "android.webkit.TracingController" on path: DexPathList[[zip file "/system/app/Chrome/Chrome.apk"],nativeLibraryDirectories=[/system/app/Chrome/lib/x86_64, /system/app/Chrome/Chrome.apk!/lib/x86_64, /system/lib64, /vendor/lib64, /system/lib64, /vendor/lib64]]
-12-23 10:54:10.775 I/zygote64( 4660): Rejecting re-init on previously-failed class java.lang.Class<uJ>: java.lang.NoClassDefFoundError: Failed resolution of: Landroid/webkit/TracingController;
-12-23 10:54:10.775 I/zygote64( 4660): Caused by: java.lang.ClassNotFoundException: Didn't find class "android.webkit.TracingController" on path: DexPathList[[zip file "/system/app/Chrome/Chrome.apk"],nativeLibraryDirectories=[/system/app/Chrome/lib/x86_64, /system/app/Chrome/Chrome.apk!/lib/x86_64, /system/lib64, /vendor/lib64, /system/lib64, /vendor/lib64]]
-12-23 10:54:10.776 I/zygote64( 4660): Rejecting re-init on previously-failed class java.lang.Class<uJ>: java.lang.NoClassDefFoundError: Failed resolution of: Landroid/webkit/TracingController;
-12-23 10:54:10.776 I/zygote64( 4660): Caused by: java.lang.ClassNotFoundException: Didn't find class "android.webkit.TracingController" on path: DexPathList[[zip file "/system/app/Chrome/Chrome.apk"],nativeLibraryDirectories=[/system/app/Chrome/lib/x86_64, /system/app/Chrome/Chrome.apk!/lib/x86_64, /system/lib64, /vendor/lib64, /system/lib64, /vendor/lib64]]
-12-23 10:54:10.803 E/cr_VariationsUtils( 4660): Failed reading seed file "/data/user/0/com.nexusstream.app/app_webview/variations_seed_new": /data/user/0/com.nexusstream.app/app_webview/variations_seed_new (No such file or directory)
-12-23 10:54:10.804 E/cr_VariationsUtils( 4660): Failed reading seed file "/data/user/0/com.nexusstream.app/app_webview/variations_seed": /data/user/0/com.nexusstream.app/app_webview/variations_seed (No such file or directory)
-12-23 10:54:10.926 I/zygote64( 4660): Rejecting re-init on previously-failed class java.lang.Class<kotlinx.coroutines.internal.ClassValueCtorCache$cache$1>: java.lang.NoClassDefFoundError: Failed resolution of: Ljava/lang/ClassValue;
-12-23 10:54:10.927 I/zygote64( 4660): Caused by: java.lang.ClassNotFoundException: Didn't find class "java.lang.ClassValue" on path: DexPathList[[zip file "/data/app/com.nexusstream.app-MtNXGpZiS7HN29yFquQ4OQ==/base.apk"],nativeLibraryDirectories=[/data/app/com.nexusstream.app-MtNXGpZiS7HN29yFquQ4OQ==/lib/x86_64, /data/app/com.nexusstream.app-MtNXGpZiS7HN29yFquQ4OQ==/base.apk!/lib/x86_64, /system/lib64, /vendor/lib64]]
-12-23 10:54:10.927 I/zygote64( 4660): Rejecting re-init on previously-failed class java.lang.Class<kotlinx.coroutines.internal.ClassValueCtorCache$cache$1>: java.lang.NoClassDefFoundError: Failed resolution of: Ljava/lang/ClassValue;
-12-23 10:54:10.927 I/zygote64( 4660): Caused by: java.lang.ClassNotFoundException: Didn't find class "java.lang.ClassValue" on path: DexPathList[[zip file "/data/app/com.nexusstream.app-MtNXGpZiS7HN29yFquQ4OQ==/base.apk"],nativeLibraryDirectories=[/data/app/com.nexusstream.app-MtNXGpZiS7HN29yFquQ4OQ==/lib/x86_64, /data/app/com.nexusstream.app-MtNXGpZiS7HN29yFquQ4OQ==/base.apk!/lib/x86_64, /system/lib64, /vendor/lib64]]
-12-23 10:54:10.928 I/zygote64( 4660): Rejecting re-init on previously-failed class java.lang.Class<kotlinx.coroutines.internal.ClassValueCtorCache$cache$1>: java.lang.NoClassDefFoundError: Failed resolution of: Ljava/lang/ClassValue;
-12-23 10:54:10.928 I/zygote64( 4660): Caused by: java.lang.ClassNotFoundException: Didn't find class "java.lang.ClassValue" on path: DexPathList[[zip file "/data/app/com.nexusstream.app-MtNXGpZiS7HN29yFquQ4OQ==/base.apk"],nativeLibraryDirectories=[/data/app/com.nexusstream.app-MtNXGpZiS7HN29yFquQ4OQ==/lib/x86_64, /data/app/com.nexusstream.app-MtNXGpZiS7HN29yFquQ4OQ==/base.apk!/lib/x86_64, /system/lib64, /vendor/lib64]]
-12-23 10:54:42.441 W/zygote64( 4660): Skipping duplicate class check due to unrecognized classloader
-12-23 10:54:42.481 W/zygote64( 4660): Skipping duplicate class check due to unrecognized classloader
-12-23 10:54:42.820 W/GoogleApiManager( 4660): com.google.android.gms.cast.internal.zzo could not execute call because it requires feature (integer_to_integer_map, 1).
-12-23 10:54:44.738 E/MediaPlaybackService( 4660): Stream resolution failed for aqz-KE-bpKQ: No static method decode(Ljava/lang/String;Ljava/nio/charset/Charset;)Ljava/lang/String; in class Ljava/net/URLDecoder; or its super classes (declaration of 'java.net.URLDecoder' appears in /system/framework/core-oj.jar)
-12-23 10:54:44.738 E/MediaPlaybackService( 4660): java.lang.NoSuchMethodError: No static method decode(Ljava/lang/String;Ljava/nio/charset/Charset;)Ljava/lang/String; in class Ljava/net/URLDecoder; or its super classes (declaration of 'java.net.URLDecoder' appears in /system/framework/core-oj.jar)
-12-23 10:54:44.738 E/MediaPlaybackService( 4660): 	at coil.fetch.ContentUriFetcher$$ExternalSyntheticApiModelOutline0.m$1(D8$$SyntheticClass:0)
-12-23 10:54:44.738 E/MediaPlaybackService( 4660): 	at org.schabi.newpipe.extractor.utils.Utils.decodeUrlUtf8(Utils.java:46)
-12-23 10:54:44.738 E/MediaPlaybackService( 4660): 	at org.schabi.newpipe.extractor.utils.Utils.getQueryValue(Utils.java:163)
-12-23 10:54:44.738 E/MediaPlaybackService( 4660): 	at org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubePlaylistLinkHandlerFactory.getId(YoutubePlaylistLinkHandlerFactory.java:48)
-12-23 10:54:44.738 E/MediaPlaybackService( 4660): 	at org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubePlaylistLinkHandlerFactory.onAcceptUrl(YoutubePlaylistLinkHandlerFactory.java:69)
-12-23 10:54:44.738 E/MediaPlaybackService( 4660): 	at org.schabi.newpipe.extractor.linkhandler.LinkHandlerFactory.acceptUrl(LinkHandlerFactory.java:105)
-12-23 10:54:44.738 E/MediaPlaybackService( 4660): 	at org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeStreamLinkHandlerFactory.getId(YoutubeStreamLinkHandlerFactory.java:135)
-12-23 10:54:44.738 E/MediaPlaybackService( 4660): 	at org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeStreamLinkHandlerFactory.onAcceptUrl(YoutubeStreamLinkHandlerFactory.java:222)
-12-23 10:54:44.738 E/MediaPlaybackService( 4660): 	at org.schabi.newpipe.extractor.linkhandler.LinkHandlerFactory.acceptUrl(LinkHandlerFactory.java:105)
-12-23 10:54:44.738 E/MediaPlaybackService( 4660): 	at org.schabi.newpipe.extractor.linkhandler.LinkHandlerFactory.fromUrl(LinkHandlerFactory.java:79)
-12-23 10:54:44.738 E/MediaPlaybackService( 4660): 	at org.schabi.newpipe.extractor.linkhandler.LinkHandlerFactory.fromUrl(LinkHandlerFactory.java:63)
-12-23 10:54:44.738 E/MediaPlaybackService( 4660): 	at org.schabi.newpipe.extractor.StreamingService.getStreamExtractor(StreamingService.java:303)
-12-23 10:54:44.738 E/MediaPlaybackService( 4660): 	at org.schabi.newpipe.extractor.stream.StreamInfo.getInfo(StreamInfo.java:89)
-12-23 10:54:44.738 E/MediaPlaybackService( 4660): 	at com.nexusstream.app.data.YouTubeRepository.streamInfo(YouTubeRepository.kt:270)
-12-23 10:54:44.738 E/MediaPlaybackService( 4660): 	at com.nexusstream.app.data.YouTubeRepository.fetchStream(YouTubeRepository.kt:1246)
-12-23 10:54:44.738 E/MediaPlaybackService( 4660): 	at com.nexusstream.app.data.YouTubeRepository.access$fetchStream(YouTubeRepository.kt:119)
-12-23 10:54:44.738 E/MediaPlaybackService( 4660): 	at com.nexusstream.app.data.YouTubeRepository$resolveStream$2.invokeSuspend(YouTubeRepository.kt:1241)
-12-23 10:54:44.738 E/MediaPlaybackService( 4660): 	at com.nexusstream.app.data.YouTubeRepository$resolveStream$2.invoke(Unknown Source:8)
-12-23 10:54:44.738 E/MediaPlaybackService( 4660): 	at com.nexusstream.app.data.YouTubeRepository$resolveStream$2.invoke(Unknown Source:2)
-12-23 10:54:44.738 E/MediaPlaybackService( 4660): 	at com.nexusstream.app.data.YouTubeRepository$io$2.invokeSuspend(YouTubeRepository.kt:1673)
-12-23 10:54:44.738 E/MediaPlaybackService( 4660): 	at kotlin.coroutines.jvm.internal.BaseContinuationImpl.resumeWith(ContinuationImpl.kt:33)
-12-23 10:54:44.738 E/MediaPlaybackService( 4660): 	at kotlinx.coroutines.DispatchedTask.run(DispatchedTask.kt:104)
-12-23 10:54:44.738 E/MediaPlaybackService( 4660): 	at kotlinx.coroutines.internal.LimitedDispatcher$Worker.run(LimitedDispatcher.kt:111)
-12-23 10:54:44.738 E/MediaPlaybackService( 4660): 	at kotlinx.coroutines.scheduling.TaskImpl.run(Tasks.kt:99)
-12-23 10:54:44.738 E/MediaPlaybackService( 4660): 	at kotlinx.coroutines.scheduling.CoroutineScheduler.runSafely(CoroutineScheduler.kt:584)
-12-23 10:54:44.738 E/MediaPlaybackService( 4660): 	at kotlinx.coroutines.scheduling.CoroutineScheduler$Worker.executeTask(CoroutineScheduler.kt:811)
-12-23 10:54:44.738 E/MediaPlaybackService( 4660): 	at kotlinx.coroutines.scheduling.CoroutineScheduler$Worker.runWorker(CoroutineScheduler.kt:715)
-12-23 10:54:44.738 E/MediaPlaybackService( 4660): 	at kotlinx.coroutines.scheduling.CoroutineScheduler$Worker.run(CoroutineScheduler.kt:702)
-12-23 10:54:10.774 I/zygote64( 4660): Rejecting re-init on previously-failed class java.lang.Class<uJ>: java.lang.NoClassDefFoundError: Failed resolution of: Landroid/webkit/TracingController;
-12-23 10:54:10.775 I/zygote64( 4660): Rejecting re-init on previously-failed class java.lang.Class<uJ>: java.lang.NoClassDefFoundError: Failed resolution of: Landroid/webkit/TracingController;
-12-23 10:54:10.776 I/zygote64( 4660): Rejecting re-init on previously-failed class java.lang.Class<uJ>: java.lang.NoClassDefFoundError: Failed resolution of: Landroid/webkit/TracingController;
-12-23 10:54:10.926 I/zygote64( 4660): Rejecting re-init on previously-failed class java.lang.Class<kotlinx.coroutines.internal.ClassValueCtorCache$cache$1>: java.lang.NoClassDefFoundError: Failed resolution of: Ljava/lang/ClassValue;
-12-23 10:54:10.927 I/zygote64( 4660): Rejecting re-init on previously-failed class java.lang.Class<kotlinx.coroutines.internal.ClassValueCtorCache$cache$1>: java.lang.NoClassDefFoundError: Failed resolution of: Ljava/lang/ClassValue;
-12-23 10:54:10.928 I/zygote64( 4660): Rejecting re-init on previously-failed class java.lang.Class<kotlinx.coroutines.internal.ClassValueCtorCache$cache$1>: java.lang.NoClassDefFoundError: Failed resolution of: Ljava/lang/ClassValue;
-12-23 10:54:44.738 E/MediaPlaybackService( 4660): Stream resolution failed for aqz-KE-bpKQ: No static method decode(Ljava/lang/String;Ljava/nio/charset/Charset;)Ljava/lang/String; in class Ljava/net/URLDecoder; or its super classes (declaration of 'java.net.URLDecoder' appears in /system/framework/core-oj.jar)
-12-23 10:54:44.738 E/MediaPlaybackService( 4660): java.lang.NoSuchMethodError: No static method decode(Ljava/lang/String;Ljava/nio/charset/Charset;)Ljava/lang/String; in class Ljava/net/URLDecoder; or its super classes (declaration of 'java.net.URLDecoder' appears in /system/framework/core-oj.jar)
+12-23 11:16:00.179 W/zygote64( 4915): Unexpected CPU variant for X86 using defaults: x86_64
+12-23 11:16:00.456 W/zygote64( 4915): Class androidx.compose.runtime.snapshots.SnapshotStateList failed lock verification and will run slower.
+12-23 11:16:00.456 W/zygote64( 4915): Common causes for lock verification issues are non-optimized dex code
+12-23 11:16:00.456 W/zygote64( 4915): and incorrect proguard optimizations.
+12-23 11:16:00.480 W/zygote64( 4915): Class androidx.compose.runtime.snapshots.SnapshotStateMap failed lock verification and will run slower.
+12-23 11:16:01.151 I/zygote64( 4915): Rejecting re-init on previously-failed class java.lang.Class<uJ>: java.lang.NoClassDefFoundError: Failed resolution of: Landroid/webkit/TracingController;
+12-23 11:16:01.151 I/zygote64( 4915): Caused by: java.lang.ClassNotFoundException: Didn't find class "android.webkit.TracingController" on path: DexPathList[[zip file "/system/app/Chrome/Chrome.apk"],nativeLibraryDirectories=[/system/app/Chrome/lib/x86_64, /system/app/Chrome/Chrome.apk!/lib/x86_64, /system/lib64, /vendor/lib64, /system/lib64, /vendor/lib64]]
+12-23 11:16:01.151 I/zygote64( 4915): Rejecting re-init on previously-failed class java.lang.Class<uJ>: java.lang.NoClassDefFoundError: Failed resolution of: Landroid/webkit/TracingController;
+12-23 11:16:01.152 I/zygote64( 4915): Caused by: java.lang.ClassNotFoundException: Didn't find class "android.webkit.TracingController" on path: DexPathList[[zip file "/system/app/Chrome/Chrome.apk"],nativeLibraryDirectories=[/system/app/Chrome/lib/x86_64, /system/app/Chrome/Chrome.apk!/lib/x86_64, /system/lib64, /vendor/lib64, /system/lib64, /vendor/lib64]]
+12-23 11:16:01.152 I/zygote64( 4915): Rejecting re-init on previously-failed class java.lang.Class<uJ>: java.lang.NoClassDefFoundError: Failed resolution of: Landroid/webkit/TracingController;
+12-23 11:16:01.153 I/zygote64( 4915): Caused by: java.lang.ClassNotFoundException: Didn't find class "android.webkit.TracingController" on path: DexPathList[[zip file "/system/app/Chrome/Chrome.apk"],nativeLibraryDirectories=[/system/app/Chrome/lib/x86_64, /system/app/Chrome/Chrome.apk!/lib/x86_64, /system/lib64, /vendor/lib64, /system/lib64, /vendor/lib64]]
+12-23 11:14:57.393 I/zygote64( 4556): Rejecting re-init on previously-failed class java.lang.Class<uJ>: java.lang.NoClassDefFoundError: Failed resolution of: Landroid/webkit/TracingController;
+12-23 11:14:57.394 I/zygote64( 4556): Rejecting re-init on previously-failed class java.lang.Class<uJ>: java.lang.NoClassDefFoundError: Failed resolution of: Landroid/webkit/TracingController;
+12-23 11:14:57.395 I/zygote64( 4556): Rejecting re-init on previously-failed class java.lang.Class<uJ>: java.lang.NoClassDefFoundError: Failed resolution of: Landroid/webkit/TracingController;
+12-23 11:15:29.408 E/MediaPlaybackService( 4556): Stream resolution failed for aqz-KE-bpKQ: YouTube is blocking video playback from this network right now. Try again later or on another network (for example mobile data instead of Wi-Fi).
+12-23 11:16:01.151 I/zygote64( 4915): Rejecting re-init on previously-failed class java.lang.Class<uJ>: java.lang.NoClassDefFoundError: Failed resolution of: Landroid/webkit/TracingController;
+12-23 11:16:01.151 I/zygote64( 4915): Rejecting re-init on previously-failed class java.lang.Class<uJ>: java.lang.NoClassDefFoundError: Failed resolution of: Landroid/webkit/TracingController;
+12-23 11:16:01.152 I/zygote64( 4915): Rejecting re-init on previously-failed class java.lang.Class<uJ>: java.lang.NoClassDefFoundError: Failed resolution of: Landroid/webkit/TracingController;
