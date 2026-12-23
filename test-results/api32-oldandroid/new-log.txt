@@ -1,0 +1,14 @@
+12-23 11:15:09.110 W/nexusstream.ap( 6283): Unexpected CPU variant for X86 using defaults: x86_64
+12-23 11:15:10.021 W/nexusstream.ap( 6283): Class androidx.compose.runtime.snapshots.SnapshotStateList failed lock verification and will run slower.
+12-23 11:15:10.021 W/nexusstream.ap( 6283): Common causes for lock verification issues are non-optimized dex code
+12-23 11:15:10.021 W/nexusstream.ap( 6283): and incorrect proguard optimizations.
+12-23 11:15:10.074 W/nexusstream.ap( 6283): Class androidx.compose.runtime.snapshots.SnapshotStateMap failed lock verification and will run slower.
+12-23 11:15:10.560 W/nexusstream.ap( 6283): Long monitor contention with owner DefaultDispatcher-worker-3 (6312) at void coil.disk.DiskLruCache.initialize()(DiskLruCache.kt:184) waiters=3 in coil.disk.DiskLruCache$Snapshot coil.disk.DiskLruCache.get(java.lang.String) for 197ms
+12-23 11:15:10.570 W/OpenGLRenderer( 6283): Failed to initialize 101010-2 format, error = EGL_SUCCESS
+12-23 11:15:10.592 W/Gralloc4( 6283): allocator 4.x is not supported
+12-23 11:15:10.627 W/OpenGLRenderer( 6283): Failed to initialize 101010-2 format, error = EGL_SUCCESS
+12-23 11:15:12.519 W/nexusstream.ap( 6283): Entry not found
+12-23 11:15:12.784 E/chromium( 6283): [1223/111512.769111:ERROR:variations_seed_loader.cc(37)] Seed missing signature.
+12-23 11:15:12.787 E/chromium( 6283): [1223/111512.787425:ERROR:variations_seed_loader.cc(69)] Failed to open file for reading. Errno: 2
+12-23 11:15:13.223 W/MediaSessionCompat( 6283): Couldn't find a unique registered media button receiver in the given context.
+12-23 11:14:40.843 E/MediaPlaybackService( 3113): Stream resolution failed for aqz-KE-bpKQ: Got error UNPLAYABLE: "This content isn't available."
