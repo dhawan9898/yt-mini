@@ -73,6 +73,8 @@ object LibraryRepository {
     /**
      * Saves run one at a time, in the order they were made. On the shared pool two quick changes
      * could finish in the wrong order and leave the older list on disk, losing the newer change.
+     * They use commit(): Android makes the main thread wait for unfinished apply() writes whenever
+     * the app or its service stops, which froze the app for a moment with a large library.
      */
     @kotlin.OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private val saveScope = CoroutineScope(Dispatchers.IO.limitedParallelism(1) + SupervisorJob() + SafeCoroutines.handler("LibrarySave"))
@@ -231,7 +233,7 @@ object LibraryRepository {
         val store = prefs ?: return
         val subs = _subscriptions.value
         saveScope.launch {
-            store.edit().putString("subscriptions", subscriptionsToJson(subs).toString()).apply()
+            store.edit().putString("subscriptions", subscriptionsToJson(subs).toString()).commit()
         }
     }
 
@@ -365,7 +367,7 @@ object LibraryRepository {
 
     private fun persistStrings(key: String, values: List<String>) {
         saveScope.launch {
-            prefs?.edit()?.putString(key, JSONArray(values).toString())?.apply()
+            prefs?.edit()?.putString(key, JSONArray(values).toString())?.commit()
         }
     }
 
@@ -508,7 +510,7 @@ object LibraryRepository {
                     .put("privacy", playlist.privacy)
                     .put("items", JSONArray(playlist.items.map(::toJson)))
             })
-            store.edit().putString("playlists", json.toString()).apply()
+            store.edit().putString("playlists", json.toString()).commit()
         }
     }
 
@@ -561,7 +563,7 @@ object LibraryRepository {
 
     private fun persistClips() {
         val current = _clips.value
-        saveScope.launch { prefs?.edit()?.putString("clips", clipsToJson(current))?.apply() }
+        saveScope.launch { prefs?.edit()?.putString("clips", clipsToJson(current))?.commit() }
     }
 
     // ---- YT Music Speed dial ----
@@ -1003,7 +1005,7 @@ object LibraryRepository {
     private fun persist(key: String, items: List<MediaItemModel>) {
         saveScope.launch {
             val json = JSONArray(items.map(::toJson)).toString()
-            prefs?.edit()?.putString(key, json)?.apply()
+            prefs?.edit()?.putString(key, json)?.commit()
         }
     }
 

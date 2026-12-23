@@ -9,6 +9,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.schabi.newpipe.extractor.Image
@@ -1207,6 +1209,9 @@ object YouTubeRepository {
         feed.items.take(2).forEach { prefetchStream(it.sourceUrl.ifBlank { it.watchUrl }) }
     }
 
+    /** Whether playing [watchUrl] needs no new lookup: its streams are known or already being fetched. */
+    fun isStreamOnTheWay(watchUrl: String): Boolean = recentStream(watchUrl) != null || prefetched.containsKey(watchUrl)
+
     /** The preloaded streams of [watchUrl] (waiting for them if still loading), leaving them for playback. */
     suspend fun prefetchedStream(watchUrl: String): ResolvedStream? =
         recentStream(watchUrl) ?: prefetched[watchUrl]?.let { runCatching { it.stream.await() }.getOrNull() }
@@ -1224,6 +1229,8 @@ object YouTubeRepository {
             ?.takeIf { System.currentTimeMillis() - it.atMs < PREFETCH_TTL_MS }
             ?.let { runCatching { it.stream.await() }.getOrNull() }
         } else null
+        // Skipped while waiting for the preloaded one: nobody needs a new lookup.
+        currentCoroutineContext().ensureActive()
         cached ?: fetchStream(watchUrl, forceRefresh)
     }
 
