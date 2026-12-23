@@ -245,7 +245,7 @@ fun ClipsScreen(
                     )
                     Icon(
                         Icons.Outlined.Delete, "Delete clip", tint = OriginalColors.TextPrimary,
-                        modifier = Modifier.clip(RoundedCornerShape(20.dp)).clickable { LibraryRepository.removeClip(clip.id) }.padding(8.dp)
+                        modifier = Modifier.clip(RoundedCornerShape(20.dp)).clickable { com.nexusstream.app.ui.components.Notices.undo(context, "Clip deleted", LibraryRepository.removeClip(clip.id)) }.padding(8.dp)
                     )
                 }
             }

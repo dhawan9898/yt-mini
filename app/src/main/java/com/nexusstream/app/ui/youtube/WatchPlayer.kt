@@ -1055,6 +1055,10 @@ private fun YouTubeSeekBar(
     /** Precise seeking: sliding the finger up off the bar makes it move ten times finer. */
     onPrecise: (Boolean) -> Unit = {}
 ) {
+    // The gestures below run on across videos: they must reach the callbacks (and length) of this one.
+    val currentOnScrub by androidx.compose.runtime.rememberUpdatedState(onScrub)
+    val currentOnScrubEnd by androidx.compose.runtime.rememberUpdatedState(onScrubEnd)
+    val currentOnPrecise by androidx.compose.runtime.rememberUpdatedState(onPrecise)
     var scrubbing by remember { mutableStateOf(false) }
     var precise by remember { mutableStateOf(false) }
     var current by remember { mutableFloatStateOf(0f) }
@@ -1073,30 +1077,30 @@ private fun YouTubeSeekBar(
         modifier = modifier
             .seekSemantics("Video progress", fraction) { target -> onScrub(target); onScrubEnd() }
             .pointerInput(Unit) {
-                detectTapGestures { offset -> onScrub((offset.x / size.width).coerceIn(0f, 1f)); onScrubEnd() }
+                detectTapGestures { offset -> currentOnScrub((offset.x / size.width).coerceIn(0f, 1f)); currentOnScrubEnd() }
             }
             .pointerInput(Unit) {
                 val preciseLift = 48.dp.toPx()
                 fun end() {
                     scrubbing = false
-                    if (precise) { precise = false; onPrecise(false) }
-                    onScrubEnd()
+                    if (precise) { precise = false; currentOnPrecise(false) }
+                    currentOnScrubEnd()
                 }
                 detectDragGestures(
                     onDragStart = { offset ->
                         scrubbing = true
                         current = (offset.x / size.width).coerceIn(0f, 1f)
-                        onScrub(current)
+                        currentOnScrub(current)
                     },
                     onDragEnd = { end() },
                     onDragCancel = { end() },
                     onDrag = { change, drag ->
                         change.consume()
                         val nowPrecise = change.position.y < -preciseLift
-                        if (nowPrecise != precise) { precise = nowPrecise; onPrecise(nowPrecise) }
+                        if (nowPrecise != precise) { precise = nowPrecise; currentOnPrecise(nowPrecise) }
                         current = if (precise) (current + drag.x / size.width / 10f).coerceIn(0f, 1f)
                         else (change.position.x / size.width).coerceIn(0f, 1f)
-                        onScrub(current)
+                        currentOnScrub(current)
                     }
                 )
             }

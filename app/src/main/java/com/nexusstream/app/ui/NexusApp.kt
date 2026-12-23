@@ -557,7 +557,11 @@ fun NexusApp() {
             secondaryColor = currentItem?.secondaryColor ?: Color(0xFFFF7675),
             musicSide = false
         ) {
-            com.nexusstream.app.ui.tv.TvApp(activeService)
+            com.nexusstream.app.ui.tv.TvApp(
+                activeService,
+                openPlayer = currentScreen != AppScreen.HOME,
+                onPlayerOpened = { currentScreen = AppScreen.HOME }
+            )
         }
         return
     }
@@ -667,7 +671,8 @@ fun NexusApp() {
                                     is Route.Multiview -> com.nexusstream.app.ui.youtube.MultiviewScreen(
                                         route, nav, activeService,
                                         onOpen = { item -> nav.back(); playVideo(item, listOf(item)) },
-                                        miniPlayer = miniPlayer
+                                        miniPlayer = miniPlayer,
+                                        covered = playerOpen || index < backStack.lastIndex
                                     )
                                     is Route.Clips -> com.nexusstream.app.ui.youtube.ClipsScreen(nav, onPlayClip = { clip ->
                                         currentMode = AppMode.YOUTUBE_VIDEO

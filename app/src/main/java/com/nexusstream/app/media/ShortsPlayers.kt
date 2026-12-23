@@ -137,7 +137,8 @@ class ShortsPlayers(private val service: MediaPlaybackService, private val scope
 
     /** The app went to the background: pause, and hold anything still loading. */
     fun pauseForBackground(): Boolean {
-        val wasPlaying = activeSlot.player.playWhenReady
+        // One still loading would have started by itself.
+        val wasPlaying = activeSlot.player.playWhenReady || (wantPlay && activeSlot.job?.isActive == true)
         wantPlay = false
         slots.forEach { it.player.playWhenReady = false }
         return wasPlaying

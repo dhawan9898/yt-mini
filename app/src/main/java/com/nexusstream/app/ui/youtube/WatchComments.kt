@@ -238,9 +238,10 @@ internal fun CommentsList(page: CommentsPage, sort: CommentsApi.Sort, onSort: (C
         val createParams = page.createParams
         if (createParams != null) {
             item(key = "compose") {
-                CommentComposer(avatarUrl = profile?.avatarUrl.orEmpty(), placeholder = "Add a comment...") { text ->
+                CommentComposer(avatarUrl = profile?.avatarUrl.orEmpty(), placeholder = "Add a comment...") { text, done ->
                     scope.launch {
                         val result = withContext(Dispatchers.IO) { runCatching { CommentsApi.post(createParams, text) } }
+                        done(result.isSuccess)
                         result.onSuccess {
                             items = listOf(
                                 CommentModel(
@@ -268,10 +269,14 @@ internal fun CommentsList(page: CommentsPage, sort: CommentsApi.Sort, onSort: (C
     OnReachEnd(listState) { loadMore() }
 }
 
-/** Avatar, a text field and a send button. [onSend] gets the trimmed text. */
+/**
+ * Avatar, a text field and a send button. [onSend] gets the trimmed text and reports back whether it
+ * was sent: only then is the field emptied, so a comment that failed is still there to send again.
+ */
 @Composable
-internal fun CommentComposer(avatarUrl: String, placeholder: String, onSend: (String) -> Unit) {
+internal fun CommentComposer(avatarUrl: String, placeholder: String, onSend: (String, done: (Boolean) -> Unit) -> Unit) {
     var text by remember { mutableStateOf("") }
+    var sending by remember { mutableStateOf(false) }
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -292,10 +297,14 @@ internal fun CommentComposer(avatarUrl: String, placeholder: String, onSend: (St
         }
         if (text.isNotBlank()) {
             IconButton(onClick = {
-                onSend(text.trim())
-                text = ""
-            }) {
-                Icon(Icons.AutoMirrored.Rounded.Send, "Send", tint = OriginalColors.Accent)
+                val sent = text
+                sending = true
+                onSend(sent.trim()) { ok ->
+                    sending = false
+                    if (ok && text == sent) text = ""
+                }
+            }, enabled = !sending) {
+                Icon(Icons.AutoMirrored.Rounded.Send, "Send", tint = if (sending) OriginalColors.TextSecondary else OriginalColors.Accent)
             }
         }
     }
@@ -460,9 +469,10 @@ internal fun CommentRow(comment: CommentModel, isReply: Boolean = false) {
         val replyParams = comment.replyParams
         if (replying && replyParams != null) {
             Box(Modifier.padding(start = 32.dp)) {
-                CommentComposer(avatarUrl = profile?.avatarUrl.orEmpty(), placeholder = "Add a reply...") { text ->
+                CommentComposer(avatarUrl = profile?.avatarUrl.orEmpty(), placeholder = "Add a reply...") { text, done ->
                     scope.launch {
                         withContext(Dispatchers.IO) { runCatching { CommentsApi.reply(replyParams, text) } }
+                            .also { done(it.isSuccess) }
                             .onSuccess {
                                 replying = false
                                 replies = (replies.orEmpty()) + CommentModel(

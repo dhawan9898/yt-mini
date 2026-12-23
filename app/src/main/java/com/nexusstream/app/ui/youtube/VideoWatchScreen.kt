@@ -268,14 +268,15 @@ fun VideoWatchScreen(
     }
     val likedItems by LibraryRepository.liked.collectAsState()
     val isLiked = likedItems.any { it.id == mediaItem.id }
-    var showSaveSheet by remember { mutableStateOf(false) }
-    var showClipMaker by remember { mutableStateOf(false) }
+    // Sheets that act on this video close when the next one starts, or the tap would land on that.
+    var showSaveSheet by remember(mediaItem.id) { mutableStateOf(false) }
+    var showClipMaker by remember(mediaItem.id) { mutableStateOf(false) }
     // A new video (autoplay, Up next) starts with its description folded, like YouTube.
     var isDescriptionExpanded by remember(mediaItem.id) { mutableStateOf(false) }
 
     var isFullscreen by remember { mutableStateOf(false) }
     var showOptions by remember { mutableStateOf(false) }
-    var showDownloadSheet by remember { mutableStateOf(false) }
+    var showDownloadSheet by remember(mediaItem.id) { mutableStateOf(false) }
     var showChapters by remember { mutableStateOf(false) }
     var showTranscript by remember { mutableStateOf(false) }
     var heatmap by remember(mediaItem.id) { mutableStateOf<List<WatchExtras.HeatPoint>>(emptyList()) }

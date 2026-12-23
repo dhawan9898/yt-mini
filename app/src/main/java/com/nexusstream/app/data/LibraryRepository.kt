@@ -625,9 +625,16 @@ object LibraryRepository {
         return clip
     }
 
-    fun removeClip(id: String) {
+    /** Deletes the clip and returns what puts it back in its place. */
+    fun removeClip(id: String): () -> Unit {
+        val at = _clips.value.indexOfFirst { it.id == id }
+        val clip = _clips.value.getOrNull(at) ?: return {}
         _clips.value = _clips.value.filter { it.id != id }
         persistClips()
+        return {
+            _clips.value = _clips.value.toMutableList().apply { add(at.coerceAtMost(size), clip) }
+            persistClips()
+        }
     }
 
     internal fun clipsToJson(list: List<Clip>): String = JSONArray(list.map { c ->

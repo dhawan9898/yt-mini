@@ -375,12 +375,15 @@ fun MultiviewScreen(
     nav: YouTubeNav,
     service: MediaPlaybackService?,
     onOpen: (MediaItemModel) -> Unit,
-    miniPlayer: MiniPlayerHooks
+    miniPlayer: MiniPlayerHooks,
+    /** The player or another page lies over it: the streams wait, or both would be heard. */
+    covered: Boolean = false
 ) {
     PageScaffold(title = "Multiview", onBack = nav.back, miniPlayer = miniPlayer, maxContentWidth = androidx.compose.ui.unit.Dp.Unspecified) {
         if (service == null) return@PageScaffold
         val streams = remember(route) { route.items.distinctBy { it.id }.take(MULTIVIEW_MAX) }
-        LaunchedEffect(Unit) { service.closePlayback() }
+        val isCovered by androidx.compose.runtime.rememberUpdatedState(covered)
+        LaunchedEffect(covered) { if (!covered) service.closePlayback() }
         // Guests of each other: no audio focus, so starting one tile never pauses another.
         val players = remember(streams) { streams.map { service.createShortsPlayer(handleAudioFocus = false) } }
         DisposableEffect(players) { onDispose { players.forEach { runCatching { it.release() } } } }
@@ -401,9 +404,10 @@ fun MultiviewScreen(
                 player.repeatMode = androidx.media3.common.Player.REPEAT_MODE_OFF
                 player.setMediaSource(source)
                 player.prepare()
-                player.playWhenReady = true
+                player.playWhenReady = !isCovered
             }
         }
+        LaunchedEffect(covered, players) { players.forEach { it.playWhenReady = !covered } }
         LaunchedEffect(audible, players) { players.forEachIndexed { i, p -> p.volume = if (i == audible) 1f else 0f } }
         // The screen stays on while watching; leaving the app pauses every tile.
         val view = androidx.compose.ui.platform.LocalView.current
@@ -416,7 +420,7 @@ fun MultiviewScreen(
             val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
                 when (event) {
                     androidx.lifecycle.Lifecycle.Event.ON_STOP -> players.forEach { it.playWhenReady = false }
-                    androidx.lifecycle.Lifecycle.Event.ON_START -> players.forEach { it.playWhenReady = true }
+                    androidx.lifecycle.Lifecycle.Event.ON_START -> players.forEach { it.playWhenReady = !isCovered }
                     else -> Unit
                 }
             }
