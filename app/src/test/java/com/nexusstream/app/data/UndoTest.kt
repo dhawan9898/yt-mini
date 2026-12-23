@@ -94,4 +94,43 @@ class UndoTest {
         field(LibraryRepository, "prefs", prefs)
         assertEquals(0.5f, WatchPositions.fraction("old"))
     }
+
+    @Test fun onlyTheSwipedCopyLeavesAPlaylistAndReturns() {
+        val playlist = LibraryRepository.createPlaylist("p", listOf("a", "b", "a", "c").map { item(it) }).id
+        fun now() = ids(LibraryRepository.playlists.value.first { it.id == playlist }.items)
+        val undo = LibraryRepository.removeFromPlaylist(playlist, "a", copy = 1)
+        assertEquals(listOf("a", "b", "c"), now())
+        undo()
+        assertEquals(listOf("a", "b", "a", "c"), now())
+    }
+
+    @Test fun movingACopyAddressesThatCopyOnTheAccount() {
+        // The second "a" goes to the top.
+        assertEquals(2 to null, LibraryRepository.accountMove(listOf("a", "b", "a", "c"), listOf("a", "a", "b", "c"), 0, 1))
+        // The first "a" goes behind the second.
+        assertEquals(0 to 2, LibraryRepository.accountMove(listOf("a", "b", "a", "c"), listOf("b", "a", "a", "c"), 2, 0))
+        // Added back at the end, then moved to its old place after "b".
+        assertEquals(3 to 1, LibraryRepository.accountMove(listOf("a", "b", "c", "a"), listOf("a", "b", "a", "c"), 2, null))
+        assertEquals(null, LibraryRepository.accountMove(listOf("b"), listOf("a", "b"), 0, 0))
+    }
+
+    @Test fun aSyncDoesNotBringBackWhatWasRemovedFromHistory() {
+        val account = listOf("a", "b", "c").map { item(it) }
+        account.forEach { LibraryRepository.recordPlayed(it) }
+        val undo = LibraryRepository.removeFromHistory("b")
+        assertEquals(listOf("a", "c"), ids(LibraryRepository.withoutRemoved(account)))
+        undo()
+        assertEquals(listOf("a", "b", "c"), ids(LibraryRepository.withoutRemoved(account)))
+        LibraryRepository.clearWatchHistory()
+        assertTrue(LibraryRepository.withoutRemoved(account).isEmpty())
+        LibraryRepository.recordPlayed(item("c"))
+        assertEquals(listOf("c"), ids(LibraryRepository.withoutRemoved(account)))
+    }
+
+    @Test fun aSyncDoesNotBringBackAForgottenPlace() {
+        val later = System.currentTimeMillis() + 60 * 60_000L
+        val all = JSONObject().put("v", JSONObject().put("gone", 50).put("t", 1L))
+        assertEquals(null, WatchPositions.mergeRemote(all, "v", 50, 100_000L, later))
+        assertEquals(80_000L, WatchPositions.mergeRemote(all, "v", 80, 100_000L, later)!!.getJSONObject("v").getLong("p"))
+    }
 }

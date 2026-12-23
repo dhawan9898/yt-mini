@@ -73,6 +73,9 @@ fun CastButton(modifier: Modifier = Modifier) {
     )
 }
 
+/** The session and video last sent to a receiver. */
+private var sentToReceiver: String? = null
+
 /**
  * While a Cast session is connected, sends [item] to the receiver (and again whenever the video
  * changes) and pauses local playback. Uses a single combined video + audio stream (up to 720p).
@@ -109,6 +112,9 @@ fun CastEffect(item: MediaItemModel, playbackService: MediaPlaybackService, audi
     LaunchedEffect(session, item.id) {
         val active = session ?: return@LaunchedEffect
         val client = active.remoteMediaClient ?: return@LaunchedEffect
+        // The player was closed and opened again: the TV is already playing this, further along.
+        val key = "${active.sessionId}|$audioOnly|${item.id}"
+        if (key == sentToReceiver && client.hasMediaSession()) return@LaunchedEffect
         val target = YouTubeRepository.castTarget(item.watchUrl, audioOnly).getOrNull() ?: return@LaunchedEffect
 
         val player = playbackService.getPlayer()
@@ -131,5 +137,6 @@ fun CastEffect(item: MediaItemModel, playbackService: MediaPlaybackService, audi
                 .setCurrentTime(positionMs)
                 .build()
         )
+        sentToReceiver = key
     }
 }

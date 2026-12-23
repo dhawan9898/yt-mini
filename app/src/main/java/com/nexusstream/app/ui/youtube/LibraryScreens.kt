@@ -434,7 +434,9 @@ fun LocalPlaylistScreen(
                 items(order.rows, key = { it.key }) { row ->
                     val video = row.item
                     val remove = {
-                        Notices.undo(context, "Removed from \"${playlist.name}\"", LibraryRepository.removeFromPlaylist(playlist.id, video.id))
+                        Notices.undo(context, "Removed from \"${playlist.name}\"", order.remove(row.key) { copy ->
+                            LibraryRepository.removeFromPlaylist(playlist.id, video.id, copy)
+                        })
                     }
                     SwipeToRemove("Remove from playlist", remove, Modifier.reorderRow(this, order, row.key)) {
                         Row(
@@ -451,7 +453,12 @@ fun LocalPlaylistScreen(
                             Box(modifier = Modifier.weight(1f)) {
                                 CompactVideoRow(
                                     item = video,
-                                    onClick = { onSelectVideo(video, playlist.items) },
+                                    onClick = {
+                                        // Its own object, so that of two copies the tapped one plays.
+                                        val tapped = video.copy()
+                                        val at = order.indexOf(row.key)
+                                        onSelectVideo(tapped, order.rows.mapIndexed { i, r -> if (i == at) tapped else r.item })
+                                    },
                                     onChannelClick = video.channelUrl.takeIf { it.isNotBlank() }?.let { { nav.openChannelOf(video) } },
                                     onRemove = remove,
                                     removeLabel = "Remove from playlist"

@@ -1,5 +1,6 @@
 package com.nexusstream.app.ui.player
 
+import kotlinx.coroutines.ensureActive
 import com.nexusstream.app.ui.theme.GlassTextButton as TextButton
 import com.nexusstream.app.ui.theme.GlassIconButton as IconButton
 import com.nexusstream.app.ui.theme.bouncyClickable
@@ -137,13 +138,18 @@ fun MusicPlayerScreen(
     var lyrics by remember(item.id) { mutableStateOf<FeedState<LyricsRepository.Lyrics>?>(null) }
     var related by remember(item.id) { mutableStateOf<FeedState<List<YTMusicApi.Section>>?>(null) }
     LaunchedEffect(panel, item.id) {
-        if (panel == PlayerPanel.LYRICS && lyrics == null) {
+        if (panel == PlayerPanel.LYRICS && (lyrics == null || lyrics is FeedState.Loading)) {
             lyrics = FeedState.Loading
-            lyrics = LyricsRepository.fetch(item.title, item.artistOrChannel, item.durationMs, item.id).toFeedState()
+            val found = LyricsRepository.fetch(item.title, item.artistOrChannel, item.durationMs, item.id).toFeedState()
+            // Left before it arrived: still "Loading", so opening the tab again looks it up again.
+            ensureActive()
+            lyrics = found
         }
-        if (panel == PlayerPanel.RELATED && related == null) {
+        if (panel == PlayerPanel.RELATED && (related == null || related is FeedState.Loading)) {
             related = FeedState.Loading
-            related = YouTubeRepository.musicRelated(item).toFeedState()
+            val found = YouTubeRepository.musicRelated(item).toFeedState()
+            ensureActive()
+            related = found
         }
     }
     val savedItems by LibraryRepository.liked.collectAsState()
