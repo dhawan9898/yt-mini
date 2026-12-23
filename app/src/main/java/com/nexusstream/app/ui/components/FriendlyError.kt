@@ -12,6 +12,8 @@ object FriendlyError {
         var e: Throwable? = error
         var depth = 0
         while (e != null && depth++ < 6) {
+            // Before "offline": writing to a full phone fails with the same kind of error.
+            if (e.message.orEmpty().let { "ENOSPC" in it || "No space left" in it }) return STORAGE_FULL
             when (e) {
                 is UnknownHostException -> return OFFLINE
                 is SocketTimeoutException -> return SLOW
@@ -74,6 +76,7 @@ object FriendlyError {
 
     const val OFFLINE = "You're offline. Check your connection and try again."
     const val SLOW = "That took too long. Check your connection and try again."
+    const val STORAGE_FULL = "Your phone's storage is full. Free up some space and try again."
     const val GENERIC = "Something went wrong. Please try again."
 }
 

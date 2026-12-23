@@ -353,13 +353,39 @@ object LibraryRepository {
     /** Long enough for "Undo" to be tapped before YouTube hears about it: feedback can't be taken back. */
     private const val FEEDBACK_DELAY_MS = 8_000L
 
+    /** Feedback not sent yet, on disk too: the app can be closed before its time comes. */
+    private val unsentFeedback = MutableStateFlow<Set<String>>(emptySet())
+    /** What was still unsent when the app was last closed. */
+    @Volatile private var leftFeedback: List<String> = emptyList()
+
+    private fun forgetFeedback(token: String) {
+        if (token !in unsentFeedback.value) return
+        unsentFeedback.update { it - token }
+        persistStrings("unsent_feedback", unsentFeedback.value.toList())
+    }
+
+    /** Once per app start: sends the feedback a closed app left behind, with one try each. */
+    private fun sendLeftFeedback() {
+        val tokens = leftFeedback
+        leftFeedback = emptyList()
+        for (token in tokens) {
+            runCatching { AccountApi.feedback(token) }
+            forgetFeedback(token)
+        }
+    }
+
     /** Sends feedback to the account a little later, unless it was undone ([stillWanted]) by then. */
     private fun feedbackLater(token: String, failMessage: String, stillWanted: () -> Boolean) {
         if (!GoogleAccount.isSignedIn()) return
-        val send = undoable { if (stillWanted()) remote(failMessage) { AccountApi.feedback(token) } }
+        unsentFeedback.update { it + token }
+        persistStrings("unsent_feedback", unsentFeedback.value.toList())
+        val send = undoable {
+            if (stillWanted()) remote(failMessage) { AccountApi.feedback(token) }
+        }
         accountScope.launch {
             kotlinx.coroutines.delay(FEEDBACK_DELAY_MS)
             kotlinx.coroutines.withContext(Dispatchers.Main) { send() }
+            forgetFeedback(token)
         }
     }
 
@@ -374,6 +400,7 @@ object LibraryRepository {
             feedbackLater(token, "Couldn't tell YouTube you're not interested") { id in _hidden.value.videoIds }
         }
         return {
+            InnerTube.feedbackFor(id)?.notInterested?.let(::forgetFeedback)
             _hidden.value = _hidden.value.copy(videoIds = _hidden.value.videoIds - id)
             persistStrings("hidden_videos", _hidden.value.videoIds.toList())
         }
@@ -390,6 +417,7 @@ object LibraryRepository {
             feedbackLater(token, "Couldn't tell YouTube to stop recommending $name") { name in _hidden.value.channels }
         }
         return {
+            videoId?.let(InnerTube::feedbackFor)?.dontRecommendChannel?.let(::forgetFeedback)
             _hidden.value = _hidden.value.copy(channels = _hidden.value.channels - name)
             persistStrings("hidden_channels", _hidden.value.channels.toList())
         }
@@ -879,6 +907,9 @@ object LibraryRepository {
         prefs = p
         _saved.value = read(p.getString("saved", null))
         _history.value = read(p.getString("history", null))
+        playedHere.value = readStrings(p.getString("played_here", null)).toSet()
+        leftFeedback = readStrings(p.getString("unsent_feedback", null))
+        unsentFeedback.value = leftFeedback.toSet()
         _liked.value = read(p.getString("liked", null))
         _disliked.value = readStrings(p.getString("disliked", null)).toSet()
         _playlists.value = readPlaylists(p.getString("playlists", null))
@@ -952,6 +983,7 @@ object LibraryRepository {
         _accountSyncing.value = true
         repoScope.launch {
             try {
+                sendLeftFeedback()
                 // Right after sign-in YouTube can still refuse the brand-new session for a moment:
                 // try a few times before saying anything.
                 var result = runCatching { pullAccount() }
@@ -1010,10 +1042,14 @@ object LibraryRepository {
         }
 
         val remote = AccountApi.playlistsFor("dQw4w9WgXcQ")
+            // Watch later is always listed: nothing at all means YouTube didn't answer properly.
+            .also { check(it.isNotEmpty()) { "YouTube didn't return the playlists" } }
             .filter { it.id != AccountApi.WATCH_LATER && it.id != AccountApi.LIKED }
         val byRemote = _playlists.value.filter { it.remoteId.isNotEmpty() }.associateBy { it.remoteId }
         val pulled = remote.map { r ->
-            val items = keepLocal(AccountApi.playlistEntries(r.id))
+            // One playlist that can't be read keeps what is here; it must not stop the whole sync.
+            val items = runCatching { keepLocal(AccountApi.playlistEntries(r.id)) }
+                .getOrElse { byRemote[r.id]?.items ?: emptyList() }
             byRemote[r.id]?.copy(name = r.title, items = items, privacy = r.privacy) ?: Playlist("yt:${r.id}", r.title, items, r.id, r.privacy)
         }
         // Playlists that only live on this device go up to the account.
@@ -1042,12 +1078,16 @@ object LibraryRepository {
             if (accountHistory.isNotEmpty()) {
                 val music = _history.value.filter { it.contentType == MediaContentType.MUSIC_TRACK }
                 val musicIds = music.map { it.id }.toSet()
-                // Videos played here since the last sync may not have reached the account yet.
-                val recent = _history.value.filter { it.id in playedSinceSync && it.contentType != MediaContentType.MUSIC_TRACK }
-                playedSinceSync.clear()
-                _history.value = (recent + accountHistory.filter { it.id !in musicIds } + music)
+                val fromAccount = accountHistory.filter { it.id !in musicIds }
+                // Videos played here may not have reached the account yet, and those watched
+                // offline never do: they stay until the account lists them.
+                val local = _history.value.filter { it.contentType != MediaContentType.MUSIC_TRACK }
+                val onAccount = fromAccount.map { it.id }.toSet()
+                playedHere.update { played -> played.filter { id -> id !in onAccount && local.any { it.id == id } }.toSet() }
+                _history.value = (mergeHistory(local, fromAccount, playedHere.value) + music)
                     .distinctBy { it.id }.take(MAX_HISTORY)
                 persist("history", _history.value)
+                persistStrings("played_here", playedHere.value.toList())
             }
         }
         return settled()
@@ -1060,6 +1100,9 @@ object LibraryRepository {
      */
     fun clearAccountData() {
         accountSession.incrementAndGet()
+        leftFeedback = emptyList()
+        unsentFeedback.value = emptySet()
+        persistStrings("unsent_feedback", emptyList())
         _subscriptions.value = emptyList()
         persistSubscriptions()
         _liked.value = emptyList()
@@ -1075,7 +1118,28 @@ object LibraryRepository {
         lastAccountSyncMs = 0L
     }
 
-    private val playedSinceSync = java.util.Collections.synchronizedSet(HashSet<String>())
+    /** Videos in the history that were played on this device and that the account doesn't list yet. */
+    private val playedHere = MutableStateFlow<Set<String>>(emptySet())
+
+    /**
+     * The account's history with the [keep] items of the [local] one in their place: right before
+     * the next older video both have.
+     */
+    internal fun mergeHistory(local: List<MediaItemModel>, account: List<MediaItemModel>, keep: Set<String>): List<MediaItemModel> {
+        val out = account.toMutableList()
+        val onAccount = account.map { it.id }.toSet()
+        var anchor: String? = null
+        for (item in local.asReversed()) {
+            if (item.id in onAccount) {
+                anchor = item.id
+            } else if (item.id in keep) {
+                val at = anchor?.let { id -> out.indexOfFirst { it.id == id } } ?: out.size
+                out.add(at, item)
+                anchor = item.id
+            }
+        }
+        return out
+    }
 
     /** YouTube's Liked videos: likes that aren't YT Music songs. */
     fun likedVideos(all: List<MediaItemModel> = _liked.value): List<MediaItemModel> =
@@ -1087,7 +1151,11 @@ object LibraryRepository {
 
     fun recordPlayed(item: MediaItemModel) {
         if (_historyPaused.value || GoogleAccount.incognito.value) return
-        playedSinceSync += item.id
+        if (item.contentType != MediaContentType.MUSIC_TRACK && item.id !in playedHere.value) {
+            val known = _history.value.map { it.id }.toSet()
+            playedHere.update { played -> played.filter { it in known }.toSet() + item.id }
+            persistStrings("played_here", playedHere.value.toList())
+        }
         _history.value = (listOf(item) + _history.value.filter { it.id != item.id }).take(MAX_HISTORY)
         persist("history", _history.value)
     }
