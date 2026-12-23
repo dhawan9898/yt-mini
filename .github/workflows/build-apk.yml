@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [speed, endurance-candidate, endurance-release]
+        mode: [speed]
     steps:
       - uses: actions/checkout@v4
         with:

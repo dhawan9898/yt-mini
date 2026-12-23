@@ -286,6 +286,8 @@ adb("wait-for-device")
 W, H = map(int, re.search(r"(\d+)x(\d+)", sh("wm size")).groups())
 out("device", size=[W, H], cpu=sh("nproc").strip(), mem=sh("grep MemTotal /proc/meminfo").strip())
 adb("logcat", "-G", "16M")
+time.sleep(60)  # let the fresh emulator settle: its own launcher can stall on first boot
+sh("settings put global hide_error_dialogs 1")  # a system dialog over the app ruins frame numbers; ANRs still reach logcat
 
 
 def logged(build, fn):
