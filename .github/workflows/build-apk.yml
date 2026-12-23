@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [leak-1, leak-2, leak-3, leak-4, leak-release-1, leak-release-2]
+        mode: [leak-1, leak-2, leak-3, leak-4, leak-5, leak-6]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -24,6 +24,8 @@ jobs:
       - name: Build candidate (combined 3.2.0 commit) and fetch release 3.1.0
         run: |
           git worktree add ../cand 7173f1ca6faaa7b85023737411eb34435c6008a0
+          sed -i 's/context\.getSystemService(Context\.UI_MODE_SERVICE)/context.applicationContext.getSystemService(Context.UI_MODE_SERVICE)/' ../cand/app/src/main/java/com/nexusstream/app/ui/tv/TvApp.kt
+          (cd ../cand && git diff --stat | grep TvApp)
           (cd ../cand && chmod +x gradlew && ./gradlew assembleRelease -Pandroid.injected.version.code=$(git rev-list --count HEAD) --no-daemon -q)
           cp "$(find ../cand/app/build/outputs/apk/release -name '*.apk' | head -n 1)" candidate.apk
           curl -sfLo release310.apk https://github.com/dhawan9898/yt-mini/releases/download/v3.1.0/yt-mini-v3.1.0.apk
