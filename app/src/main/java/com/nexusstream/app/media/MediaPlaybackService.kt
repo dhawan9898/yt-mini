@@ -139,6 +139,10 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
     private var waitingForNetwork = false
     // Fresh links fetched for an expired one on the current item (an expired link is not a real failure).
     private var linkRefreshes = 0
+    private val stallWatch = StallWatch()
+    /** Items skipped one after another because they would not play; any item that plays resets it. */
+    private var skippedInARow = 0
+    private var lastLoadAtMs = 0L
     private var networkCallback: android.net.ConnectivityManager.NetworkCallback? = null
     // Every stream source retries network hiccups patiently and expired links not at all.
     @OptIn(UnstableApi::class)
@@ -204,6 +208,10 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
         const val ACTION_PREV = "com.nexusstream.action.PREV"
         const val ACTION_STOP = "com.nexusstream.action.STOP"
         private const val MAX_RETRY_ATTEMPTS = 3
+        /** After this many unplayable items in a row the queue stops: it is not the items' fault. */
+        private const val MAX_SKIPS_IN_A_ROW = 3
+        /** How long before the end the next item's stream is looked up. */
+        private const val NEXT_LOOKUP_MS = 30_000L
     }
 
     inner class LocalBinder : Binder() {
@@ -890,6 +898,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
         if (!isRetry) {
             retryCount = 0
             linkRefreshes = 0
+            prefetchedNextFor = null
             waitingForNetwork = false
             usingMuxedFallback = false
             // Shorts are short: progressive streams start sooner and match what was precached.
@@ -990,10 +999,14 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
         exoPlayer.clearMediaItems()
         _playbackState.value = _playbackState.value.copy(isResolving = true)
         // Video mode of a song plays its paired music video (the song itself may have no picture).
-        val streamSourceUrl = if (startInVideoMode && item.videoId.isNotBlank()) {
-            "https://www.youtube.com/watch?v=${item.videoId}"
-        } else item.sourceUrl
+        val streamSourceUrl = streamSourceOf(item, currentMode)
+        val now = android.os.SystemClock.elapsedRealtime()
+        val skippingQuickly = !isRetry && now - lastLoadAtMs < 700L
+        lastLoadAtMs = now
         loadJob = serviceScope.launch {
+            // Tapping Next several times: only the item the user stops at is looked up. Each lookup
+            // is several requests, and a burst of them makes YouTube refuse the ones that matter.
+            if (skippingQuickly && !YouTubeRepository.isStreamOnTheWay(streamSourceUrl)) delay(350L)
             var attempt = YouTubeRepository.resolveStream(streamSourceUrl, forceRefresh = isRetry)
             // A lookup that failed while the device was online gets one more try with fresh data
             // (YouTube answers the odd request with an error); offline, it waits for the network.
@@ -1013,6 +1026,8 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
                     errorMessage = com.nexusstream.app.ui.components.FriendlyError.orFallback(error, "Couldn't load this video. Tap Retry to try again.")
                 )
                 PlaybackHealth.recordFailure(item.id)
+                // One removed or blocked song must not end the music for good.
+                if (autoPlay) skipUnplayable(item)
                 return@launch
             }
 
@@ -1020,6 +1035,44 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
             applyResolved(item, resolved, metadata, startPositionMs, playWhenReady = autoPlay)
             _playbackState.value = _playbackState.value.copy(isResolving = false)
         }
+    }
+
+    /**
+     * Moves on from an [item] that can't be played, after a moment to read why. Stops after
+     * [MAX_SKIPS_IN_A_ROW]: then YouTube or the connection is the problem, and running through the
+     * whole queue would only lose the user's place in it.
+     */
+    private fun skipUnplayable(item: MediaItemModel?) {
+        val state = _playbackState.value
+        if (state.queueIndex + 1 >= state.queue.size || skippedInARow >= MAX_SKIPS_IN_A_ROW) return
+        skippedInARow++
+        retryJob?.cancel()
+        retryJob = serviceScope.launch {
+            delay(2_500L)
+            val now = _playbackState.value
+            if (now.hasError && now.currentItem?.id == item?.id) skipToNext()
+        }
+    }
+
+    /** Looks up the stream of the item that plays next shortly before it is needed, so it starts at once. */
+    private fun prepareNext(positionMs: Long, durationMs: Long) {
+        if (durationMs <= 0L || durationMs - positionMs > NEXT_LOOKUP_MS) return
+        val next = upcomingItem(_playbackState.value, autoplayQueue, musicSession) ?: return
+        if (prefetchedNextFor == next.id || next.sourceUrl.isEmpty()) return
+        prefetchedNextFor = next.id
+        YouTubeRepository.prefetchStream(streamSourceOf(next, currentMode))
+    }
+
+    /** Playback has waited for data for too long without an error: ask for fresh links and go on from here. */
+    private fun recoverFromStall() {
+        val item = _playbackState.value.currentItem ?: return
+        if (item.sourceUrl.isEmpty() || linkRefreshes >= 2 || !isOnline()) return
+        linkRefreshes++
+        Log.i(TAG, "No data for a while: fetching fresh links ($linkRefreshes).")
+        loadTrack(
+            item, startInVideoMode = currentMode == PlaybackMode.VIDEO, isRetry = true,
+            requestedPositionMs = if (item.isLive) 0L else exoPlayer.currentPosition
+        )
     }
 
     /** Video height and audio kbps caps. Data saver caps video at 480p and audio at 96 kbps unless the user pinned a lower quality. */
@@ -1688,6 +1741,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
         if (playbackState == Player.STATE_READY) {
             updateStableVolume(AppSettings.stableVolume.value)
             PlaybackHealth.recordSuccess()
+            skippedInARow = 0
         }
 
         // Handle track completion
@@ -1847,7 +1901,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
                 errorMessage = com.nexusstream.app.ui.components.FriendlyError.playback(cause, error.errorCodeName)
             )
             if (isOnline()) state.currentItem?.id?.let { PlaybackHealth.recordFailure(it) }
-            if (state.queueIndex + 1 < state.queue.size) skipToNext()
+            if (resumePlaying) skipUnplayable(state.currentItem)
         }
     }
 
@@ -1856,6 +1910,12 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
             var ticks = 0
             while (true) {
                 try {
+                    if (::exoPlayer.isInitialized) {
+                        val waiting = exoPlayer.playWhenReady && exoPlayer.playbackState == Player.STATE_BUFFERING
+                        if (stallWatch.stalled(waiting, exoPlayer.currentPosition, exoPlayer.bufferedPosition, android.os.SystemClock.elapsedRealtime())) {
+                            recoverFromStall()
+                        }
+                    }
                     if (::exoPlayer.isInitialized && exoPlayer.isPlaying) {
                         // Every 10 s, so the place is kept even if the app is killed mid-video.
                         if (++ticks % 25 == 0) {
@@ -1886,6 +1946,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
                         // The tick only moves the live position; the playback state changes (and
                         // its collectors recompose) only when the duration becomes known.
                         _position.value = PlaybackPosition(currentPos, bufferedPos)
+                        prepareNext(currentPos, dur)
                         if (dur != _playbackState.value.durationMs) {
                             _playbackState.value = _playbackState.value.copy(durationMs = dur)
                         }
