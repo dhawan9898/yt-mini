@@ -154,6 +154,16 @@ object LibraryRepository {
         }
     }
 
+    /**
+     * What an "Undo" button runs. It does nothing once someone signed in, out or switched channel:
+     * the change belonged to the library that was open then.
+     */
+    private fun undoable(restore: () -> Unit): () -> Unit {
+        val session = accountSession.get()
+        val identity = GoogleAccount.identity.value
+        return { if (accountSession.get() == session && GoogleAccount.identity.value == identity) restore() }
+    }
+
     /** Clears the "new" dot for a channel. */
     fun markSeen(name: String) {
         if (!isSubscribed(name)) return
@@ -338,21 +348,48 @@ object LibraryRepository {
     private val _hidden = MutableStateFlow(Hidden())
     val hidden: StateFlow<Hidden> = _hidden.asStateFlow()
 
-    /** "Not interested": hidden here, and sent to the account so recommendations learn. */
-    fun hideVideo(id: String) {
-        _hidden.value = _hidden.value.copy(videoIds = _hidden.value.videoIds + id)
-        persistStrings("hidden_videos", _hidden.value.videoIds.toList())
-        InnerTube.feedbackFor(id)?.notInterested?.let { token ->
-            remote("Couldn't tell YouTube you're not interested") { AccountApi.feedback(token) }
+    /** Long enough for "Undo" to be tapped before YouTube hears about it: feedback can't be taken back. */
+    private const val FEEDBACK_DELAY_MS = 8_000L
+
+    /** Sends feedback to the account a little later, unless it was undone ([stillWanted]) by then. */
+    private fun feedbackLater(token: String, failMessage: String, stillWanted: () -> Boolean) {
+        if (!GoogleAccount.isSignedIn()) return
+        val send = undoable { if (stillWanted()) remote(failMessage) { AccountApi.feedback(token) } }
+        accountScope.launch {
+            kotlinx.coroutines.delay(FEEDBACK_DELAY_MS)
+            kotlinx.coroutines.withContext(Dispatchers.Main) { send() }
         }
     }
 
-    /** "Don't recommend channel"; [videoId] is the video whose menu it was picked from. */
-    fun hideChannel(name: String, videoId: String? = null) {
+    /**
+     * "Not interested": hidden here, and sent to the account so recommendations learn.
+     * Returns what undoes it.
+     */
+    fun hideVideo(id: String): () -> Unit {
+        _hidden.value = _hidden.value.copy(videoIds = _hidden.value.videoIds + id)
+        persistStrings("hidden_videos", _hidden.value.videoIds.toList())
+        InnerTube.feedbackFor(id)?.notInterested?.let { token ->
+            feedbackLater(token, "Couldn't tell YouTube you're not interested") { id in _hidden.value.videoIds }
+        }
+        return {
+            _hidden.value = _hidden.value.copy(videoIds = _hidden.value.videoIds - id)
+            persistStrings("hidden_videos", _hidden.value.videoIds.toList())
+        }
+    }
+
+    /**
+     * "Don't recommend channel"; [videoId] is the video whose menu it was picked from.
+     * Returns what undoes it.
+     */
+    fun hideChannel(name: String, videoId: String? = null): () -> Unit {
         _hidden.value = _hidden.value.copy(channels = _hidden.value.channels + name)
         persistStrings("hidden_channels", _hidden.value.channels.toList())
         videoId?.let(InnerTube::feedbackFor)?.dontRecommendChannel?.let { token ->
-            remote("Couldn't tell YouTube to stop recommending $name") { AccountApi.feedback(token) }
+            feedbackLater(token, "Couldn't tell YouTube to stop recommending $name") { name in _hidden.value.channels }
+        }
+        return {
+            _hidden.value = _hidden.value.copy(channels = _hidden.value.channels - name)
+            persistStrings("hidden_channels", _hidden.value.channels.toList())
         }
     }
 
@@ -457,14 +494,30 @@ object LibraryRepository {
         }
     }
 
-    fun removeFromPlaylist(playlistId: String, itemId: String) {
-        val before = _playlists.value.firstOrNull { it.id == playlistId } ?: return
+    /** Removes the item and returns what puts it back in its place. */
+    fun removeFromPlaylist(playlistId: String, itemId: String): () -> Unit {
+        val before = _playlists.value.firstOrNull { it.id == playlistId } ?: return {}
         updatePlaylist(playlistId) { it.copy(items = it.items.filter { item -> item.id != itemId }) }
         remote("Couldn't update \"${before.name}\" on your account", key = "pl:$playlistId:$itemId", undo = {
             updatePlaylist(playlistId) { it.copy(items = restoreItem(it.items, before.items, itemId)) }
         }) {
             val remoteId = remoteIdOf(playlistId)
             if (remoteId.isNotEmpty()) AccountApi.removeVideo(remoteId, itemId)
+        }
+        return undoable {
+            updatePlaylist(playlistId) { it.copy(items = restoreItem(it.items, before.items, itemId)) }
+            val items = _playlists.value.firstOrNull { it.id == playlistId }?.items.orEmpty()
+            val predecessorId = items.getOrNull(items.indexOfFirst { it.id == itemId } - 1)?.id
+            val last = items.lastOrNull()?.id == itemId
+            remote("Couldn't update \"${before.name}\" on your account", key = "pl:$playlistId:$itemId", undo = {
+                updatePlaylist(playlistId) { it.copy(items = it.items.filter { item -> item.id != itemId }) }
+            }) {
+                val remoteId = remoteIdOf(playlistId)
+                if (remoteId.isEmpty()) return@remote
+                AccountApi.addVideo(remoteId, itemId)
+                // YouTube adds at the end. The video being back matters more than its place there.
+                if (!last) runCatching { moveOnAccount(remoteId, itemId, predecessorId) }
+            }
         }
     }
 
@@ -483,12 +536,16 @@ object LibraryRepository {
         val movedId = after.items[index].id
         val predecessorId = after.items.getOrNull(index - 1)?.id
         remote("Couldn't reorder \"${after.name}\" on your account") {
-            // Moves address entries by setVideoId, which only the playlist page tells us.
-            val entries = AccountApi.playlistEntries(after.remoteId)
-            val moved = entries.firstOrNull { it.item.id == movedId }?.setVideoId ?: error("entry not found")
-            val predecessor = predecessorId?.let { id -> entries.firstOrNull { it.item.id == id }?.setVideoId }
-            AccountApi.moveEntry(after.remoteId, moved, predecessor)
+            moveOnAccount(after.remoteId, movedId, predecessorId)
         }
+    }
+
+    /** Moves address entries by setVideoId, which only the playlist page tells us. */
+    private fun moveOnAccount(remoteId: String, movedId: String, predecessorId: String?) {
+        val entries = AccountApi.playlistEntries(remoteId)
+        val moved = entries.firstOrNull { it.item.id == movedId }?.setVideoId ?: error("entry not found")
+        val predecessor = predecessorId?.let { id -> entries.firstOrNull { it.item.id == id }?.setVideoId }
+        AccountApi.moveEntry(remoteId, moved, predecessor)
     }
 
     private fun updatePlaylist(id: String, change: (Playlist) -> Playlist) {
@@ -594,6 +651,24 @@ object LibraryRepository {
     fun toggleLike(item: MediaItemModel) =
         setRating(item, if (isLiked(item.id)) AccountApi.Rating.NONE else AccountApi.Rating.LIKE)
 
+    /** Removes the like and returns what puts it back, in its place in the list. */
+    fun removeLike(item: MediaItemModel): () -> Unit {
+        val before = _liked.value
+        if (!isLiked(item.id)) return {}
+        setRating(item, AccountApi.Rating.NONE)
+        return undoable {
+            val disliked = _disliked.value
+            _liked.update { restoreItem(it, before, item.id) }
+            persist("liked", _liked.value)
+            _disliked.value = disliked - item.id
+            persistStrings("disliked", _disliked.value.toList())
+            remote("Couldn't like this on your account", key = "rate:${item.id}", undo = {
+                _liked.update { list -> list.filter { it.id != item.id } }
+                persist("liked", _liked.value)
+            }) { AccountApi.rate(item.id, AccountApi.Rating.LIKE) }
+        }
+    }
+
     // ---- disliked videos (a personal mark; the count shown comes from a separate service) ----
     private val _disliked = MutableStateFlow<Set<String>>(emptySet())
     val disliked: StateFlow<Set<String>> = _disliked.asStateFlow()
@@ -642,9 +717,18 @@ object LibraryRepository {
         prefs?.edit()?.putBoolean("history_paused", paused)?.apply()
     }
 
-    fun removeFromHistory(id: String) {
-        _history.value = _history.value.filter { it.id != id }
+    /** Removes the entry and returns what puts it back in its place. */
+    fun removeFromHistory(id: String): () -> Unit {
+        val before = _history.value
+        _history.value = before.filter { it.id != id }
         persist("history", _history.value)
+        return undoable {
+            // Played again since: it is already back, at the top.
+            if (_history.value.none { it.id == id }) {
+                _history.value = restoreItem(_history.value, before, id)
+                persist("history", _history.value)
+            }
+        }
     }
 
     fun clearHistory() {
@@ -777,6 +861,9 @@ object LibraryRepository {
     }
 
     // ---- small key/value store for other repositories (e.g. unfinished downloads) ----
+    /** Whether saved data can be read yet. Before that, "nothing saved" only means "not known". */
+    internal val canRead: Boolean get() = prefs != null
+
     fun loadBlob(key: String): String? = prefs?.getString("blob_$key", null)
 
     fun saveBlob(key: String, value: String) {
@@ -811,6 +898,9 @@ object LibraryRepository {
         _downloads.value = read(p.getString("downloads", null)).filter { item ->
             item.audioUrl.removePrefix("file://").let { path -> java.io.File(path).exists() }
         }
+        // Cards drawn before this point had no progress to show.
+        WatchedVideos.ensureLoaded()
+        WatchPositions.reload()
     }
 
     fun isSaved(id: String): Boolean = _saved.value.any { it.id == id }
@@ -826,6 +916,21 @@ object LibraryRepository {
         }) {
             if (adding) AccountApi.addVideo(AccountApi.WATCH_LATER, item.id)
             else AccountApi.removeVideo(AccountApi.WATCH_LATER, item.id)
+        }
+    }
+
+    /** Takes the item out of Watch later and returns what puts it back in its place. */
+    fun removeSaved(item: MediaItemModel): () -> Unit {
+        val before = _saved.value
+        if (!isSaved(item.id)) return {}
+        toggleSave(item)
+        return undoable {
+            _saved.update { restoreItem(it, before, item.id) }
+            persist("saved", _saved.value)
+            remote("Couldn't update Watch later on your account", key = "wl:${item.id}", undo = {
+                _saved.update { list -> list.filter { it.id != item.id } }
+                persist("saved", _saved.value)
+            }) { AccountApi.addVideo(AccountApi.WATCH_LATER, item.id) }
         }
     }
 

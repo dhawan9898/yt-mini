@@ -29,7 +29,8 @@ object WatchedVideos {
     private fun load(): Set<String> {
         if (!loaded) {
             _ids.value = all().keys().asSequence().toSet()
-            loaded = true
+            // Not before the library is open: the empty answer would replace the saved list.
+            loaded = LibraryRepository.canRead
         }
         return _ids.value
     }
@@ -38,7 +39,8 @@ object WatchedVideos {
 
     @Synchronized
     private fun all(): JSONObject =
-        cache ?: runCatching { JSONObject(LibraryRepository.loadBlob(KEY) ?: "{}") }.getOrDefault(JSONObject()).also { cache = it }
+        cache ?: runCatching { JSONObject(LibraryRepository.loadBlob(KEY) ?: "{}") }.getOrDefault(JSONObject())
+            .also { if (LibraryRepository.canRead) cache = it }
 
     fun isWatched(videoId: String): Boolean = videoId in load()
 

@@ -86,6 +86,9 @@ import com.nexusstream.app.ui.youtube.GoogleSignInScreen
 import com.nexusstream.app.ui.youtube.WatchLaterScreen
 import com.nexusstream.app.ui.ytmusic.MusicBrowseScreen
 import com.nexusstream.app.ui.components.MiniPlayerHooks
+import com.nexusstream.app.ui.components.NoticeHost
+import com.nexusstream.app.ui.components.Notices
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.key
 import androidx.activity.compose.BackHandler
@@ -260,7 +263,7 @@ fun NexusApp() {
     }
     LaunchedEffect(Unit) {
         LibraryRepository.syncErrors.collect { message ->
-            android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
+            Notices.show(context, message)
         }
     }
 
@@ -506,7 +509,7 @@ fun NexusApp() {
             }
             val hits = YouTubeRepository.searchSongs(query).getOrDefault(emptyList()).take(25)
             if (hits.isEmpty()) {
-                android.widget.Toast.makeText(context, "Couldn't find \"$query\"", android.widget.Toast.LENGTH_SHORT).show()
+                Notices.show(context, "Couldn't find \"$query\"")
             } else {
                 currentPlayTrack(hits.first(), hits)
             }
@@ -715,6 +718,18 @@ fun NexusApp() {
             // Connection state, as YouTube shows it: a quiet pill when the connection drops, and a
             // short "Back online" when it returns (error screens then load again by themselves).
             if (!inPip) com.nexusstream.app.ui.components.OfflineBanner(Modifier.align(Alignment.TopCenter))
+            if (!inPip) {
+                // Clear of whatever rests at the bottom: the tabs, the now-playing row, or neither.
+                val railed = com.nexusstream.app.ui.components.windowWidthDp() >= com.nexusstream.app.ui.components.RAIL_MIN_WIDTH_DP
+                val docked = currentItem != null && !(videoMode && floatingMiniPlayerPref)
+                val clearance = com.nexusstream.app.ui.components.noticeClearance(
+                    tabs = !playerOpen && backStack.isEmpty() && !railed,
+                    nowPlaying = !playerOpen && docked
+                )
+                NoticeHost(
+                    Modifier.align(Alignment.BottomCenter).imePadding().navigationBarsPadding().padding(bottom = clearance)
+                )
+            }
         }
 
         // In PiP with the player minimised, the little window shows only the video (the watch page

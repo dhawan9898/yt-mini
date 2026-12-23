@@ -62,6 +62,9 @@ import com.nexusstream.app.model.MediaItemModel
 import com.nexusstream.app.ui.Route
 import com.nexusstream.app.ui.YouTubeNav
 import com.nexusstream.app.ui.components.MiniPlayerHooks
+import com.nexusstream.app.ui.components.Notices
+import com.nexusstream.app.data.WatchPositions
+import androidx.compose.material.icons.rounded.MoreVert
 import com.nexusstream.app.ui.components.OriginalColors
 import com.nexusstream.app.ui.components.PageScaffold
 import com.nexusstream.app.ui.components.VideoSurface
@@ -84,6 +87,90 @@ private fun ShelfTitle(text: String, icon: androidx.compose.ui.graphics.vector.I
         }
         Text(text, color = OriginalColors.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold, fontFamily = com.nexusstream.app.ui.theme.DisplayFamily, modifier = Modifier.weight(1f))
         trailing()
+    }
+}
+
+/** "12 min left" on a half-watched video, or "" when its length is unknown. */
+internal fun timeLeftText(durationMs: Long, fraction: Float): String {
+    if (durationMs <= 0L) return ""
+    val minutes = Math.round(durationMs * (1f - fraction.coerceIn(0f, 1f)) / 60_000f)
+    return when {
+        minutes < 1 -> "Less than a minute left"
+        minutes < 60 -> "$minutes min left"
+        minutes % 60 == 0 -> "${minutes / 60} hr left"
+        else -> "${minutes / 60} hr ${minutes % 60} min left"
+    }
+}
+
+/** The videos left part way, for [ContinueWatchingShelf]. */
+@Composable
+internal fun rememberUnfinishedVideos(): androidx.compose.runtime.State<List<MediaItemModel>> {
+    val history = LibraryRepository.history.collectAsState()
+    val revision = WatchPositions.revision.collectAsState()
+    // Derived: a place saved while a video plays only matters here when it changes the list.
+    return remember {
+        androidx.compose.runtime.derivedStateOf {
+            revision.value
+            WatchPositions.unfinished(LibraryRepository.watchHistory(history.value))
+        }
+    }
+}
+
+/** Videos left part way, one tap from where they stopped. */
+@Composable
+internal fun ContinueWatchingShelf(videos: List<MediaItemModel>, nav: YouTubeNav, onSelectVideo: (MediaItemModel, List<MediaItemModel>) -> Unit) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        ShelfTitle("Continue watching")
+        LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(videos, key = { "hs_continue_${it.id}" }) { video ->
+                ContinueWatchingCard(
+                    video,
+                    onClick = { onSelectVideo(video, listOf(video)) },
+                    onOpenChannel = video.channelUrl.takeIf { it.isNotBlank() }?.let { { nav.openChannelOf(video) } },
+                    modifier = Modifier.animateItem()
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ContinueWatchingCard(video: MediaItemModel, onClick: () -> Unit, onOpenChannel: (() -> Unit)?, modifier: Modifier = Modifier) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var showMenu by remember { mutableStateOf(false) }
+    Column(modifier = modifier.width(232.dp).clickable(onClickLabel = "Continue ${video.title}", onClick = onClick)) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(16.dp))
+                .background(OriginalColors.Chip)
+        ) {
+            AsyncImage(model = video.artworkUrl, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            WatchedBar(video.id, Modifier.align(Alignment.BottomStart))
+        }
+        Row(verticalAlignment = Alignment.Top) {
+            Column(modifier = Modifier.weight(1f).padding(top = 6.dp)) {
+                Text(video.title, color = OriginalColors.TextPrimary, fontSize = 14.sp, lineHeight = 18.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                val left = timeLeftText(video.durationMs, WatchPositions.fraction(video.id))
+                Text(
+                    left.ifEmpty { video.artistOrChannel },
+                    color = OriginalColors.TextSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+            }
+            com.nexusstream.app.ui.theme.GlassIconButton(onClick = { showMenu = true }) {
+                Icon(Icons.Rounded.MoreVert, "Options", tint = OriginalColors.TextPrimary, modifier = Modifier.size(20.dp))
+            }
+        }
+    }
+    if (showMenu) {
+        VideoMenuSheet(
+            item = video,
+            onDismiss = { showMenu = false },
+            onOpenChannel = onOpenChannel,
+            onRemove = { Notices.undo(context, "Removed from Continue watching", WatchPositions.forget(video.id)) },
+            removeLabel = "Remove from Continue watching"
+        )
     }
 }
 
