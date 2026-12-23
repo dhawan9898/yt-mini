@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [leak]
+        mode: [leak, speed, endurance-candidate]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -23,7 +23,7 @@ jobs:
           cache: 'gradle'
       - name: Build candidate (combined 3.2.0 commit) and fetch release 3.1.0
         run: |
-          git worktree add ../cand 0e0badaa8772df95ffe201c5589f2148aa7b251e
+          git worktree add ../cand 7173f1ca6faaa7b85023737411eb34435c6008a0
           (cd ../cand && chmod +x gradlew && ./gradlew assembleRelease -Pandroid.injected.version.code=$(git rev-list --count HEAD) --no-daemon -q)
           cp "$(find ../cand/app/build/outputs/apk/release -name '*.apk' | head -n 1)" candidate.apk
           curl -sfLo release310.apk https://github.com/dhawan9898/yt-mini/releases/download/v3.1.0/yt-mini-v3.1.0.apk
