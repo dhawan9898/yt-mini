@@ -15,7 +15,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = 1
-        versionName = "3.1.0"
+        versionName = "3.2.0"
         // Release builds pass their real version: Settings and the updater compare it with the latest release.
         (project.findProperty("releaseVersionCode") as String?)?.let { versionCode = it.toInt() }
         (project.findProperty("releaseVersionName") as String?)?.let { versionName = it }

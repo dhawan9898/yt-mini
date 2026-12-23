@@ -150,6 +150,14 @@ jobs:
             ## yt-mini v${{ env.VERSION_NAME }}
 
             ### New in this release
+            - Undo: removing a video from Watch later, Liked videos, History or a playlist, or choosing Not interested or Don't recommend channel, can be taken back for a few seconds.
+            - Swipe left to remove videos in those lists, and drag to reorder playlists.
+            - Continue watching on Home: videos you left part way in the last three weeks, with the time left.
+            - Progress bars on thumbnails update right away.
+            - When a stream silently stops arriving, the app fetches it again by itself and continues, instead of showing a spinner.
+            - The next song or video starts sooner, and one that can't be played is skipped instead of stopping the queue.
+            - Faster start with a large library, and no freeze while the library is being saved.
+            - Fix: the saved places in videos you left part way could be lost when the app started.
             - Fix: the app now knows its exact version, so it stops offering an update you already have.
 
             ### New in 3.1.0
