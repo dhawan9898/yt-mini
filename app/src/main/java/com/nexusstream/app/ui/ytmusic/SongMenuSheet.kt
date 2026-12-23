@@ -272,6 +272,7 @@ private fun CreditsSheet(item: MediaItemModel, creditsBrowseId: String?, onDismi
                 text = "Song credits",
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
+                fontFamily = com.nexusstream.app.ui.theme.DisplayFamily,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
             )
             SongHeader(item)

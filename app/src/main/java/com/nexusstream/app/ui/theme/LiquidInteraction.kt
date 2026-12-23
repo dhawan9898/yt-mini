@@ -51,8 +51,8 @@ import kotlinx.coroutines.launch
 /** Into the press: quick and fully damped, so the response feels immediate. */
 private val PressIn = spring<Float>(dampingRatio = 1f, stiffness = 1400f)
 
-/** Out of the press: a soft, jelly spring that overshoots and wobbles back (the "liquid" settle). */
-private val PressOut = spring<Float>(dampingRatio = 0.38f, stiffness = 300f)
+/** Out of the press: a soft spring with one small overshoot. */
+private val PressOut = spring<Float>(dampingRatio = 0.68f, stiffness = 480f)
 
 /**
  * Drives [progress] (0 = rest, 1 = fully pressed) from this source's press interactions. A tap

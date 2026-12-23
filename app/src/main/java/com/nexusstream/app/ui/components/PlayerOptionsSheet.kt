@@ -406,6 +406,7 @@ private fun DownloadQualityContent(item: MediaItemModel, onDismiss: () -> Unit) 
             text = "Download quality",
             fontSize = 18.sp,
             fontWeight = FontWeight.Bold,
+            fontFamily = com.nexusstream.app.ui.theme.DisplayFamily,
             color = OriginalColors.TextPrimary,
             modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp)
         )

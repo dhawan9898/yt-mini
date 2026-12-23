@@ -63,7 +63,7 @@ fun VideoFeedSkeleton(modifier: Modifier = Modifier, contentPadding: PaddingValu
                     .padding(horizontal = 12.dp)
                     .fillMaxWidth()
                     .aspectRatio(16f / 9f)
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(22.dp))
                     .background(OriginalColors.Chip)
             )
             Row(modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 20.dp)) {
@@ -107,12 +107,26 @@ fun ListSkeleton(modifier: Modifier = Modifier, rows: Int = 6, round: Boolean = 
     }
 }
 
+/** One comment-sized line while it loads: a round picture and a bar of text. */
+@Composable
+fun LineSkeleton(modifier: Modifier = Modifier) {
+    val alpha = skeletonAlpha()
+    Row(
+        modifier = modifier.semantics { contentDescription = "Loading" }.graphicsLayer { this.alpha = alpha() },
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Bone(28.dp, 28.dp, CircleShape)
+        Spacer(Modifier.width(10.dp))
+        Bone(height = 12.dp, fraction = 0.7f)
+    }
+}
+
 @Composable
 private fun Bone(width: Dp? = null, height: Dp, shape: Shape = RoundedCornerShape(6.dp), fraction: Float = 1f) {
     Box(
         modifier = (if (width != null) Modifier.size(width, height) else Modifier.fillMaxWidth(fraction).height(height))
             .clip(shape)
-            .background(OriginalColors.Chip)
+            .background(OriginalColors.TextPrimary.copy(alpha = 0.10f))
     )
 }
 

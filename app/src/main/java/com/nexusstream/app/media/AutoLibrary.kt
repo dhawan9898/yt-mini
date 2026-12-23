@@ -111,9 +111,7 @@ internal class AutoLibrary(
             parentId == PLAYLISTS -> LibraryRepository.playlists.value.map { folder("$PLAYLIST_PREFIX${it.id}", it.name) }
             else -> serve(itemsFor(parentId))
         }
-        val from = (page * pageSize).coerceAtMost(children.size)
-        val to = (from + pageSize).coerceAtMost(children.size)
-        return Futures.immediateFuture(LibraryResult.ofItemList(children.subList(from, to), params))
+        return Futures.immediateFuture(LibraryResult.ofItemList(pageOf(children, page, pageSize), params))
     }
 
     override fun onSearch(
@@ -139,9 +137,7 @@ internal class AutoLibrary(
         params: MediaLibraryService.LibraryParams?
     ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
         val all = serve(searchResults[query].orEmpty())
-        val from = (page * pageSize).coerceAtMost(all.size)
-        val to = (from + pageSize).coerceAtMost(all.size)
-        return Futures.immediateFuture(LibraryResult.ofItemList(all.subList(from, to), params))
+        return Futures.immediateFuture(LibraryResult.ofItemList(pageOf(all, page, pageSize), params))
     }
 
     /**
@@ -177,10 +173,28 @@ internal class AutoLibrary(
         if (Looper.myLooper() == Looper.getMainLooper()) block() else android.os.Handler(Looper.getMainLooper()).post(block)
     }
 
+    /**
+     * The item behind a media id. A car or watch can hold ids from before the app was last closed,
+     * when [known] is empty again: those are found in the library and the last queue.
+     */
+    private fun lookup(id: String): MediaItemModel? {
+        known[id]?.let { return it }
+        val lists = listOf(
+            LibraryRepository.downloads.value, LibraryRepository.liked.value, LibraryRepository.history.value,
+            LibraryRepository.saved.value, resumeSnapshot()?.queue.orEmpty()
+        ) + LibraryRepository.playlists.value.map { it.items }
+        val list = lists.firstOrNull { l -> l.any { it.id == id } } ?: return null
+        parentOf[id] = list
+        return list.first { it.id == id }.also { known[id] = it }
+    }
+
+    /** One page of [all], whatever page and size the other app asks for. */
+    private fun <T> pageOf(all: List<T>, page: Int, pageSize: Int): List<T> = pageRange(all.size, page, pageSize).let { all.subList(it.first, it.second) }
+
     /** Plays [ids] with the service's queue: the whole list the first one was browsed from. */
     fun play(ids: List<String>, startIndex: Int): Boolean {
         if (ids.isEmpty()) return true
-        val models = ids.mapNotNull { known[it] }
+        val models = ids.mapNotNull(::lookup)
         if (models.isEmpty()) return false
         val first = models[startIndex.coerceIn(0, models.size - 1)]
         val resume = pendingResume?.takeIf { it.item?.id == first.id }
@@ -226,24 +240,32 @@ internal class AutoLibrary(
         override fun seekToPreviousMediaItem() = onMain {  service.skipToPrevious() }
 
 
+        /**
+         * Items from a controller carry an id and no address, so ExoPlayer itself can't play them:
+         * handing it an unknown one crashed the app. Those are ignored.
+         */
+        private fun playOrIgnore(ids: List<String>, startIndex: Int = 0) {
+            if (!play(ids, startIndex)) android.util.Log.w("AutoLibrary", "Ignored unknown media ids from a controller")
+        }
+
         override fun setMediaItems(mediaItems: MutableList<MediaItem>, startIndex: Int, startPositionMs: Long) {
-            if (!play(mediaItems.map { it.mediaId }, startIndex)) super.setMediaItems(mediaItems, startIndex, startPositionMs)
+            playOrIgnore(mediaItems.map { it.mediaId }, startIndex)
         }
 
         override fun setMediaItems(mediaItems: MutableList<MediaItem>, resetPosition: Boolean) {
-            if (!play(mediaItems.map { it.mediaId }, 0)) super.setMediaItems(mediaItems, resetPosition)
+            playOrIgnore(mediaItems.map { it.mediaId })
         }
 
         override fun setMediaItem(mediaItem: MediaItem) {
-            if (!play(listOf(mediaItem.mediaId), 0)) super.setMediaItem(mediaItem)
+            playOrIgnore(listOf(mediaItem.mediaId))
         }
 
         override fun setMediaItem(mediaItem: MediaItem, startPositionMs: Long) {
-            if (!play(listOf(mediaItem.mediaId), 0)) super.setMediaItem(mediaItem, startPositionMs)
+            playOrIgnore(listOf(mediaItem.mediaId))
         }
 
         override fun addMediaItems(mediaItems: MutableList<MediaItem>) {
-            if (!play(mediaItems.map { it.mediaId }, 0)) super.addMediaItems(mediaItems)
+            playOrIgnore(mediaItems.map { it.mediaId })
         }
 
         // Lyrics on the lock screen: while a synced line is being sung it takes the artist line of
@@ -331,6 +353,13 @@ internal class AutoLibrary(
         .build()
 
     companion object {
+        /** Start and end of a page in a list of [size]; Long math, as other apps may ask for huge pages. */
+        internal fun pageRange(size: Int, page: Int, pageSize: Int): Pair<Int, Int> {
+            val from = (page.coerceAtLeast(0).toLong() * pageSize.coerceAtLeast(0)).coerceAtMost(size.toLong())
+            val to = (from + pageSize.coerceAtLeast(0)).coerceAtMost(size.toLong())
+            return from.toInt() to to.toInt()
+        }
+
         const val ROOT = "root"
         const val RECENT = "recent"
         const val LIKED = "liked"

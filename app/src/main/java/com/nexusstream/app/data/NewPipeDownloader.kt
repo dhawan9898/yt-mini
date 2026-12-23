@@ -76,6 +76,17 @@ class NewPipeDownloader private constructor(
         throw lastError ?: java.io.IOException("Request failed")
     }
 
+    /**
+     * A client for moving whole files. The normal 60-second limit covers the entire request, body
+     * included, so it cut off every upload or 10 MB download part that needed longer than a minute.
+     * A stalled connection still ends through [idleSeconds] without any data.
+     */
+    fun transferClient(idleSeconds: Long = 60): OkHttpClient = client.newBuilder()
+        .callTimeout(0, TimeUnit.MILLISECONDS)
+        .readTimeout(idleSeconds, TimeUnit.SECONDS)
+        .writeTimeout(idleSeconds, TimeUnit.SECONDS)
+        .build()
+
     companion object {
         private const val RETRY_DELAY_MS = 400L
         const val USER_AGENT =
@@ -88,6 +99,7 @@ class NewPipeDownloader private constructor(
                     .connectTimeout(15, TimeUnit.SECONDS)
                     // Never hang for longer than this, whatever the server does.
                     .callTimeout(60, TimeUnit.SECONDS)
+                    .addNetworkInterceptor(SessionGuard)
                     .build()
             )
         }

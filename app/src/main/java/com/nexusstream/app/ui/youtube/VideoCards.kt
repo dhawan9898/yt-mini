@@ -141,12 +141,12 @@ internal fun YouTubeVideoCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = item.title,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Normal,
+                    fontSize = 15.5.sp,
+                    fontWeight = FontWeight.SemiBold,
                     color = OriginalColors.TextPrimary,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    lineHeight = 22.sp
+                    lineHeight = 21.sp
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 MetaLine(item)
@@ -201,6 +201,7 @@ internal fun CompactVideoRow(
             Text(
                 text = item.title,
                 fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
                 color = OriginalColors.TextPrimary,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -248,7 +249,7 @@ private fun Thumbnail(
             .then(if (inset) Modifier.padding(horizontal = 12.dp) else Modifier)
             .aspectRatio(16f / 9f)
             .then(if (press != null) Modifier.pressScale(press, 0.96f) else Modifier)
-            .then(if (inset || rounded) Modifier.clip(RoundedCornerShape(if (rounded) 10.dp else 16.dp)) else Modifier)
+            .then(if (inset || rounded) Modifier.clip(RoundedCornerShape(if (rounded) 14.dp else 22.dp)) else Modifier)
             .background(OriginalColors.Chip)
     ) {
         // A soft shimmer sweeps the box until the picture arrives, so loading feels alive.
@@ -272,8 +273,8 @@ private fun Thumbnail(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(8.dp)
-                    .background(OriginalColors.Red, RoundedCornerShape(6.dp))
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                    .background(OriginalColors.Red, RoundedCornerShape(9.dp))
+                    .padding(horizontal = 7.dp, vertical = 3.dp)
             ) {
                 Text(text = "LIVE", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
             }
@@ -281,9 +282,9 @@ private fun Thumbnail(
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(8.dp)
-                    .background(Color.Black.copy(alpha = 0.8f), RoundedCornerShape(4.dp))
-                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                    .padding(10.dp)
+                    .background(Color.Black.copy(alpha = 0.66f), RoundedCornerShape(9.dp))
+                    .padding(horizontal = 7.dp, vertical = 3.dp)
             ) {
                 Text(
                     text = formatVideoDuration(item.durationMs),

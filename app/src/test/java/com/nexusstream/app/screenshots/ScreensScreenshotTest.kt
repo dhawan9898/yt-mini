@@ -85,6 +85,8 @@ class ScreensScreenshotTest {
     @Test fun settingsDark() { theme(dark = true); snap { WithActivityResults { SettingsScreen(nav, noMini) } } }
     @Test fun settingsLight() { theme(dark = false); snap { WithActivityResults { SettingsScreen(nav, noMini) } } }
 
+    @Test fun apiKeyDialogDark() { theme(dark = true); snap { com.nexusstream.app.ui.youtube.ApiKeyDialog(hasKey = true, onDismiss = {}) } }
+
     @Test fun watchLaterDark() {
         theme(dark = true)
         sampleVideos.forEach { LibraryRepository.toggleSave(it) }
@@ -95,6 +97,28 @@ class ScreensScreenshotTest {
         theme(dark = false)
         sampleVideos.forEach { LibraryRepository.recordPlayed(it) }
         snap { HistoryScreen(nav, { _, _ -> }, noMini) }
+    }
+
+    // The whole phone Home and You tab: header, content and the bottom dock with something playing.
+    @Test fun phoneHomeDark() { theme(dark = true); phoneHome(tab = 0) }
+    @Test fun phoneHomeLight() { theme(dark = false); phoneHome(tab = 0) }
+    @Test fun phoneYouDark() {
+        theme(dark = true)
+        sampleVideos.forEach { LibraryRepository.recordPlayed(it); LibraryRepository.toggleSave(it) }
+        phoneHome(tab = 3)
+    }
+
+    private fun phoneHome(tab: Int) {
+        com.nexusstream.app.data.YouTubeRepository.seedVideoFeedForTest("All", manyVideos)
+        com.nexusstream.app.LaunchRequests.homeTab.value = tab
+        paparazzi.snapshot {
+            com.nexusstream.app.ui.theme.NexusTheme { WithActivityResults {
+                com.nexusstream.app.ui.youtube.YouTubeHomeScreen(
+                    currentPlayingItem = sampleVideos[0], isPlaying = true, onSelectVideo = { _, _ -> }, onExpandPlayer = {},
+                    onTogglePlayPause = {}, onClosePlayer = {}, nav = nav, playbackService = null
+                )
+            } }
+        }
     }
 
     // Tablets: Home with the side rail and a grid of cards, and a page of rows centred.

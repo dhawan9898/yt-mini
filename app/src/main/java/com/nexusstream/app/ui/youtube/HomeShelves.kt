@@ -82,7 +82,7 @@ private fun ShelfTitle(text: String, icon: androidx.compose.ui.graphics.vector.I
             Icon(icon, null, tint = OriginalColors.Red, modifier = Modifier.size(24.dp))
             Spacer(Modifier.width(8.dp))
         }
-        Text(text, color = OriginalColors.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+        Text(text, color = OriginalColors.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold, fontFamily = com.nexusstream.app.ui.theme.DisplayFamily, modifier = Modifier.weight(1f))
         trailing()
     }
 }

@@ -143,6 +143,7 @@ fun FloatingMiniPlayer(
             )
             Box(
                 modifier = Modifier
+                    .playerRestsHere()
                     .width(widthDp.dp)
                     .aspectRatio(16f / 9f)
                     .clip(shape)
@@ -170,7 +171,10 @@ fun FloatingMiniPlayer(
                     // picture-in-picture window (a pinch only works when both fingers land on it).
                     .pointerInput(Unit) {
                         detectTapGestures(
-                            onTap = { currentOnExpand() },
+                            onTap = {
+                                PlayerOrigin.set(PlayerOrigin.rest)
+                                currentOnExpand()
+                            },
                             onDoubleTap = {
                                 val maxW = min(MAX_WIDTH_DP, currentArea.width.toDp().value - 16f)
                                 val target = if (window.widthDp < (DEFAULT_WIDTH_DP + maxW) / 2f) maxW else DEFAULT_WIDTH_DP

@@ -17,9 +17,6 @@ permissions:
 jobs:
   build-and-release:
     runs-on: ubuntu-latest
-    env:
-      # YouTube Data API v3 key (repository secret): compiled into the build, never committed.
-      YT_API_KEY: ${{ secrets.YT_API_KEY }}
 
     steps:
       - name: Checkout Codebase
@@ -145,6 +142,20 @@ jobs:
             ## yt-mini v${{ env.VERSION_NAME }}
 
             ### New in this release
+            - A redesigned look for phones and tablets: tabs and the mini player share one dock, and the selected tab opens into a pill with its name.
+            - Live colour: the accent, the dock and a soft glow on Home take their colour from what is playing.
+            - Connected motion: the player grows out of the thumbnail or dock you tapped and folds back into it, tabs slide and keep their place, and loading fades into content.
+            - The Home title row folds away while you scroll; the topic chips stay.
+            - Security: your Google session is sent only over HTTPS and only to the Google site it is meant for, plain HTTP is blocked, and the session is left out of phone backups (Android 12 and newer).
+            - Security: links from other apps and restored backups are checked before they are used.
+            - Fix: likes, saves and playlist changes made during a sync no longer disappear, and signing out during a sync no longer brings the old account's data back.
+            - Fix: signing in no longer sends a notification for every subscribed channel, and incognito leaves no searches or queue behind.
+            - Fix: slow downloads are no longer cut off, resuming in another quality no longer joins two files, and smart downloads no longer delete songs you downloaded yourself.
+            - Fix: a paused video stays paused after a retry or when the connection returns, and downloads play offline after a playback error.
+            - Fix: Android Auto no longer crashes the app when it asks for a song from an earlier session.
+            - You can now add your own YouTube API key in Settings > YouTube data; the app no longer ships with one, so the official YouTube backup stays off until you add it.
+
+            ### Added during 3.0
             - Fix: reopening the app while something was playing (after leaving it with Back) could freeze it with "yt-mini isn't responding".
             - Fix: YouTube links opened from other apps, and "Hey Google, play ... on yt-mini", did nothing when the app was already running. They open and play again.
             - The bottom bar stays on screen while you scroll, like YouTube, instead of sliding away.

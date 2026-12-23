@@ -29,9 +29,21 @@ class SmartDownloadsWorker(context: Context, params: WorkerParameters) : Corouti
 
         val keep = picks.map { it.id }.toSet()
         val liked = LibraryRepository.liked.value.map { it.id }.toSet()
-        AppSettings.smartDownloadIds.filter { it !in keep && it !in liked }.forEach { DownloadRepository.remove(it) }
+        val before = AppSettings.smartDownloadIds
+        val onDevice = (LibraryRepository.downloads.value.map { it.id } + DownloadRepository.pending.value.map { it.item.id }).toSet()
+        before.filter { it !in keep && it !in liked }.forEach { DownloadRepository.remove(it) }
+        // Saved before the downloads start, so a run cut short still knows which files are its own.
+        AppSettings.smartDownloadIds = ownPicks(keep, before, onDevice)
         DownloadRepository.startAudioAll(context, picks, preferredKbps = 160)
-        AppSettings.smartDownloadIds = keep
         return Result.success()
+    }
+
+    companion object {
+        /**
+         * The picks a later run may delete again: not the songs that were already on the device
+         * because the user downloaded them (those used to be removed once they left the picks).
+         */
+        internal fun ownPicks(picks: Set<String>, before: Set<String>, onDevice: Set<String>): Set<String> =
+            picks.filter { it in before || it !in onDevice }.toSet()
     }
 }

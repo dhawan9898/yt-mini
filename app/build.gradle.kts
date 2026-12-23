@@ -1,5 +1,3 @@
-import java.util.Properties
-
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -7,16 +5,6 @@ plugins {
     // JVM screenshots of the real composables (./gradlew recordPaparazziDebug): see the UI without a device.
     id("app.cash.paparazzi") version "1.3.5"
 }
-
-// YouTube Data API v3 key. Never committed: pass -PytApiKey=..., set YT_API_KEY in the environment
-// (CI uses a repository secret), or add yt.api.key=... to the git-ignored local.properties.
-// Without one the official-API fallback stays off and the app uses the extractor alone.
-val ytApiKey: String = (project.findProperty("ytApiKey") as String?)
-    ?: System.getenv("YT_API_KEY")
-    ?: Properties().also { props ->
-        rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { props.load(it) }
-    }.getProperty("yt.api.key")
-    ?: ""
 
 android {
     namespace = "com.nexusstream.app"
@@ -27,9 +15,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = 1
-        versionName = "3.0.0"
-
-        buildConfigField("String", "YT_API_KEY", "\"${ytApiKey.replace("\\", "\\\\").replace("\"", "\\\"")}\"")
+        versionName = "3.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

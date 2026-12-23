@@ -325,6 +325,7 @@ private fun SubscriptionsDiscoveryView(nav: YouTubeNav) {
                 text = "Don't miss new videos",
                 fontSize = 22.sp,
                 fontWeight = FontWeight.Bold,
+                fontFamily = com.nexusstream.app.ui.theme.DisplayFamily,
                 color = OriginalColors.TextPrimary,
                 textAlign = TextAlign.Center
             )

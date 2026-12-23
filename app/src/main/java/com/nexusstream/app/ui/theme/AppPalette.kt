@@ -36,38 +36,38 @@ class AppPalette(
     val glassHighlight: Color
 )
 
-// YouTube's own colours: #0F0F0F / #FFFFFF grounds, #272727 / #F2F2F2 chips, #F1F1F1 / #0F0F0F text,
-// #AAAAAA / #606060 secondary text and its link blue. YouTube Music is always dark, on #030303.
+// Ink and paper: a near-black with a trace of blue, and a soft off-white. The neutrals stay quiet
+// because the colour comes from LiveTint, i.e. from what is playing. YouTube Music is always dark.
 val DarkPalette = AppPalette(
     isDark = true,
-    background = Color(0xFF0F0F0F),
-    musicBackground = Color(0xFF030303),
-    chip = Color(0xFF272727),
-    musicChip = Color(0xFF212121),
-    surface = Color(0xFF212121),
-    divider = Color(0xFF3F3F3F),
-    text = Color(0xFFF1F1F1),
-    textSecondary = Color(0xFFAAAAAA),
-    onInverse = Color(0xFF0F0F0F),
+    background = Color(0xFF0B0C10),
+    musicBackground = Color(0xFF08080B),
+    chip = Color(0xFF1E2027),
+    musicChip = Color(0xFF1B1B21),
+    surface = Color(0xFF181A20),
+    divider = Color(0xFF2E313A),
+    text = Color(0xFFF4F5F7),
+    textSecondary = Color(0xFFA3A7B3),
+    onInverse = Color(0xFF0B0C10),
     accent = Color(0xFF3EA6FF),
     danger = Color(0xFFFF4E45),
-    glassTint = Color(0xFF0F0F0F).copy(alpha = 0.62f),
-    glassFallback = Color(0xFF181818).copy(alpha = 0.95f),
+    glassTint = Color(0xFF14161C).copy(alpha = 0.62f),
+    glassFallback = Color(0xFF16181E).copy(alpha = 0.95f),
     glassRim = Color.White.copy(alpha = 0.14f),
     glassHighlight = Color.White.copy(alpha = 0.06f)
 )
 
 val LightPalette = AppPalette(
     isDark = false,
-    background = Color(0xFFFFFFFF),
+    background = Color(0xFFF7F7F9),
     // YouTube Music has no light theme: this is only used if something reads it on the light side.
-    musicBackground = Color(0xFF030303),
-    chip = Color(0xFFF2F2F2),
-    musicChip = Color(0xFF212121),
-    surface = Color(0xFFF2F2F2),
-    divider = Color(0xFFE5E5E5),
-    text = Color(0xFF0F0F0F),
-    textSecondary = Color(0xFF606060),
+    musicBackground = Color(0xFF08080B),
+    chip = Color(0xFFE9EAEE),
+    musicChip = Color(0xFF1B1B21),
+    surface = Color(0xFFFFFFFF),
+    divider = Color(0xFFDDDFE5),
+    text = Color(0xFF12131A),
+    textSecondary = Color(0xFF5A5E6B),
     onInverse = Color(0xFFFFFFFF),
     accent = Color(0xFF065FD4),
     danger = Color(0xFFCC0000),

@@ -68,7 +68,7 @@ object WatchExtras {
                 videoId = watch?.optString("videoId")?.takeIf { it.isNotEmpty() },
                 playlistId = watch?.optString("playlistId")?.takeIf { it.isNotEmpty() },
                 browseId = endpoint.optJSONObject("browseEndpoint")?.optString("browseId")?.takeIf { it.isNotEmpty() },
-                url = endpoint.optJSONObject("urlEndpoint")?.optString("url")?.let(::unwrapRedirect),
+                url = endpoint.optJSONObject("urlEndpoint")?.optString("url")?.let(::webLink),
                 isSubscribe = e.optBoolean("isSubscribe")
             )
         }
@@ -98,7 +98,7 @@ object WatchExtras {
                 )
                 simple != null -> InfoCard(
                     teaser, InnerTube.text(simple.optJSONObject("title")), InnerTube.lastThumbnail(simple.optJSONObject("image")), start, null, null,
-                    simple.optJSONObject("command")?.optJSONObject("urlEndpoint")?.optString("url")?.let(::unwrapRedirect)
+                    simple.optJSONObject("command")?.optJSONObject("urlEndpoint")?.optString("url")?.let(::webLink)
                 )
                 else -> continue
             }
@@ -194,6 +194,10 @@ object WatchExtras {
         "ta" to "Tamil", "kn" to "Kannada", "ml" to "Malayalam", "mr" to "Marathi", "ur" to "Urdu", "id" to "Indonesian",
         "tr" to "Turkish", "vi" to "Vietnamese", "th" to "Thai", "nl" to "Dutch", "pl" to "Polish", "uk" to "Ukrainian"
     )
+
+    /** The real address of a tappable link, or null when it is not a web page. */
+    internal fun webLink(url: String): String? =
+        unwrapRedirect(url).takeIf { it.startsWith("https://", ignoreCase = true) || it.startsWith("http://", ignoreCase = true) }
 
     /** YouTube wraps outside links in `/redirect?q=...`; the real address is in `q`. */
     private fun unwrapRedirect(url: String): String {

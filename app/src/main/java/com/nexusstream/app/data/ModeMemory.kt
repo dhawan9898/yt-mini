@@ -56,8 +56,14 @@ object ModeMemory {
     fun save(mode: String, queue: List<MediaItemModel>, index: Int, positionMs: Long, video: Boolean) {
         val snapshot = snapshotOf(queue, index, positionMs, video) ?: return
         memory[mode] = snapshot
+        // Incognito: kept for switching between the two apps, never written to the device.
+        if (GoogleAccount.incognito.value) return
         runCatching { LibraryRepository.saveBlob("last_$mode", encode(snapshot)) }
     }
+
+    /** Drops what is only in memory; the next [load] reads what was saved on the device. */
+    @Synchronized
+    fun forgetUnsaved() = memory.clear()
 
     /** The user closed this app's player: there is nothing to come back to. */
     @Synchronized

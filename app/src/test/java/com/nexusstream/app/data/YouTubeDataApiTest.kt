@@ -294,4 +294,61 @@ class YouTubeDataApiTest {
         server.enqueue(ok("""{"items":[]}"""))
         assertNull(YouTubeDataApi.channelById("UCnone"))
     }
+
+    // ------------------------------------------------------------- checking a key from Settings
+
+    private fun refusal(code: Int, body: String): String {
+        server.enqueue(MockResponse().setResponseCode(code).setBody(body))
+        return (YouTubeDataApi.checkKey("NEW_KEY") as YouTubeDataApi.KeyCheck.Rejected).message
+    }
+
+    @Test
+    fun checkingAKeySendsThatKeyAndLeavesTheOneInUseAlone() {
+        server.enqueue(ok("""{"items":[{"id":"jNQXAC9IVRw"}]}"""))
+        assertEquals(YouTubeDataApi.KeyCheck.Valid, YouTubeDataApi.checkKey(" NEW_\nKEY ", "com.nexusstream.app", "ab:cd"))
+        val check = server.takeRequest()
+        assertEquals("NEW_KEY", check.requestUrl!!.queryParameter("key"))
+        assertEquals("com.nexusstream.app", check.getHeader("X-Android-Package"))
+        assertEquals("ABCD", check.getHeader("X-Android-Cert"))
+        server.enqueue(ok(videoJson))
+        YouTubeDataApi.trending("US")
+        assertEquals("TEST_KEY", server.takeRequest().requestUrl!!.queryParameter("key"))
+    }
+
+    @Test
+    fun aRefusedKeySaysWhatToDo() {
+        val invalid = refusal(400, """{"error":{"code":400,"message":"API key not valid. Please pass a valid API key.","errors":[{"reason":"badRequest"}],"details":[{"reason":"API_KEY_INVALID"}]}}""")
+        assertTrue(invalid, invalid.contains("isn't valid"))
+        val off = refusal(403, """{"error":{"code":403,"message":"off","errors":[{"reason":"accessNotConfigured"}]}}""")
+        assertTrue(off, off.contains("switched off"))
+        val otherApp = refusal(403, """{"error":{"code":403,"message":"blocked","errors":[{"reason":"forbidden"}],"details":[{"reason":"API_KEY_ANDROID_APP_BLOCKED"}]}}""")
+        assertTrue(otherApp, otherApp.contains("other apps"))
+        assertTrue("the key in use still works", YouTubeDataApi.isAvailable)
+    }
+
+    @Test
+    fun aKeyWithItsQuotaSpentIsStillValid() {
+        server.enqueue(MockResponse().setResponseCode(403).setBody("""{"error":{"code":403,"message":"quota","errors":[{"reason":"quotaExceeded"}]}}"""))
+        assertEquals(YouTubeDataApi.KeyCheck.Valid, YouTubeDataApi.checkKey("NEW_KEY"))
+    }
+
+    @Test
+    fun serverTroubleIsNotBlamedOnTheKey() {
+        server.enqueue(MockResponse().setResponseCode(503))
+        assertEquals(YouTubeDataApi.KeyCheck.Unreachable, YouTubeDataApi.checkKey("NEW_KEY"))
+    }
+
+    @Test
+    fun aNewKeyStartsWithAFreshAllowance() {
+        YouTubeRepository.setApiKey("FIRST")
+        QuotaTracker(AppSettings.quotaStore()).markExhausted()
+        YouTubeRepository.setApiKey("FIRST")
+        assertFalse("the same key keeps its count", YouTubeDataApi.isAvailable)
+        YouTubeRepository.setApiKey(" SECOND ")
+        assertEquals("SECOND", AppSettings.youtubeApiKey.value)
+        assertTrue(YouTubeDataApi.isAvailable)
+        assertFalse("a backup never carries the key", AppSettings.exportJson().toString().contains("SECOND"))
+        YouTubeRepository.setApiKey("")
+        assertFalse(YouTubeDataApi.isConfigured)
+    }
 }

@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -69,6 +70,17 @@ object LibraryRepository {
 
     private val repoScope = CoroutineScope(Dispatchers.IO + SupervisorJob() + SafeCoroutines.handler("LibraryRepository"))
 
+    /**
+     * Saves run one at a time, in the order they were made. On the shared pool two quick changes
+     * could finish in the wrong order and leave the older list on disk, losing the newer change.
+     */
+    @kotlin.OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val saveScope = CoroutineScope(Dispatchers.IO.limitedParallelism(1) + SupervisorJob() + SafeCoroutines.handler("LibrarySave"))
+
+    /** Account changes also go out in order: like then unlike must not reach YouTube as unlike then like. */
+    @kotlin.OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val accountScope = CoroutineScope(Dispatchers.IO.limitedParallelism(1) + SupervisorJob() + SafeCoroutines.handler("AccountSync"))
+
     private val _subscriptions = MutableStateFlow<List<ChannelSub>>(emptyList())
     val subscriptions: StateFlow<List<ChannelSub>> = _subscriptions.asStateFlow()
 
@@ -99,6 +111,12 @@ object LibraryRepository {
     /** Messages for account changes YouTube refused; the local change has already been undone. */
     val syncErrors: SharedFlow<String> = _syncErrors
 
+    /** Counts sign-outs, so work started for one session never writes into the next. */
+    private val accountSession = java.util.concurrent.atomic.AtomicInteger()
+    /** Changes made here so far, and those not yet answered by YouTube (see [pullAccount]). */
+    private val accountEdits = java.util.concurrent.atomic.AtomicInteger()
+    private val accountEditsPending = java.util.concurrent.atomic.AtomicInteger()
+
     private val mutationGenerations = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     /**
@@ -111,13 +129,23 @@ object LibraryRepository {
         val expectedGen = if (key != null) {
             mutationGenerations.compute(key) { _, current -> (current ?: 0L) + 1L }!!
         } else 0L
-        repoScope.launch {
-            val ok = runCatching(block).onFailure { android.util.Log.w("AccountSync", failMessage, it) }.isSuccess
+        val identity = GoogleAccount.identity.value
+        val session = accountSession.get()
+        accountEdits.incrementAndGet()
+        accountEditsPending.incrementAndGet()
+        accountScope.launch {
+            val ok = try {
+                // Signed out or switched channel while this waited: it belongs to the old account.
+                if (accountSession.get() != session || GoogleAccount.identity.value != identity) return@launch
+                runCatching(block).onFailure { android.util.Log.w("AccountSync", failMessage, it) }.isSuccess
+            } finally {
+                accountEditsPending.decrementAndGet()
+            }
             if (!ok) {
                 // On the main thread, where every other library change happens, so the rollback
                 // can't race a tap and drop it.
                 kotlinx.coroutines.withContext(Dispatchers.Main) {
-                    if (key == null || mutationGenerations[key] == expectedGen) {
+                    if (accountSession.get() == session && (key == null || mutationGenerations[key] == expectedGen)) {
                         undo()
                         _syncErrors.tryEmit(failMessage)
                     }
@@ -141,8 +169,11 @@ object LibraryRepository {
         // The account's list is the truth (channels unsubscribed on the website disappear here
         // too); per-channel settings kept on this device carry over.
         val local = _subscriptions.value.associateBy { it.name }
+        // Channels new to this device start from now: otherwise the first upload check after
+        // signing in sent one notification for every channel the account follows.
+        val now = System.currentTimeMillis()
         _subscriptions.value = list.map { sub ->
-            val existing = local[sub.name] ?: return@map sub
+            val existing = local[sub.name] ?: return@map if (sub.lastSeenMs == 0L) sub.copy(lastSeenMs = now) else sub
             existing.copy(
                 avatarUrl = sub.avatarUrl.ifEmpty { existing.avatarUrl },
                 channelUrl = sub.channelUrl.ifEmpty { existing.channelUrl }
@@ -164,7 +195,7 @@ object LibraryRepository {
                     name = name,
                     avatarUrl = item.channelAvatarUrl,
                     channelUrl = item.channelUrl,
-                    lastSeenMs = 0L
+                    lastSeenMs = System.currentTimeMillis()
                 )
             } else if (existing.avatarUrl.isEmpty() && item.channelAvatarUrl.isNotEmpty()) {
                 currentMap[name] = existing.copy(avatarUrl = item.channelAvatarUrl, channelUrl = item.channelUrl.ifEmpty { existing.channelUrl })
@@ -199,7 +230,7 @@ object LibraryRepository {
     private fun persistSubscriptions() {
         val store = prefs ?: return
         val subs = _subscriptions.value
-        repoScope.launch {
+        saveScope.launch {
             store.edit().putString("subscriptions", subscriptionsToJson(subs).toString()).apply()
         }
     }
@@ -219,8 +250,8 @@ object LibraryRepository {
 
     /** Remembers that uploads up to [publishedAtMs] were notified, so they are not repeated. */
     fun markNotified(name: String, publishedAtMs: Long) {
-        _subscriptions.value = _subscriptions.value.map {
-            if (it.name == name && publishedAtMs > it.lastNotifiedMs) it.copy(lastNotifiedMs = publishedAtMs) else it
+        _subscriptions.update { subs ->
+            subs.map { if (it.name == name && publishedAtMs > it.lastNotifiedMs) it.copy(lastNotifiedMs = publishedAtMs) else it }
         }
         persistSubscriptions()
     }
@@ -261,10 +292,10 @@ object LibraryRepository {
 
     fun addToInbox(items: List<MediaItemModel>) {
         if (items.isEmpty()) return
-        val known = _inbox.value.map { it.id }.toSet()
-        _inbox.value = (items.filter { it.id !in known } + _inbox.value)
-            .sortedByDescending { it.publishedAtMs }
-            .take(50)
+        _inbox.update { inbox ->
+            val known = inbox.map { it.id }.toSet()
+            (items.filter { it.id !in known } + inbox).sortedByDescending { it.publishedAtMs }.take(50)
+        }
         persist("inbox", _inbox.value)
     }
 
@@ -286,7 +317,7 @@ object LibraryRepository {
 
     fun addSearch(query: String) {
         val q = query.trim()
-        if (q.isEmpty()) return
+        if (q.isEmpty() || GoogleAccount.incognito.value) return
         _searchHistory.value = (listOf(q) + _searchHistory.value.filter { !it.equals(q, ignoreCase = true) }).take(15)
         persistStrings("search_history", _searchHistory.value)
     }
@@ -333,7 +364,7 @@ object LibraryRepository {
     }
 
     private fun persistStrings(key: String, values: List<String>) {
-        repoScope.launch {
+        saveScope.launch {
             prefs?.edit()?.putString(key, JSONArray(values).toString())?.apply()
         }
     }
@@ -396,6 +427,15 @@ object LibraryRepository {
     fun isInPlaylist(playlistId: String, itemId: String): Boolean =
         _playlists.value.firstOrNull { it.id == playlistId }?.items?.any { it.id == itemId } == true
 
+    /** [current] with [id] put back the way it was in [before]; everything else stays as it is now. */
+    internal fun restoreItem(current: List<MediaItemModel>, before: List<MediaItemModel>, id: String): List<MediaItemModel> {
+        val others = current.filter { it.id != id }
+        val index = before.indexOfFirst { it.id == id }
+        if (index < 0) return others
+        val at = index.coerceAtMost(others.size)
+        return others.take(at) + before[index] + others.drop(at)
+    }
+
     /** Adds the item to the end of the playlist, or removes it if it is already there. */
     fun togglePlaylistItem(playlistId: String, item: MediaItemModel) {
         val before = _playlists.value.firstOrNull { it.id == playlistId } ?: return
@@ -407,10 +447,12 @@ object LibraryRepository {
                 playlist.copy(items = playlist.items + item)
             }
         }
-        val remoteId = before.remoteId
-        if (remoteId.isNotEmpty()) remote("Couldn't update \"${before.name}\" on your account", undo = {
-            updatePlaylist(playlistId) { it.copy(items = before.items) }
+        remote("Couldn't update \"${before.name}\" on your account", key = "pl:$playlistId:${item.id}", undo = {
+            updatePlaylist(playlistId) { it.copy(items = restoreItem(it.items, before.items, item.id)) }
         }) {
+            // Read now, not when tapped: a playlist made a moment ago gets its YouTube id first.
+            val remoteId = remoteIdOf(playlistId)
+            if (remoteId.isEmpty()) return@remote
             if (adding) AccountApi.addVideo(remoteId, item.id) else AccountApi.removeVideo(remoteId, item.id)
         }
     }
@@ -418,9 +460,12 @@ object LibraryRepository {
     fun removeFromPlaylist(playlistId: String, itemId: String) {
         val before = _playlists.value.firstOrNull { it.id == playlistId } ?: return
         updatePlaylist(playlistId) { it.copy(items = it.items.filter { item -> item.id != itemId }) }
-        if (before.remoteId.isNotEmpty()) remote("Couldn't update \"${before.name}\" on your account", undo = {
-            updatePlaylist(playlistId) { it.copy(items = before.items) }
-        }) { AccountApi.removeVideo(before.remoteId, itemId) }
+        remote("Couldn't update \"${before.name}\" on your account", key = "pl:$playlistId:$itemId", undo = {
+            updatePlaylist(playlistId) { it.copy(items = restoreItem(it.items, before.items, itemId)) }
+        }) {
+            val remoteId = remoteIdOf(playlistId)
+            if (remoteId.isNotEmpty()) AccountApi.removeVideo(remoteId, itemId)
+        }
     }
 
     /** Moves the item at [from] to position [to] (both clamped to the list). */
@@ -447,14 +492,14 @@ object LibraryRepository {
     }
 
     private fun updatePlaylist(id: String, change: (Playlist) -> Playlist) {
-        _playlists.value = _playlists.value.map { if (it.id == id) change(it) else it }
+        _playlists.update { list -> list.map { if (it.id == id) change(it) else it } }
         persistPlaylists()
     }
 
     private fun persistPlaylists() {
         val store = prefs ?: return
         val current = _playlists.value
-        repoScope.launch {
+        saveScope.launch {
             val json = JSONArray(current.map { playlist ->
                 JSONObject()
                     .put("id", playlist.id)
@@ -516,7 +561,7 @@ object LibraryRepository {
 
     private fun persistClips() {
         val current = _clips.value
-        repoScope.launch { prefs?.edit()?.putString("clips", clipsToJson(current))?.apply() }
+        saveScope.launch { prefs?.edit()?.putString("clips", clipsToJson(current))?.apply() }
     }
 
     // ---- YT Music Speed dial ----
@@ -571,8 +616,10 @@ object LibraryRepository {
             },
             key = "rate:${item.id}",
             undo = {
-                _liked.value = wasLiked; persist("liked", wasLiked)
-                _disliked.value = wasDisliked; persistStrings("disliked", wasDisliked.toList())
+                _liked.update { restoreItem(it, wasLiked, item.id) }
+                persist("liked", _liked.value)
+                _disliked.update { if (item.id in wasDisliked) it + item.id else it - item.id }
+                persistStrings("disliked", _disliked.value.toList())
             }
         ) { AccountApi.rate(item.id, rating) }
     }
@@ -682,8 +729,11 @@ object LibraryRepository {
                 .put("id", playlist.id)
                 .put("name", playlist.name)
                 .put("remote", playlist.remoteId)
+                .put("privacy", playlist.privacy)
                 .put("items", JSONArray(encodeItems(playlist.items)))
         }))
+        .put("clips", JSONArray(clipsToJson(_clips.value)))
+        .put("speedDial", JSONArray(encodeItems(_speedDial.value)))
         .put("subscriptions", subscriptionsToJson(_subscriptions.value))
         .put("searchHistory", JSONArray(_searchHistory.value))
         .put("hiddenVideos", JSONArray(_hidden.value.videoIds.toList()))
@@ -706,6 +756,12 @@ object LibraryRepository {
         persistStrings("disliked", _disliked.value.toList())
         _playlists.value = readPlaylists(root.optJSONArray("playlists")?.toString())
         persistPlaylists()
+        // Backups made before these were included leave the current ones alone.
+        root.optJSONArray("clips")?.let { _clips.value = clipsFromJson(it.toString()); persistClips() }
+        root.optJSONArray("speedDial")?.let {
+            _speedDial.value = read(it.toString()).take(SPEED_DIAL_SIZE)
+            persist("speed_dial", _speedDial.value)
+        }
         _subscriptions.value = subscriptionsFromJson(root.optJSONArray("subscriptions")?.toString())
         persistSubscriptions()
         _searchHistory.value = readStrings(root.optJSONArray("searchHistory")?.toString())
@@ -727,6 +783,7 @@ object LibraryRepository {
         prefs?.edit()?.putString("blob_$key", value)?.apply()
     }
 
+    @Synchronized // a worker and the activity can start together: the second waits for the loaded lists
     fun init(context: Context) {
         if (prefs != null) return
         val p = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -764,7 +821,8 @@ object LibraryRepository {
         _saved.value = if (!adding) _saved.value.filter { it.id != item.id } else listOf(item) + _saved.value
         persist("saved", _saved.value)
         remote("Couldn't update Watch later on your account", key = "wl:${item.id}", undo = {
-            _saved.value = before; persist("saved", before)
+            _saved.update { restoreItem(it, before, item.id) }
+            persist("saved", _saved.value)
         }) {
             if (adding) AccountApi.addVideo(AccountApi.WATCH_LATER, item.id)
             else AccountApi.removeVideo(AccountApi.WATCH_LATER, item.id)
@@ -795,7 +853,8 @@ object LibraryRepository {
                     kotlinx.coroutines.delay(wait)
                     result = runCatching { pullAccount() }
                 }
-                result.onSuccess { lastAccountSyncMs = System.currentTimeMillis() }.onFailure {
+                // Something was changed here meanwhile: that part is fetched on the next sync, soon.
+                result.onSuccess { complete -> if (complete) lastAccountSyncMs = System.currentTimeMillis() }.onFailure {
                     android.util.Log.w("AccountSync", "pull failed", it)
                     if (GoogleAccount.isSignedIn()) _syncErrors.tryEmit("Couldn't load your YouTube library: ${it.message}")
                 }
@@ -805,7 +864,22 @@ object LibraryRepository {
         }
     }
 
-    private fun pullAccount() {
+    /**
+     * Fetches the account's library. Runs for several seconds, so before each list is replaced it
+     * checks that the same account is still signed in (signing out half way used to bring the old
+     * account's likes and playlists back) and that nothing was changed here in the meantime (a like
+     * made during the sync used to vanish). Returns false when a list was left alone for that reason.
+     */
+    private fun pullAccount(): Boolean {
+        val session = accountSession.get()
+        val identity = GoogleAccount.identity.value
+        val edits = accountEdits.get()
+        fun settled(): Boolean {
+            check(accountSession.get() == session && GoogleAccount.identity.value == identity && GoogleAccount.isSignedIn()) {
+                "The account changed"
+            }
+            return accountEditsPending.get() == 0 && accountEdits.get() == edits
+        }
         val localById = (_liked.value + _saved.value + _playlists.value.flatMap { it.items }).associateBy { it.id }
         fun keepLocal(items: List<AccountApi.Entry>) = items.map { localById[it.item.id] ?: it.item }
 
@@ -815,13 +889,18 @@ object LibraryRepository {
         val musicIds = likedMusic.map { it.item.id }.toSet()
         val allLiked = keepLocal(AccountApi.playlistEntries(AccountApi.LIKED)) +
             likedMusic.map { localById[it.item.id] ?: it.item }
-        _liked.value = allLiked.distinctBy { it.id }.map {
-            if (it.id in musicIds) it.copy(contentType = MediaContentType.MUSIC_TRACK) else it
+        if (settled()) {
+            _liked.value = allLiked.distinctBy { it.id }.map {
+                if (it.id in musicIds) it.copy(contentType = MediaContentType.MUSIC_TRACK) else it
+            }
+            persist("liked", _liked.value)
+            _disliked.value = _disliked.value - _liked.value.map { it.id }.toSet()
         }
-        persist("liked", _liked.value)
-        _disliked.value = _disliked.value - _liked.value.map { it.id }.toSet()
-        _saved.value = keepLocal(AccountApi.playlistEntries(AccountApi.WATCH_LATER))
-        persist("saved", _saved.value)
+        val watchLater = keepLocal(AccountApi.playlistEntries(AccountApi.WATCH_LATER))
+        if (settled()) {
+            _saved.value = watchLater
+            persist("saved", _saved.value)
+        }
 
         val remote = AccountApi.playlistsFor("dQw4w9WgXcQ")
             .filter { it.id != AccountApi.WATCH_LATER && it.id != AccountApi.LIKED }
@@ -831,19 +910,28 @@ object LibraryRepository {
             byRemote[r.id]?.copy(name = r.title, items = items, privacy = r.privacy) ?: Playlist("yt:${r.id}", r.title, items, r.id, r.privacy)
         }
         // Playlists that only live on this device go up to the account.
-        val pushed = _playlists.value.filter { it.remoteId.isEmpty() }.map { local ->
-            runCatching { local.copy(remoteId = AccountApi.createPlaylist(local.name, local.items.map { it.id }), privacy = "PRIVATE") }
-                .getOrDefault(local)
+        // The new id is kept right away, so an interrupted sync never uploads the same one twice.
+        val localOnly = if (settled()) _playlists.value.filter { it.remoteId.isEmpty() } else emptyList()
+        for (local in localOnly) {
+            settled()
+            runCatching { AccountApi.createPlaylist(local.name, local.items.map { it.id }) }.getOrNull()?.let { newId ->
+                updatePlaylist(local.id) { it.copy(remoteId = newId, privacy = "PRIVATE") }
+            }
         }
-        _playlists.value = pulled + pushed
-        persistPlaylists()
+        if (settled()) {
+            val kept = localOnly.map { it.id }.toSet()
+            _playlists.update { now -> pulled + now.filter { it.id in kept } }
+            persistPlaylists()
+        }
 
-        InnerTube.channels().takeIf { it.isNotEmpty() }?.let(::syncGoogleSubscriptions)
+        val channels = InnerTube.channels()
+        if (channels.isNotEmpty() && settled()) syncGoogleSubscriptions(channels)
 
         // Watch history: the account's YouTube history is the truth for YouTube; YT Music plays
         // on this device are kept alongside for Listen again.
         if (!_historyPaused.value) {
             val accountHistory = runCatching { InnerTube.fullHistory() }.getOrDefault(emptyList())
+            settled()
             if (accountHistory.isNotEmpty()) {
                 val music = _history.value.filter { it.contentType == MediaContentType.MUSIC_TRACK }
                 val musicIds = music.map { it.id }.toSet()
@@ -855,6 +943,7 @@ object LibraryRepository {
                 persist("history", _history.value)
             }
         }
+        return settled()
     }
 
     /**
@@ -863,6 +952,7 @@ object LibraryRepository {
      * Downloads, watch history and playlists made only on this device stay.
      */
     fun clearAccountData() {
+        accountSession.incrementAndGet()
         _subscriptions.value = emptyList()
         persistSubscriptions()
         _liked.value = emptyList()
@@ -896,7 +986,7 @@ object LibraryRepository {
     }
 
     fun addDownload(localItem: MediaItemModel) {
-        _downloads.value = listOf(localItem) + _downloads.value.filter { it.id != localItem.id }
+        _downloads.update { list -> listOf(localItem) + list.filter { it.id != localItem.id } }
         persist("downloads", _downloads.value)
     }
 
@@ -904,14 +994,14 @@ object LibraryRepository {
         _downloads.value.firstOrNull { it.id == id }?.let {
             runCatching { java.io.File(it.audioUrl.removePrefix("file://")).delete() }
         }
-        _downloads.value = _downloads.value.filter { it.id != id }
+        _downloads.update { list -> list.filter { it.id != id } }
         persist("downloads", _downloads.value)
     }
 
     // ---- serialization ----
 
     private fun persist(key: String, items: List<MediaItemModel>) {
-        repoScope.launch {
+        saveScope.launch {
             val json = JSONArray(items.map(::toJson)).toString()
             prefs?.edit()?.putString(key, json)?.apply()
         }

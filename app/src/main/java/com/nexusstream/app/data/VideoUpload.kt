@@ -86,11 +86,9 @@ object VideoUpload {
             .header("x-goog-upload-file-name", "file-${System.currentTimeMillis()}")
             .header("x-goog-upload-offset", "0")
             .build()
-        // Uploads take as long as they take: no read/write timeout for this one call.
-        val client = NewPipeDownloader.instance.client.newBuilder()
-            .writeTimeout(0, java.util.concurrent.TimeUnit.MILLISECONDS)
-            .readTimeout(0, java.util.concurrent.TimeUnit.MILLISECONDS)
-            .build()
+        // Uploads take as long as they take; only a connection that has gone quiet is given up on.
+        // (YouTube can take a while to answer once the whole file is there.)
+        val client = NewPipeDownloader.instance.transferClient(idleSeconds = 5 * 60)
         client.newCall(request).execute().use { res ->
             check(res.isSuccessful) { "The upload failed (${res.code})" }
             val result = JSONObject(res.body?.string().orEmpty())

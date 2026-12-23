@@ -30,6 +30,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.shape.RoundedCornerShape
+import com.nexusstream.app.ui.theme.glassTile
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -54,6 +57,8 @@ import com.nexusstream.app.data.PlaybackDiagnostics
 import com.nexusstream.app.data.ReleaseInfo
 import com.nexusstream.app.data.ThemeMode
 import com.nexusstream.app.data.UpdateChecker
+import com.nexusstream.app.data.YouTubeDataApi
+import com.nexusstream.app.data.YouTubeRepository
 import com.nexusstream.app.data.formatBytes
 import com.nexusstream.app.ui.Route
 import com.nexusstream.app.ui.YouTubeNav
@@ -65,6 +70,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** Where Google lets you switch on YouTube Data API v3 and create a key for it. */
+private const val API_KEY_PAGE = "https://console.cloud.google.com/apis/library/youtube.googleapis.com"
 private val LinkBlue: Color get() = OriginalColors.Accent
 private val QUALITY_OPTIONS = listOf(
     "Auto" to 0, "2160p" to 2160, "1440p" to 1440, "1080p" to 1080, "720p" to 720, "480p" to 480, "360p" to 360
@@ -106,6 +113,8 @@ fun SettingsScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
     val restrictedMode by AppSettings.restrictedMode.collectAsState()
     var showAccounts by remember { mutableStateOf(false) }
     var showTvLink by remember { mutableStateOf(false) }
+    var showApiKey by remember { mutableStateOf(false) }
+    val apiKey by AppSettings.youtubeApiKey.collectAsState()
     var confirmClearHistory by remember { mutableStateOf(false) }
     var pendingRestore by remember { mutableStateOf<String?>(null) }
     var selfTestReport by remember { mutableStateOf<List<String>?>(null) }
@@ -152,11 +161,11 @@ fun SettingsScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
     val storageBytes = remember(downloads, pending) { DownloadRepository.totalBytesOnDisk(context) }
 
     PageScaffold(title = "Settings", onBack = nav.back, miniPlayer = miniPlayer) {
-        LazyColumn(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             // ---- Appearance ----
             item(key = "h_appearance") { SettingsHeader("Appearance") }
             item(key = "theme") {
-                OriginalFilterChips(
+                SettingsChips(
                     labels = ThemeMode.entries.map { themeLabel(it) },
                     selected = themeLabel(theme),
                     onSelect = { label -> AppSettings.setThemeMode(ThemeMode.entries.first { themeLabel(it) == label }) },
@@ -172,7 +181,7 @@ fun SettingsScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
                 val clearGlass by AppSettings.clearGlass.collectAsState()
                 SwitchRow(
                     "Clear liquid glass",
-                    "On: see-through glass bars, tiles and sheets with a bright edge. Off: opaque frosted glass, calmer and easier to read",
+                    "On: bars and sheets let the colours behind them through. Off: nearly solid, calmer and easier to read",
                     clearGlass
                 ) { AppSettings.setClearGlass(it) }
             }
@@ -200,7 +209,7 @@ fun SettingsScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
             item(key = "h_playback") { SettingsHeader("Playback") }
             item(key = "quality_label") { SettingsHint("Video quality on Wi-Fi (Auto adapts to the connection; a quality is the most it will use)") }
             item(key = "quality") {
-                OriginalFilterChips(
+                SettingsChips(
                     labels = QUALITY_OPTIONS.map { it.first },
                     selected = QUALITY_OPTIONS.firstOrNull { it.second == defaultHeight }?.first ?: "Auto",
                     onSelect = { label -> AppSettings.setDefaultVideoHeight(QUALITY_OPTIONS.first { it.first == label }.second) },
@@ -209,7 +218,7 @@ fun SettingsScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
             }
             item(key = "mobile_quality_label") { SettingsHint("Video quality on mobile data") }
             item(key = "mobile_quality") {
-                OriginalFilterChips(
+                SettingsChips(
                     labels = QUALITY_OPTIONS.map { it.first },
                     selected = QUALITY_OPTIONS.firstOrNull { it.second == mobileHeight }?.first ?: "Auto",
                     onSelect = { label -> AppSettings.setMobileVideoHeight(QUALITY_OPTIONS.first { it.first == label }.second) },
@@ -228,7 +237,7 @@ fun SettingsScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
             item(key = "seek") {
                 val seek by AppSettings.doubleTapSeekSec.collectAsState()
                 val options = listOf(5, 10, 15, 20, 30, 60)
-                OriginalFilterChips(
+                SettingsChips(
                     labels = options.map { "$it seconds" },
                     selected = "$seek seconds",
                     onSelect = { label -> AppSettings.setDoubleTapSeekSec(label.substringBefore(' ').toInt()) },
@@ -239,7 +248,7 @@ fun SettingsScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
             item(key = "caption_size") {
                 val scale by AppSettings.captionScale.collectAsState()
                 val options = listOf("Small" to 0.75f, "Normal" to 1f, "Large" to 1.5f, "Huge" to 2f)
-                OriginalFilterChips(
+                SettingsChips(
                     labels = options.map { it.first },
                     selected = options.minByOrNull { kotlin.math.abs(it.second - scale) }?.first ?: "Normal",
                     onSelect = { label -> AppSettings.setCaptionScale(options.first { it.first == label }.second) },
@@ -250,7 +259,7 @@ fun SettingsScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
             item(key = "caption_bg") {
                 val bg by AppSettings.captionBackground.collectAsState()
                 val options = listOf("None", "Translucent", "Opaque")
-                OriginalFilterChips(
+                SettingsChips(
                     labels = options,
                     selected = options[bg.coerceIn(0, 2)],
                     onSelect = { label -> AppSettings.setCaptionBackground(options.indexOf(label)) },
@@ -261,7 +270,7 @@ fun SettingsScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
             item(key = "smart") {
                 val smart by AppSettings.smartDownloads.collectAsState()
                 val options = listOf("Off" to 0, "10 songs" to 10, "25 songs" to 25, "50 songs" to 50)
-                OriginalFilterChips(
+                SettingsChips(
                     labels = options.map { it.first },
                     selected = options.firstOrNull { it.second == smart }?.first ?: "Off",
                     onSelect = { label -> AppSettings.setSmartDownloads(options.first { it.first == label }.second) },
@@ -321,7 +330,7 @@ fun SettingsScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
                 SettingsHint("Changes what trending and search results you see. Pull down on Home to refresh.")
             }
             item(key = "region") {
-                OriginalFilterChips(
+                SettingsChips(
                     labels = ContentRegions.countries.map { it.second },
                     selected = ContentRegions.nameOf(country),
                     onSelect = { label ->
@@ -424,7 +433,7 @@ fun SettingsScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
             item(key = "language_label") { SettingsHint("App language (YouTube content and system text; the app's own labels stay in English)") }
             item(key = "language") {
                 val lang by AppSettings.appLanguage.collectAsState()
-                OriginalFilterChips(
+                SettingsChips(
                     labels = ContentRegions.appLanguages.map { it.second },
                     selected = ContentRegions.appLanguages.firstOrNull { it.first == lang }?.second ?: "Device language",
                     onSelect = { label -> AppSettings.setAppLanguage(ContentRegions.appLanguages.first { it.second == label }.first) },
@@ -452,14 +461,20 @@ fun SettingsScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
 
             // ---- About ----
             item(key = "h_data") { SettingsHeader("YouTube data") }
+            item(key = "api_key") {
+                ActionRow(
+                    title = "YouTube API key",
+                    subtitle = if (apiKey.isEmpty()) "Not added. Tap to add your own key" else "Added, ends in ${apiKey.takeLast(4)}. Tap to change or remove"
+                ) { showApiKey = true }
+            }
             item(key = "data_status") {
                 val api = com.nexusstream.app.data.YouTubeDataApi
                 SettingsHint(
                     "Pages load from YouTube's website first. " + when {
                         api.isAvailable -> "The official API is the backup: ${api.quotaUsed} of ${api.quotaLimit} units used today (resets at midnight Pacific time)."
-                        !api.isConfigured -> "The official API backup is off in this build."
+                        apiKey.isEmpty() -> "Add an API key to switch on the official API as a backup."
                         api.quotaUsed >= api.quotaLimit -> "The official API backup has used today's units; it is back after midnight Pacific time."
-                        else -> "The official API backup isn't accepting this app's key right now."
+                        else -> "The official API backup isn't accepting your key right now."
                     }
                 )
             }
@@ -659,6 +674,7 @@ fun SettingsScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
 
     if (showAccounts) AccountSwitcherDialog(onDismiss = { showAccounts = false })
     if (showTvLink) TvLinkDialog(onDismiss = { showTvLink = false })
+    if (showApiKey) ApiKeyDialog(hasKey = apiKey.isNotEmpty(), onDismiss = { showApiKey = false })
 
     if (confirmClearHistory) {
         ConfirmDialog(
@@ -678,10 +694,11 @@ fun SettingsScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
 private fun SettingsHeader(text: String) {
     Text(
         text = text,
-        fontSize = 14.sp,
-        fontWeight = FontWeight.Bold,
-        color = OriginalColors.TextSecondary,
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 6.dp)
+        fontSize = 18.sp,
+        fontWeight = FontWeight.SemiBold,
+        fontFamily = com.nexusstream.app.ui.theme.DisplayFamily,
+        color = OriginalColors.TextPrimary,
+        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 26.dp, bottom = 10.dp)
     )
 }
 
@@ -691,8 +708,21 @@ private fun SettingsHint(text: String) {
         text = text,
         fontSize = 12.sp,
         color = OriginalColors.TextSecondary,
-        modifier = Modifier.padding(horizontal = 16.dp)
+        lineHeight = 17.sp,
+        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp)
     )
+}
+
+/** One setting as its own tile, a hair apart from its neighbours. */
+@Composable
+private fun Modifier.settingTile(): Modifier = this
+    .padding(horizontal = 12.dp, vertical = 2.dp)
+    .glassTile(RoundedCornerShape(18.dp))
+
+/** A choice of a few values. */
+@Composable
+private fun SettingsChips(labels: List<String>, selected: String, onSelect: (String) -> Unit, unselectedColor: Color) {
+    OriginalFilterChips(labels = labels, selected = selected, onSelect = onSelect, unselectedColor = unselectedColor)
 }
 
 @Composable
@@ -700,8 +730,9 @@ private fun SwitchRow(title: String, subtitle: String, checked: Boolean, onChang
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .settingTile()
             .toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
@@ -718,6 +749,7 @@ private fun ActionRow(title: String, subtitle: String?, onClick: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .settingTile()
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
@@ -726,6 +758,77 @@ private fun ActionRow(title: String, subtitle: String?, onClick: () -> Unit) {
             Text(subtitle, fontSize = 12.sp, color = OriginalColors.TextSecondary)
         }
     }
+}
+
+/** Add, replace or remove the YouTube Data API key. A new key is saved only once Google accepts it. */
+@Composable
+internal fun ApiKeyDialog(hasKey: Boolean, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var key by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = OriginalColors.Sheet,
+        title = { com.nexusstream.app.ui.theme.GlassWindowBlur(); Text("YouTube API key", color = OriginalColors.TextPrimary) },
+        text = {
+            Column {
+                Text(
+                    "The app works without one. A key keeps pages loading when YouTube's website doesn't answer. " +
+                        "It is stored only on this device and isn't included in backups.",
+                    fontSize = 13.sp,
+                    color = OriginalColors.TextSecondary
+                )
+                Spacer(Modifier.height(12.dp))
+                androidx.compose.material3.OutlinedTextField(
+                    value = key,
+                    onValueChange = { key = YouTubeDataApi.cleanKey(it).take(100); error = null },
+                    singleLine = true,
+                    enabled = !busy,
+                    isError = error != null,
+                    label = { Text(if (hasKey) "New API key" else "API key") },
+                    // The password keyboard doesn't suggest, correct or learn what is typed.
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                error?.let { Text(it, fontSize = 12.sp, color = OriginalColors.Danger, modifier = Modifier.padding(top = 6.dp)) }
+                Spacer(Modifier.height(8.dp))
+                TextButton(onClick = {
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(API_KEY_PAGE))) }
+                        .onFailure { error = "No browser found. Open console.cloud.google.com to create a key." }
+                }) { Text("Get a key from Google", color = LinkBlue) }
+                if (hasKey) {
+                    TextButton(enabled = !busy, onClick = {
+                        YouTubeRepository.setApiKey("")
+                        Toast.makeText(context, "API key removed", Toast.LENGTH_SHORT).show()
+                        onDismiss()
+                    }) { Text("Remove current key", color = OriginalColors.Danger) }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !busy && key.isNotEmpty(),
+                onClick = {
+                    busy = true
+                    scope.launch {
+                        when (val result = YouTubeRepository.checkApiKey(key)) {
+                            YouTubeDataApi.KeyCheck.Valid -> {
+                                YouTubeRepository.setApiKey(key)
+                                Toast.makeText(context, "API key added", Toast.LENGTH_SHORT).show()
+                                onDismiss()
+                            }
+                            is YouTubeDataApi.KeyCheck.Rejected -> error = result.message
+                            YouTubeDataApi.KeyCheck.Unreachable -> error = "Couldn't reach Google to check the key. Try again in a moment."
+                        }
+                        busy = false
+                    }
+                }
+            ) { Text(if (busy) "Checking..." else "Save") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
 }
 
 /** Enter the code the YouTube TV app shows to pair it as a remote-controlled screen. */

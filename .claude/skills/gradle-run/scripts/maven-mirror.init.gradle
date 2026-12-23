@@ -1,0 +1,11 @@
+// Cloud sessions share an address that Maven Central often rate-limits (HTTP 429).
+// Reads the same libraries from Google's official Maven Central mirror instead.
+def useMirror = { repo ->
+    if (repo instanceof MavenArtifactRepository && repo.url.host in ['repo.maven.apache.org', 'repo1.maven.org']) {
+        repo.url = uri('https://maven-central.storage-download.googleapis.com/maven2/')
+    }
+}
+settingsEvaluated { settings ->
+    settings.pluginManagement.repositories.all(useMirror)
+    settings.dependencyResolutionManagement.repositories.all(useMirror)
+}

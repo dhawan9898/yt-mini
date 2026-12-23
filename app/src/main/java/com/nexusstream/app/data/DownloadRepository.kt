@@ -4,12 +4,17 @@ import android.content.Context
 import android.net.Uri
 import com.nexusstream.app.model.MediaItemModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -64,7 +69,11 @@ object DownloadRepository {
     private val _pending = MutableStateFlow<List<PendingDownload>>(emptyList())
     val pending: StateFlow<List<PendingDownload>> = _pending.asStateFlow()
 
+    /** One transfer at a time per download: a paused one may still be writing its last bytes. */
+    private val transferLocks = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.sync.Mutex>()
+
     /** Loads unfinished downloads (shown as paused). Call once after [LibraryRepository.init]. */
+    @Synchronized
     fun init(context: Context) {
         appContext = context.applicationContext
         if (initialized) return
@@ -87,7 +96,7 @@ object DownloadRepository {
             }
         }.getOrDefault(emptyList())
         _pending.value = loaded
-        _states.value = _states.value + loaded.associate { it.item.id to DownloadState.Paused(progressOf(it)) }
+        _states.update { states -> states + loaded.associate { it.item.id to DownloadState.Paused(progressOf(it)) } }
     }
 
     fun start(context: Context, item: MediaItemModel, option: DownloadOption) {
@@ -141,13 +150,13 @@ object DownloadRepository {
         WorkManager.getInstance(context.applicationContext).cancelUniqueWork(workName(id))
         if (pending != null) partFiles(dir(context), pending).forEach { it.delete() }
         removePending(id)
-        _states.value = _states.value - id
+        _states.update { it - id }
     }
 
     /** Deletes a finished download (file and library entry). */
     fun remove(id: String) {
         LibraryRepository.removeDownload(id)
-        _states.value = _states.value - id
+        _states.update { it - id }
     }
 
     /** Bytes used on disk by finished downloads and partial files. */
@@ -163,8 +172,9 @@ object DownloadRepository {
     internal fun fail(id: String, message: String) = setState(id, DownloadState.Error(message))
 
     /**
-     * Stream links expire, so look the same file up again to get fresh links. A fallback must keep
-     * the same container and kind (single file or merged) so partial files stay usable.
+     * Stream links expire, so look the same file up again to get fresh links. When that quality is
+     * gone, another one of the same container and kind (single file or merged) takes its place;
+     * [matchTo] then starts it from the beginning.
      */
     internal suspend fun freshOption(pending: PendingDownload): DownloadOption? =
         YouTubeRepository.downloadOptions(pending.item.watchUrl).getOrNull()?.let { options ->
@@ -174,6 +184,16 @@ object DownloadRepository {
                         (it.audioUrl != null) == pending.merged
                 }
         }
+
+    /**
+     * The download to run for [option]. A different quality than the one started is a different
+     * file, so its bytes must never be appended to what is on disk: the partial files go.
+     */
+    internal fun matchTo(dir: File, pending: PendingDownload, option: DownloadOption): PendingDownload {
+        if (option.label == pending.label) return pending
+        partFiles(dir, pending).forEach { it.delete() }
+        return pending.copy(label = option.label, bytesDone = 0L, totalBytes = 0L).also(::upsertPending)
+    }
 
     private fun workName(id: String) = "download_$id"
 
@@ -204,6 +224,15 @@ object DownloadRepository {
         start: PendingDownload,
         option: DownloadOption,
         onProgress: suspend (Float) -> Unit = {}
+    ): Boolean = transferLocks.getOrPut(start.item.id) { kotlinx.coroutines.sync.Mutex() }.withLock {
+        transferAndFinish(dir, start, option, onProgress)
+    }
+
+    private suspend fun transferAndFinish(
+        dir: File,
+        start: PendingDownload,
+        option: DownloadOption,
+        onProgress: suspend (Float) -> Unit
     ): Boolean {
         val id = start.item.id
         var lastReport = 0L
@@ -255,7 +284,7 @@ object DownloadRepository {
             upsertPending(start.copy(bytesDone = bytesOnDisk(dir, start), totalBytes = videoTotal + audioTotal))
             report(0.99f)
 
-            val muxed = File(dir, "${start.item.id}.${start.extension}.mux")
+            val muxed = File(dir, "${fileName(start)}.${start.extension}.mux")
             StreamMuxer.merge(videoPart, audioPart, muxed, webm = start.extension == "webm")
             finish(dir, _pending.value.firstOrNull { it.item.id == id } ?: start, muxed)
             videoPart.delete()
@@ -264,6 +293,8 @@ object DownloadRepository {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            // Paused or cancelled just as the connection failed: a cancelled download must not come back.
+            currentCoroutineContext().ensureActive()
             // Keep the partial files and pending entry so the user can resume.
             upsertPending(start.copy(bytesDone = bytesOnDisk(dir, start)))
             setState(id, DownloadState.Error(com.nexusstream.app.ui.components.FriendlyError.orFallback(e, "Download failed")))
@@ -276,22 +307,44 @@ object DownloadRepository {
      * returns its total size (0 if the server never said). YouTube throttles long single
      * requests on its adaptive (video-only / audio-only) streams, so chunking keeps them fast.
      */
-    private suspend fun transfer(part: File, url: String, onBytes: suspend (done: Long, total: Long) -> Unit): Long {
+    internal suspend fun transfer(part: File, url: String, onBytes: suspend (done: Long, total: Long) -> Unit): Long = coroutineScope {
+        val running = java.util.concurrent.atomic.AtomicReference<okhttp3.Call?>(null)
+        // Reading from the network blocks: pausing closes the connection, so it stops at once.
+        val stopper = launch { try { awaitCancellation() } finally { running.get()?.cancel() } }
+        try {
+            transferParts(part, url, running, onBytes)
+        } finally {
+            stopper.cancel()
+        }
+    }
+
+    private suspend fun transferParts(
+        part: File,
+        url: String,
+        running: java.util.concurrent.atomic.AtomicReference<okhttp3.Call?>,
+        onBytes: suspend (done: Long, total: Long) -> Unit
+    ): Long {
         var total = contentLengthHint(url)
+        val client = NewPipeDownloader.instance.transferClient()
         while (true) {
             currentCoroutineContext().ensureActive()
             val existing = if (part.exists()) part.length() else 0L
-            if (total > 0 && existing >= total) return total
+            if (total > 0 && existing > total) {
+                // More bytes than the file has: this partial file belongs to something else.
+                check(part.delete()) { "Couldn't restart the download" }
+                continue
+            }
+            if (total > 0 && existing == total) return total
             val request = okhttp3.Request.Builder()
                 .url(url)
                 .header("User-Agent", NewPipeDownloader.USER_AGENT)
                 .header("Range", "bytes=$existing-${existing + CHUNK_BYTES - 1}")
                 .build()
-            val call = NewPipeDownloader.instance.client.newCall(request)
+            val call = client.newCall(request).also(running::set)
             try {
                 call.execute().use { response ->
                     // 416: the partial file already is the whole file.
-                    if (response.code == 416) return if (total > 0) total else existing
+                    if (response.code == 416 && total <= 0) return existing
                     check(response.isSuccessful) { "HTTP ${response.code}" }
                     val resumed = response.code == 206
                     val body = response.body ?: error("Empty response")
@@ -320,7 +373,11 @@ object DownloadRepository {
                     if (!resumed) return written
                     // Unknown total: a short chunk means the end of the file.
                     if (total <= 0 && chunkBytes < CHUNK_BYTES) return written
-                    if (chunkBytes == 0L) return written
+                    if (chunkBytes == 0L) {
+                        // Nothing more is coming: complete, or cut short (never saved as finished).
+                        if (total > 0 && written < total) throw java.io.IOException("The download stopped early")
+                        return written
+                    }
                 }
             } finally {
                 call.cancel()
@@ -335,7 +392,7 @@ object DownloadRepository {
     private const val CHUNK_BYTES = 10L * 1024 * 1024
 
     private fun finish(dir: File, pending: PendingDownload, completed: File) {
-        val finalFile = File(dir, "${pending.item.id}.${pending.extension}")
+        val finalFile = File(dir, "${fileName(pending)}.${pending.extension}")
         finalFile.delete()
         check(completed.renameTo(finalFile)) { "Couldn't save the downloaded file" }
         val uri = Uri.fromFile(finalFile).toString()
@@ -350,20 +407,23 @@ object DownloadRepository {
         return File(base, "downloads").apply { mkdirs() }.also { downloadsDir = it }
     }
 
+    /** The id as a file name. Restored backups can hold any text as an id, "../" included. */
+    internal fun fileName(pending: PendingDownload): String = pending.item.id.replace(Regex("[^A-Za-z0-9_-]"), "_")
+
     private fun partFile(dir: File, pending: PendingDownload) =
-        File(dir, "${pending.item.id}.${pending.extension}.part")
+        File(dir, "${fileName(pending)}.${pending.extension}.part")
 
     private fun videoPartFile(dir: File, pending: PendingDownload) =
-        File(dir, "${pending.item.id}.${pending.extension}.video.part")
+        File(dir, "${fileName(pending)}.${pending.extension}.video.part")
 
     private fun audioPartFile(dir: File, pending: PendingDownload) =
-        File(dir, "${pending.item.id}.${pending.extension}.audio.part")
+        File(dir, "${fileName(pending)}.${pending.extension}.audio.part")
 
     private fun partFiles(dir: File, pending: PendingDownload) = listOf(
         partFile(dir, pending),
         videoPartFile(dir, pending),
         audioPartFile(dir, pending),
-        File(dir, "${pending.item.id}.${pending.extension}.mux")
+        File(dir, "${fileName(pending)}.${pending.extension}.mux")
     )
 
     private fun bytesOnDisk(dir: File, pending: PendingDownload): Long =
@@ -373,15 +433,16 @@ object DownloadRepository {
         if (p.totalBytes > 0) (p.bytesDone.toFloat() / p.totalBytes).coerceIn(0f, 1f) else 0f
 
     private fun upsertPending(pending: PendingDownload) {
-        _pending.value = _pending.value.filter { it.item.id != pending.item.id } + pending
+        _pending.update { list -> list.filter { it.item.id != pending.item.id } + pending }
         persistPending()
     }
 
     private fun removePending(id: String) {
-        _pending.value = _pending.value.filter { it.item.id != id }
+        _pending.update { list -> list.filter { it.item.id != id } }
         persistPending()
     }
 
+    @Synchronized // downloads run side by side: the last write must be the newest list
     private fun persistPending() {
         val list = _pending.value
         LibraryRepository.saveBlob("pending_items", LibraryRepository.encodeItems(list.map { it.item }))
@@ -395,6 +456,6 @@ object DownloadRepository {
     }
 
     private fun setState(id: String, state: DownloadState) {
-        _states.value = _states.value + (id to state)
+        _states.update { it + (id to state) }
     }
 }
