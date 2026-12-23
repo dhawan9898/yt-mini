@@ -1,0 +1,72 @@
+# Test-branch only (never merged): drives the built APK on emulators and commits what it saw back here.
+name: Feature test (test branch)
+
+on:
+  push:
+    branches: [claude/project-thread-1l9s9i]
+    paths: ['testing/**', '.github/workflows/feature-test.yml']
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: feature-test
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { device: phone, api: 34, profile: pixel_6, target: google_apis }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 1 }
+
+      - name: Get the signed 3.2.0 APK built by the release thread's branch check
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          mkdir -p apks
+          for i in $(seq 1 60); do
+            gh run download "$(cat testing/apk-run.txt)" -n yt-mini-branch-check -D apks/new && break
+            sleep 30
+          done
+          gh release download v3.0.38 -p '*.apk' -D apks/old
+          gh release download v3.1.0 -p '*.apk' -D apks/prev
+          ls -l apks/*
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - run: pip install -q uiautomator2 pillow
+
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: ${{ matrix.target }}
+          profile: ${{ matrix.profile }}
+          disable-animations: false
+          disk-size: 4096M
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
+          script: bash testing/ci.sh "$(ls $PWD/apks/new/*.apk)" ${{ matrix.device }}
+
+      - name: Commit the results to this branch
+        if: always()
+        run: |
+          git config user.name "yt-mini tester"
+          git config user.email "noreply@anthropic.com"
+          git add test-results || exit 0
+          git commit -qm "Test results: ${{ matrix.device }} [skip ci]" || exit 0
+          for i in 1 2 3 4 5; do
+            git pull --rebase -q && git push -q && break
+            sleep $((i * 7))
+          done
