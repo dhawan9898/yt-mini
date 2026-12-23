@@ -11,7 +11,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: feature-test
+  group: feature-test-${{ github.sha }}
   cancel-in-progress: false
 
 jobs:
@@ -22,7 +22,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { device: phone, api: 34, profile: pixel_6, target: google_apis }
+          - { device: phone, api: 34, profile: pixel_6, target: google_apis, plan: local }
+          - { device: phone, api: 34, profile: pixel_6, target: google_apis, plan: library }
+          - { device: phone, api: 34, profile: pixel_6, target: google_apis, plan: nav }
+          - { device: phone, api: 34, profile: pixel_6, target: google_apis, plan: offline }
+          - { device: phone, api: 34, profile: pixel_6, target: google_apis, plan: update }
+          - { device: tablet, api: 34, profile: pixel_tablet, target: google_apis, plan: local }
+          - { device: tablet, api: 34, profile: pixel_tablet, target: google_apis, plan: explore }
+          - { device: api26, api: 26, profile: pixel, target: google_apis, plan: local }
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 1 }
@@ -45,7 +52,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - run: pip install -q uiautomator2 pillow
+      - run: pip install -q uiautomator2 pillow && (which ffmpeg || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg))
 
       - uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -57,7 +64,7 @@ jobs:
           disk-size: 4096M
           emulator-boot-timeout: 900
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
-          script: bash testing/ci.sh "$(ls $PWD/apks/new/*.apk)" ${{ matrix.device }}
+          script: bash testing/ci.sh "$(ls $PWD/apks/new/*.apk)" ${{ matrix.device }} ${{ matrix.plan }}
 
       - name: Commit the results to this branch
         if: always()
@@ -65,8 +72,8 @@ jobs:
           git config user.name "yt-mini tester"
           git config user.email "noreply@anthropic.com"
           git add test-results || exit 0
-          git commit -qm "Test results: ${{ matrix.device }} [skip ci]" || exit 0
-          for i in 1 2 3 4 5; do
+          git commit -qm "Test results: ${{ matrix.device }} ${{ matrix.plan }} [skip ci]" || exit 0
+          for i in 1 2 3 4 5 6 7 8; do
             git pull --rebase -q && git push -q && break
             sleep $((i * 7))
           done

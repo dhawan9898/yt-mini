@@ -256,3 +256,52 @@ def scenario(name, fn):
         d.press("home")
     except Exception:
         pass
+
+
+def top_area(n):
+    return n["cy"] < 300
+
+
+def mode():
+    if find("Premium", area=top_area):
+        return "yt"
+    if find("Music", area=top_area):
+        return "ytm"
+    return None
+
+
+def ensure_mode(want):
+    have = mode()
+    if have and have != want:
+        tap("Premium" if have == "yt" else "Music", area=top_area, pause=8)
+    if mode() != want:
+        log(f"  could not reach {want} (on {mode()})")
+
+
+def tab(name, pause=4):
+    h = size()[1]
+    return tap(name, area=lambda n: n["cy"] > h * 0.85, pause=pause)
+
+
+def ime_search():
+    h = size()[1]
+    return tap("Search", area=lambda n: "inputmethod" in n["pkg"] and n["cy"] > h * 0.6, pause=8)
+
+
+def swipe_row(pattern, to_left=True):
+    n = wait(pattern, 6)
+    if not n:
+        log(f"  NOT FOUND (swipe): {pattern!r}")
+        return False
+    w, _ = size()
+    y = n["cy"]
+    if to_left:
+        d.swipe(int(w * .85), y, int(w * .05), y, duration=0.25)
+    else:
+        d.swipe(int(w * .15), y, int(w * .95), y, duration=0.25)
+    time.sleep(1.5)
+    return True
+
+
+def uid():
+    return sh(f"stat -c %u {PKG.join(['/data/data/', ''])}").strip()
