@@ -206,6 +206,7 @@ object AppSettings {
             .firstOrNull { it.length == 2 }
     }
 
+    @Synchronized // a worker and the activity can start together: the second waits for loaded values
     fun init(context: Context) {
         if (prefs != null) return
         val p = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

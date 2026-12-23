@@ -159,7 +159,8 @@ class AdBlockMediaPipeline(
             .setUserAgent(userAgent)
             .setConnectTimeoutMs(12000)
             .setReadTimeoutMs(15000)
-            .setAllowCrossProtocolRedirects(true)
+            // Never follow a redirect from HTTPS down to plain HTTP.
+            .setAllowCrossProtocolRedirects(false)
 
         // DefaultDataSource routes http(s) to the factory above and file:// to local storage
         // (needed for offline downloads).

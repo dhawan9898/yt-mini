@@ -53,6 +53,8 @@ object GoogleAccount {
     fun setIncognito(on: Boolean) {
         if (_incognito.value == on) return
         _incognito.value = on
+        // What was played in Incognito was only held in memory: forget it.
+        if (!on) ModeMemory.forgetUnsaved()
         _signedIn.value = !on && hasAuthCookie()
         YouTubeRepository.clearFeedCaches()
     }
@@ -165,11 +167,13 @@ object GoogleAccount {
     /** The Cookie header for a YouTube / Google request, or null when signed out. */
     fun cookieHeaderFor(url: String): String? {
         if (!_signedIn.value) return null
-        val host = runCatching { java.net.URI(url).host.orEmpty() }.getOrDefault("")
-        if (!(host.endsWith("youtube.com") || host.endsWith("youtube-nocookie.com") || host.endsWith("google.com"))) return null
+        val uri = runCatching { java.net.URI(url) }.getOrNull() ?: return null
+        val host = uri.host.orEmpty().lowercase()
+        // HTTPS only: over plain HTTP anyone on the same network could read the session.
+        if (!uri.scheme.equals("https", ignoreCase = true) || SessionGuard.siteOf(host) == null) return null
         // Only the cookies the target site itself would get: Google's own SID / SAPISID values
         // differ from YouTube's, and mixing them in made YouTube answer 401.
-        val origin = "https://" + host.ifEmpty { "www.youtube.com" }
+        val origin = "https://$host"
         val cookies = cookiesFor(origin).ifEmpty { return null }
         return cookies.entries.joinToString("; ") { "${it.key}=${it.value}" }
     }

@@ -8,6 +8,11 @@ import kotlinx.coroutines.flow.asStateFlow
 /** Reads video ids out of YouTube links. Pure logic. */
 object DeepLinks {
     private val ID = "[\\w-]{11}"
+    private val EXACT_ID = Regex(ID)
+
+    /** Whether [id] has the shape of a video id (what other apps put in an intent is not trusted). */
+    fun isVideoId(id: String): Boolean = EXACT_ID.matches(id)
+
     private val PATTERNS = listOf(
         Regex("""(?:youtube\.com|music\.youtube\.com)/watch\?(?:[^#\s]*&)?v=($ID)"""),
         Regex("""youtu\.be/($ID)"""),
