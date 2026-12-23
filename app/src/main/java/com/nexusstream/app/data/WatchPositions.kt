@@ -1,5 +1,10 @@
 package com.nexusstream.app.data
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import com.nexusstream.app.model.MediaItemModel
 import org.json.JSONObject
 
 /**
@@ -15,18 +20,32 @@ object WatchPositions {
 
     private var cache: JSONObject? = null
 
+    private val _revision = MutableStateFlow(0)
+    /** Goes up whenever a place changes, so progress bars and "Continue watching" keep up. */
+    val revision: StateFlow<Int> = _revision.asStateFlow()
+
+    private fun store(all: JSONObject) {
+        cache = all
+        LibraryRepository.saveBlob(KEY, all.toString())
+        _revision.update { it + 1 }
+    }
+
     @Synchronized
     private fun all(): JSONObject =
-        cache ?: runCatching { JSONObject(LibraryRepository.loadBlob(KEY) ?: "{}") }.getOrDefault(JSONObject()).also { cache = it }
+        cache ?: runCatching { JSONObject(LibraryRepository.loadBlob(KEY) ?: "{}") }.getOrDefault(JSONObject())
+            // Asked before the library was opened: keeping that empty answer would make the next
+            // save write it over every place on disk.
+            .also { if (LibraryRepository.canRead) cache = it }
+
+    /** The library is open now: progress bars and lists drawn before that look again. */
+    internal fun reload() = _revision.update { it + 1 }
 
     /** Saves [positionMs] of [durationMs] for [videoId]; a finished or barely started video is forgotten. */
     @Synchronized
     fun save(videoId: String, positionMs: Long, durationMs: Long) {
         if (videoId.isBlank() || GoogleAccount.incognito.value) return
         if (durationMs > 0 && positionMs >= durationMs - END_MARGIN_MS) WatchedVideos.markFinished(videoId)
-        val updated = put(all(), videoId, positionMs, durationMs, System.currentTimeMillis())
-        cache = updated
-        LibraryRepository.saveBlob(KEY, updated.toString())
+        store(put(all(), videoId, positionMs, durationMs, System.currentTimeMillis()))
     }
 
     /**
@@ -65,9 +84,7 @@ object WatchPositions {
     fun mergeRemote(videoId: String, percent: Int, durationMs: Long) {
         if (videoId.isBlank() || GoogleAccount.incognito.value) return
         if (percent >= FINISHED_PERCENT) WatchedVideos.markFinished(videoId)
-        val updated = mergeRemote(all(), videoId, percent, durationMs, System.currentTimeMillis()) ?: return
-        cache = updated
-        LibraryRepository.saveBlob(KEY, updated.toString())
+        store(mergeRemote(all(), videoId, percent, durationMs, System.currentTimeMillis()) ?: return)
     }
 
     /** The positions after merging the account's [percent] for [videoId]; null when nothing changes. */
@@ -99,10 +116,40 @@ object WatchPositions {
     private const val SAME_PLACE_MS = 10_000L
 
     @Synchronized
-    fun clear() {
-        cache = JSONObject()
-        LibraryRepository.saveBlob(KEY, "{}")
+    fun clear() = store(JSONObject())
+
+    /** Forgets the place in [videoId] and returns what puts it back. */
+    @Synchronized
+    fun forget(videoId: String): () -> Unit {
+        val entry = all().optJSONObject(videoId) ?: return {}
+        store(all().apply { remove(videoId) })
+        return { putBack(videoId, entry) }
     }
+
+    @Synchronized
+    private fun putBack(videoId: String, entry: JSONObject) {
+        // Started again since: that place is the newer one.
+        if (!all().has(videoId)) store(all().put(videoId, entry))
+    }
+
+    /** The videos of [history] worth going back to: left part way, not long ago. Newest first, as in the history. */
+    @Synchronized
+    fun unfinished(history: List<MediaItemModel>, now: Long = System.currentTimeMillis()): List<MediaItemModel> {
+        val all = all()
+        return history.asSequence()
+            .filter { !it.isLive && !it.isShort }
+            .filter { item ->
+                val entry = all.optJSONObject(item.id)
+                entry != null && now - entry.optLong("t", 0L) < UNFINISHED_FOR_MS && fraction(item.id) in 0.02f..0.95f
+            }
+            .distinctBy { it.id }
+            .take(MAX_UNFINISHED)
+            .toList()
+    }
+
+    /** After this long a half-watched video was given up on rather than interrupted. */
+    private const val UNFINISHED_FOR_MS = 21L * 24 * 60 * 60_000
+    private const val MAX_UNFINISHED = 10
 
     internal fun put(all: JSONObject, videoId: String, positionMs: Long, durationMs: Long, now: Long): JSONObject {
         val finished = durationMs > 0 && positionMs >= durationMs - END_MARGIN_MS
