@@ -17,6 +17,7 @@ def probe(apk, label):
     adb("logcat", "-c")
     start(pause=30); dismiss(); shot(label + "-home")
     view("https://youtu.be/aqz-KE-bpKQ", pause=30); shot(label + "-video")
+    fresh(); ensure_mode("yt"); tap("Search", area=top_area, pause=3); type_text("kurzgesagt"); ime_search(); shot(label + "-search")
     full = adb("logcat", "-d", "-v", "time", timeout=180)
     app = pid().split()[0] if pid() else ""
     keep = [l for l in full.splitlines() if app and re.search(r"\(\s*%s\)" % app, l) and re.search(r" [WE]/|NoSuch|NoClassDef|Exception|^\s+at ", l)]

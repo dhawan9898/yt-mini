@@ -287,7 +287,9 @@ def ensure_mode(want):
 
 def tab(name, pause=4):
     h = size()[1]
-    return tap(name, area=lambda n: n["cy"] > h * 0.90, pause=pause)
+    w = size()[0]
+    # Bottom dock on phones, side rail on tablets.
+    return tap(name, area=lambda n: n["cy"] > h * 0.90 or n["cx"] < w * 0.08, pause=pause)
 
 
 def type_text(text):

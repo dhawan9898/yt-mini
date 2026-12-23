@@ -22,14 +22,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { device: api26, api: 26, profile: pixel, target: google_apis, plan: oldandroid }
-          - { device: api30, api: 30, profile: pixel_5, target: google_apis, plan: oldandroid }
-          - { device: api33, api: 33, profile: pixel_6, target: google_apis, plan: oldandroid }
-          - { device: phone, api: 34, profile: pixel_6, target: google_apis, plan: focus }
-          - { device: phone, api: 34, profile: pixel_6, target: google_apis, plan: update }
-          - { device: phone, api: 34, profile: pixel_6, target: google_apis, plan: local }
-          - { device: phone, api: 34, profile: pixel_6, target: google_apis, plan: nav }
-          - { device: small, api: 34, profile: pixel, target: google_apis, plan: focus }
+          - { device: api26, api: 26, profile: pixel, target: google_apis, plan: oldandroid, only: 'new_build' }
+          - { device: api30, api: 30, profile: pixel_5, target: google_apis, plan: oldandroid, only: 'new_build' }
+          - { device: api32, api: 32, profile: pixel_6, target: google_apis, plan: oldandroid, only: 'new_build' }
+          - { device: phone, api: 34, profile: pixel_6, target: google_apis, plan: final, only: '' }
+          - { device: api30, api: 30, profile: pixel_5, target: google_apis, plan: local, only: '' }
+          - { device: tablet, api: 34, profile: pixel_tablet, target: google_apis, plan: local, only: '' }
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 1 }
@@ -55,6 +53,8 @@ jobs:
       - run: pip install -q uiautomator2 pillow && (which ffmpeg || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg))
 
       - uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ONLY: ${{ matrix.only }}
         with:
           api-level: ${{ matrix.api }}
           arch: x86_64
