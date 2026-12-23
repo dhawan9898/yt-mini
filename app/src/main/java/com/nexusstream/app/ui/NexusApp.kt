@@ -376,7 +376,9 @@ fun NexusApp() {
 
     val playInOrder: (MediaItemModel, List<MediaItemModel>) -> Unit = { item, queue ->
         val playQueue = queue.ifEmpty { listOf(item) }
-        val idx = playQueue.indexOfFirst { it.id == item.id }.coerceAtLeast(0)
+        // The very entry that was tapped, if the list holds that video more than once.
+        val idx = playQueue.indexOfFirst { it === item }.takeIf { it >= 0 }
+            ?: playQueue.indexOfFirst { it.id == item.id }.coerceAtLeast(0)
         // A video always belongs to the YouTube side, even when started from a shared page.
         currentMode = AppMode.YOUTUBE_VIDEO
         activeService?.playQueue(playQueue, idx, startInVideoMode = true)

@@ -494,35 +494,55 @@ object LibraryRepository {
         }
     }
 
-    /** Removes the item and returns what puts it back in its place. */
-    fun removeFromPlaylist(playlistId: String, itemId: String): () -> Unit {
+    /**
+     * Removes the video and returns what puts it back in its place. A playlist can hold a video
+     * more than once: only its [copy] (0 = the first) goes.
+     */
+    fun removeFromPlaylist(playlistId: String, itemId: String, copy: Int = 0): () -> Unit {
         val before = _playlists.value.firstOrNull { it.id == playlistId } ?: return {}
-        updatePlaylist(playlistId) { it.copy(items = it.items.filter { item -> item.id != itemId }) }
-        remote("Couldn't update \"${before.name}\" on your account", key = "pl:$playlistId:$itemId", undo = {
-            updatePlaylist(playlistId) { it.copy(items = restoreItem(it.items, before.items, itemId)) }
-        }) {
+        val copies = before.items.indices.filter { before.items[it].id == itemId }
+        val at = copies.getOrNull(copy) ?: return {}
+        val item = before.items[at]
+        fun putBack() = updatePlaylist(playlistId) { playlist ->
+            val i = at.coerceAtMost(playlist.items.size)
+            playlist.copy(items = playlist.items.take(i) + item + playlist.items.drop(i))
+        }
+        updatePlaylist(playlistId) { it.copy(items = it.items.filterIndexed { i, _ -> i != at }) }
+        val failMessage = "Couldn't update \"${before.name}\" on your account"
+        val key = "pl:$playlistId:$itemId"
+        remote(failMessage, key = key, undo = { putBack() }) {
             val remoteId = remoteIdOf(playlistId)
-            if (remoteId.isNotEmpty()) AccountApi.removeVideo(remoteId, itemId)
+            if (remoteId.isEmpty()) return@remote
+            if (copies.size == 1) AccountApi.removeVideo(remoteId, itemId)
+            else AccountApi.removeEntry(
+                remoteId,
+                AccountApi.playlistEntries(remoteId).filter { it.item.id == itemId }.getOrNull(copy)?.setVideoId
+                    ?.takeIf { it.isNotEmpty() } ?: error("entry not found")
+            )
         }
         return undoable {
-            updatePlaylist(playlistId) { it.copy(items = restoreItem(it.items, before.items, itemId)) }
+            putBack()
             val items = _playlists.value.firstOrNull { it.id == playlistId }?.items.orEmpty()
-            val predecessorId = items.getOrNull(items.indexOfFirst { it.id == itemId } - 1)?.id
-            val last = items.lastOrNull()?.id == itemId
-            remote("Couldn't update \"${before.name}\" on your account", key = "pl:$playlistId:$itemId", undo = {
-                updatePlaylist(playlistId) { it.copy(items = it.items.filter { item -> item.id != itemId }) }
+            val index = at.coerceAtMost(items.lastIndex)
+            remote(failMessage, key = key, undo = {
+                updatePlaylist(playlistId) { playlist ->
+                    val i = playlist.items.indices.filter { playlist.items[it].id == itemId }.minByOrNull { kotlin.math.abs(it - at) }
+                    playlist.copy(items = playlist.items.filterIndexed { j, _ -> j != i })
+                }
             }) {
                 val remoteId = remoteIdOf(playlistId)
                 if (remoteId.isEmpty()) return@remote
                 AccountApi.addVideo(remoteId, itemId)
                 // YouTube adds at the end. The video being back matters more than its place there.
-                if (!last) runCatching { moveOnAccount(remoteId, itemId, predecessorId) }
+                if (index != items.lastIndex) runCatching { moveOnAccount(remoteId, items, index, copy = null) }
             }
         }
     }
 
     /** Moves the item at [from] to position [to] (both clamped to the list). */
     fun movePlaylistItem(playlistId: String, from: Int, to: Int) {
+        val before = _playlists.value.firstOrNull { it.id == playlistId }?.items.orEmpty()
+        val copy = before.take(from.coerceAtLeast(0)).count { it.id == before.getOrNull(from)?.id }
         updatePlaylist(playlistId) { playlist ->
             if (from !in playlist.items.indices) return@updatePlaylist playlist
             val items = playlist.items.toMutableList()
@@ -533,19 +553,27 @@ object LibraryRepository {
         val after = _playlists.value.firstOrNull { it.id == playlistId } ?: return
         if (after.remoteId.isEmpty() || from !in after.items.indices) return
         val index = to.coerceIn(0, after.items.size - 1)
-        val movedId = after.items[index].id
-        val predecessorId = after.items.getOrNull(index - 1)?.id
-        remote("Couldn't reorder \"${after.name}\" on your account") {
-            moveOnAccount(after.remoteId, movedId, predecessorId)
-        }
+        remote("Couldn't reorder \"${after.name}\" on your account") { moveOnAccount(after.remoteId, after.items, index, copy) }
     }
 
-    /** Moves address entries by setVideoId, which only the playlist page tells us. */
-    private fun moveOnAccount(remoteId: String, movedId: String, predecessorId: String?) {
+    /**
+     * Puts the video at [index] of [order] in the same place on the account. [copy] says which of
+     * several copies it is there now (null = the last). Entries are addressed by setVideoId, which
+     * only the playlist page tells us.
+     */
+    private fun moveOnAccount(remoteId: String, order: List<MediaItemModel>, index: Int, copy: Int?) {
         val entries = AccountApi.playlistEntries(remoteId)
-        val moved = entries.firstOrNull { it.item.id == movedId }?.setVideoId ?: error("entry not found")
-        val predecessor = predecessorId?.let { id -> entries.firstOrNull { it.item.id == id }?.setVideoId }
-        AccountApi.moveEntry(remoteId, moved, predecessor)
+        val (moved, predecessor) = accountMove(entries.map { it.item.id }, order.map { it.id }, index, copy) ?: error("entry not found")
+        AccountApi.moveEntry(remoteId, entries[moved].setVideoId, predecessor?.let { entries[it].setVideoId })
+    }
+
+    /** Which of the [account]'s entries to move, and after which one (null = to the top); null when it isn't there. */
+    internal fun accountMove(account: List<String>, order: List<String>, index: Int, copy: Int?): Pair<Int, Int?>? {
+        val copies = account.indices.filter { account[it] == order[index] }
+        val moved = (if (copy == null) copies.lastOrNull() else copies.getOrNull(copy)) ?: return null
+        val before = order.getOrNull(index - 1) ?: return moved to null
+        val nth = order.take(index).count { it == before } - 1
+        return moved to account.indices.filter { it != moved && account[it] == before }.getOrNull(nth)
     }
 
     private fun updatePlaylist(id: String, change: (Playlist) -> Playlist) {
@@ -717,12 +745,30 @@ object LibraryRepository {
         prefs?.edit()?.putBoolean("history_paused", paused)?.apply()
     }
 
+    /**
+     * Videos taken out of the watch history here. The account's history still lists them, so without
+     * this the next sync would bring them back. Watching one again on this device clears its mark.
+     */
+    @Volatile private var historyRemoved: Set<String> = emptySet()
+    private const val MAX_HISTORY_REMOVED = 5_000
+
+    private fun setHistoryRemoved(ids: Set<String>) {
+        historyRemoved = ids.toList().takeLast(MAX_HISTORY_REMOVED).toSet()
+        persistStrings("history_removed", historyRemoved.toList())
+    }
+
+    /** The account's history without what was removed here. */
+    internal fun withoutRemoved(accountHistory: List<MediaItemModel>): List<MediaItemModel> =
+        accountHistory.filter { it.id !in historyRemoved }
+
     /** Removes the entry and returns what puts it back in its place. */
     fun removeFromHistory(id: String): () -> Unit {
         val before = _history.value
         _history.value = before.filter { it.id != id }
         persist("history", _history.value)
+        setHistoryRemoved(historyRemoved + id)
         return undoable {
+            setHistoryRemoved(historyRemoved - id)
             // Played again since: it is already back, at the top.
             if (_history.value.none { it.id == id }) {
                 _history.value = restoreItem(_history.value, before, id)
@@ -732,6 +778,7 @@ object LibraryRepository {
     }
 
     fun clearHistory() {
+        setHistoryRemoved(historyRemoved + watchHistory().map { it.id })
         _history.value = emptyList()
         persist("history", _history.value)
         WatchPositions.clear()
@@ -744,6 +791,7 @@ object LibraryRepository {
 
     /** Clears YouTube's watch history and leaves YT Music plays alone. */
     fun clearWatchHistory() {
+        setHistoryRemoved(historyRemoved + watchHistory().map { it.id })
         _history.value = _history.value.filter { it.contentType == MediaContentType.MUSIC_TRACK }
         persist("history", _history.value)
     }
@@ -775,6 +823,7 @@ object LibraryRepository {
     /** Resets all in-memory state; used by unit tests (nothing is persisted without [init]). */
     internal fun resetForTest() {
         prefs = null
+        historyRemoved = emptySet()
         _saved.value = emptyList()
         _history.value = emptyList()
         _downloads.value = emptyList()
@@ -882,6 +931,7 @@ object LibraryRepository {
         _playlists.value = readPlaylists(p.getString("playlists", null))
         _clips.value = clipsFromJson(p.getString("clips", null))
         _speedDial.value = read(p.getString("speed_dial", null))
+        historyRemoved = readStrings(p.getString("history_removed", null)).toSet()
         _historyPaused.value = p.getBoolean("history_paused", false)
         _notificationsEnabled.value = p.getBoolean("notifications_enabled", true)
         _breakMinutes.value = p.getInt("break_minutes", 0)
@@ -1043,7 +1093,7 @@ object LibraryRepository {
                 // Videos played here since the last sync may not have reached the account yet.
                 val recent = _history.value.filter { it.id in playedSinceSync && it.contentType != MediaContentType.MUSIC_TRACK }
                 playedSinceSync.clear()
-                _history.value = (recent + accountHistory.filter { it.id !in musicIds } + music)
+                _history.value = (recent + withoutRemoved(accountHistory).filter { it.id !in musicIds } + music)
                     .distinctBy { it.id }.take(MAX_HISTORY)
                 persist("history", _history.value)
             }
@@ -1058,6 +1108,7 @@ object LibraryRepository {
      */
     fun clearAccountData() {
         accountSession.incrementAndGet()
+        setHistoryRemoved(emptySet())
         _subscriptions.value = emptyList()
         persistSubscriptions()
         _liked.value = emptyList()
@@ -1086,6 +1137,7 @@ object LibraryRepository {
     fun recordPlayed(item: MediaItemModel) {
         if (_historyPaused.value || GoogleAccount.incognito.value) return
         playedSinceSync += item.id
+        if (item.id in historyRemoved) setHistoryRemoved(historyRemoved - item.id)
         _history.value = (listOf(item) + _history.value.filter { it.id != item.id }).take(MAX_HISTORY)
         persist("history", _history.value)
     }

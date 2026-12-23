@@ -102,12 +102,15 @@ private val RemoveRed = Color(0xFFB3261E)
 /** A row with a key that stays with its item while rows move (a list may hold the same item twice). */
 class ReorderRow(val key: String, val item: MediaItemModel)
 
-internal fun reorderRows(items: List<MediaItemModel>): List<ReorderRow> {
-    val seen = HashMap<String, Int>()
+/** Rows for [items]. Those already in [previous] keep their key, so a row's state never passes to another copy. */
+internal fun reorderRows(items: List<MediaItemModel>, previous: List<ReorderRow> = emptyList()): List<ReorderRow> {
+    val known = previous.groupBy { it.item.id }.mapValues { (_, rows) -> rows.mapTo(ArrayDeque()) { it.key } }
+    val used = previous.mapTo(HashSet()) { it.key }
     return items.map { item ->
-        val n = (seen[item.id] ?: 0) + 1
-        seen[item.id] = n
-        ReorderRow("${item.id}#$n", item)
+        val key = known[item.id]?.removeFirstOrNull()
+            ?: generateSequence(1) { it + 1 }.map { "${item.id}#$it" }.first { it !in used }
+        used += key
+        ReorderRow(key, item)
     }
 }
 
@@ -127,6 +130,14 @@ class ReorderState internal constructor(
         private set
 
     fun indexOf(key: String): Int = rows.indexOfFirst { it.key == key }
+
+    /** Takes the row out at once; [removal] gets which copy of its video it was (0 = the first). */
+    fun <T> remove(key: String, removal: (copy: Int) -> T): T {
+        val at = indexOf(key)
+        val copy = if (at < 0) 0 else rows.take(at).count { it.item.id == rows[at].item.id }
+        if (at >= 0) rows.removeAt(at)
+        return removal(copy)
+    }
 
     internal fun start(key: String) {
         Haptics.tick()
@@ -210,8 +221,9 @@ internal fun edgeScroll(top: Float, bottom: Float, start: Float, end: Float, max
 @Composable
 fun rememberReorderState(items: List<MediaItemModel>, listState: LazyListState, onMove: (from: Int, to: Int) -> Unit): ReorderState {
     val currentOnMove by rememberUpdatedState(onMove)
+    val previous = remember { arrayOfNulls<ReorderState>(1) }
     val state = remember(items) {
-        ReorderState(reorderRows(items).toMutableStateList(), listState) { from, to -> currentOnMove(from, to) }
+        ReorderState(reorderRows(items, previous[0]?.rows.orEmpty()).toMutableStateList(), listState) { from, to -> currentOnMove(from, to) }.also { previous[0] = it }
     }
     val maxStep = with(LocalDensity.current) { 14.dp.toPx() }
     LaunchedEffect(state, state.draggingKey) {

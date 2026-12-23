@@ -69,7 +69,7 @@ object WatchPositions {
     @Synchronized
     fun fraction(videoId: String): Float {
         // A finished video shows a full bar, like YouTube.
-        val entry = all().optJSONObject(videoId) ?: return if (WatchedVideos.isWatched(videoId)) 1f else 0f
+        val entry = all().optJSONObject(videoId)?.takeUnless { it.has(FORGOTTEN) } ?: return if (WatchedVideos.isWatched(videoId)) 1f else 0f
         val duration = entry.optLong("d", 0L)
         if (duration <= 0) return entry.optDouble("f", 0.0).toFloat().coerceIn(0f, 1f)
         return (entry.optLong("p", 0L).toFloat() / duration).coerceIn(0f, 1f)
@@ -92,6 +92,8 @@ object WatchPositions {
         val local = all.optJSONObject(videoId)
         if (local != null && now - local.optLong("t", 0L) < RECENT_LOCAL_MS) return null
         val pct = percent.coerceIn(0, 100)
+        // Forgotten here: only watching further on another device brings it back.
+        if (local != null && local.has(FORGOTTEN) && pct <= local.optInt(FORGOTTEN) + 2) return null
         if (pct >= FINISHED_PERCENT) {
             if (local == null) return null
             all.remove(videoId)
@@ -118,19 +120,26 @@ object WatchPositions {
     @Synchronized
     fun clear() = store(JSONObject())
 
-    /** Forgets the place in [videoId] and returns what puts it back. */
+    /**
+     * Forgets the place in [videoId] and returns what puts it back. A mark stays behind, with how far
+     * it was: the account still knows that place, and the next sync must not bring it back.
+     */
     @Synchronized
     fun forget(videoId: String): () -> Unit {
-        val entry = all().optJSONObject(videoId) ?: return {}
-        store(all().apply { remove(videoId) })
+        val entry = all().optJSONObject(videoId)?.takeUnless { it.has(FORGOTTEN) } ?: return {}
+        val percent = (fraction(videoId) * 100).toInt()
+        store(all().put(videoId, JSONObject().put(FORGOTTEN, percent).put("t", System.currentTimeMillis())))
         return { putBack(videoId, entry) }
     }
 
     @Synchronized
     private fun putBack(videoId: String, entry: JSONObject) {
         // Started again since: that place is the newer one.
-        if (!all().has(videoId)) store(all().put(videoId, entry))
+        val now = all().optJSONObject(videoId)
+        if (now == null || now.has(FORGOTTEN)) store(all().put(videoId, entry))
     }
+
+    private const val FORGOTTEN = "gone"
 
     /** The videos of [history] worth going back to: left part way, not long ago. Newest first, as in the history. */
     @Synchronized
