@@ -833,7 +833,8 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
                     if (!waitingForNetwork || !isOnline()) return@launch
                     waitingForNetwork = false
                     Log.i(TAG, "Network is back: resuming playback.")
-                    retryPlayback()
+                    // Paused before the connection dropped: loaded again, but it stays paused.
+                    retryPlayback(autoPlay = exoPlayer.playWhenReady)
                 }
             }
         }
@@ -841,8 +842,9 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
     }
 
     /** Stops trying while offline and says so; [watchNetwork] picks it up again. */
-    private fun waitForNetwork() {
+    private fun waitForNetwork(autoPlay: Boolean = exoPlayer.playWhenReady) {
         waitingForNetwork = true
+        exoPlayer.playWhenReady = autoPlay
         _playbackState.value = _playbackState.value.copy(
             isResolving = false,
             hasError = true,
@@ -854,13 +856,14 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
      * The Retry button after a failure: fetches fresh stream links and continues where the video
      * stopped, with the automatic retries available again.
      */
-    fun retryPlayback() {
+    fun retryPlayback(autoPlay: Boolean = true) {
         val state = _playbackState.value
         val current = state.currentItem ?: state.queue.getOrNull(state.queueIndex) ?: return
         retryCount = 0
         lastErrorAtMs = 0L
         waitingForNetwork = false
         val resumeAt = if (current.isLive) 0L else _position.value.positionMs.coerceAtLeast(0L)
+        loadAutoPlay = autoPlay
         loadTrack(current, startInVideoMode = currentMode == PlaybackMode.VIDEO, isRetry = true, requestedPositionMs = resumeAt)
     }
 
@@ -1001,7 +1004,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
             val resolved = attempt.getOrElse { error ->
                 Log.e(TAG, "Stream resolution failed for ${item.id}: ${error.message}", error)
                 if (!isOnline()) {
-                    waitForNetwork()
+                    waitForNetwork(autoPlay)
                     return@launch
                 }
                 _playbackState.value = _playbackState.value.copy(
@@ -1611,6 +1614,11 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
 
     fun togglePlayPause() {
         if (!::exoPlayer.isInitialized) return
+        if (waitingForNetwork) {
+            // Nothing can play yet and the button shows "play": play once the network is back.
+            exoPlayer.playWhenReady = true
+            return
+        }
         // playWhenReady, not isPlaying: while buffering isPlaying is false but a tap must still pause.
         if (exoPlayer.playWhenReady && exoPlayer.playbackState != Player.STATE_ENDED) {
             exoPlayer.pause()
@@ -1710,9 +1718,13 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
         val cause = error.cause
         val current0 = _playbackState.value.currentItem
 
+        // An error can also arrive while paused (a link that expired, say). Recovering from it must
+        // not start the sound by itself.
+        val resumePlaying = exoPlayer.playWhenReady
+
         // Offline: retrying now only burns the retries and then skips through the queue. Wait for
-        // the network instead (watchNetwork resumes from here).
-        if (!isOnline() && cause !is AdBlockedException) {
+        // the network instead (watchNetwork resumes from here). A download doesn't need one.
+        if (!isOnline() && cause !is AdBlockedException && current0?.sourceUrl?.isNotEmpty() == true) {
             Log.i(TAG, "Playback error while offline (${error.errorCodeName}): waiting for the network.")
             waitForNetwork()
             return
@@ -1722,6 +1734,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
         if (PatientLoadPolicy.isExpiredLink(error) && linkRefreshes < 2 && current0 != null && current0.sourceUrl.isNotEmpty() && ::exoPlayer.isInitialized) {
             linkRefreshes++
             Log.i(TAG, "Stream link expired: fetching fresh links ($linkRefreshes).")
+            loadAutoPlay = resumePlaying
             loadTrack(current0, startInVideoMode = currentMode == PlaybackMode.VIDEO, isRetry = true, requestedPositionMs = exoPlayer.currentPosition)
             return
         }
@@ -1733,13 +1746,12 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
             return
         }
 
-        if (cause is AdBlockedException) {
+        // Counted: when the video's own address is what gets blocked, this would repeat forever.
+        if (cause is AdBlockedException && retryCount < MAX_RETRY_ATTEMPTS) {
+            retryCount++
             Log.i(TAG, "Ad request intercepted cleanly. Resuming main playback stream.")
             // Resume or prepare next segment seamlessly
-            if (::exoPlayer.isInitialized) {
-                exoPlayer.prepare()
-                exoPlayer.play()
-            }
+            exoPlayer.prepare()
             return
         }
 
@@ -1754,7 +1766,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
             captionsFailedFor = captionItem.id
             val metadata = MediaMetadata.Builder().setTitle(captionItem.title).setArtist(captionItem.artistOrChannel)
                 .setDisplayTitle(captionItem.title).build()
-            applyResolved(captionItem, captionResolved, metadata, exoPlayer.currentPosition, playWhenReady = true)
+            applyResolved(captionItem, captionResolved, metadata, exoPlayer.currentPosition, playWhenReady = resumePlaying)
             return
         }
 
@@ -1768,7 +1780,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
             if (current != null && resolved != null) {
                 val metadata = MediaMetadata.Builder().setTitle(current.title).setArtist(current.artistOrChannel)
                     .setDisplayTitle(current.title).build()
-                applyResolved(current, resolved, metadata, exoPlayer.currentPosition, playWhenReady = true)
+                applyResolved(current, resolved, metadata, exoPlayer.currentPosition, playWhenReady = resumePlaying)
                 return
             }
         }
@@ -1789,7 +1801,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
                 exoPlayer.currentPosition
             )
             exoPlayer.prepare()
-            exoPlayer.playWhenReady = true
+            exoPlayer.playWhenReady = resumePlaying
             _playbackState.value = _playbackState.value.copy(
                 availableVideoHeights = emptyList(),
                 availableAudioKbps = emptyList(),
@@ -1813,6 +1825,7 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
                 // The user moved on (or closed the player) while we waited: leave it alone.
                 if (_playbackState.value.currentItem?.id != current?.id) return@launch
                 if (current != null && current.sourceUrl.isNotEmpty()) {
+                    loadAutoPlay = exoPlayer.playWhenReady
                     // Stream URLs expire; fetch fresh ones and resume where we were.
                     loadTrack(
                         current,
@@ -1822,7 +1835,6 @@ class MediaPlaybackService : MediaLibraryService(), Player.Listener {
                     )
                 } else {
                     exoPlayer.prepare()
-                    exoPlayer.play()
                 }
             }
         } else {

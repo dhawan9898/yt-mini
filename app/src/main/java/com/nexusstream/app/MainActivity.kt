@@ -81,9 +81,10 @@ class MainActivity : FragmentActivity() {
             val safeUriHandler = androidx.compose.runtime.remember {
                 object : androidx.compose.ui.platform.UriHandler {
                     override fun openUri(uri: String) {
-                        val opened = runCatching {
-                            startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(uri.trim())))
-                        }.isSuccess
+                        val link = android.net.Uri.parse(uri.trim())
+                        // Descriptions and comments are written by strangers: web links and mail only.
+                        val allowed = link.scheme?.lowercase() in setOf("http", "https", "mailto")
+                        val opened = allowed && runCatching { startActivity(Intent(Intent.ACTION_VIEW, link)) }.isSuccess
                         if (!opened) android.widget.Toast.makeText(activity, "No app can open this link", android.widget.Toast.LENGTH_SHORT).show()
                     }
                 }
@@ -181,6 +182,8 @@ class MainActivity : FragmentActivity() {
         }
         val notifiedId = intent.getStringExtra(NotificationHelper.EXTRA_VIDEO_ID)
         if (notifiedId != null) {
+            // Any app can send this intent, and the id ends up in requests and file names.
+            if (!DeepLinks.isVideoId(notifiedId)) return
             LaunchRequests.requestVideo(
                 VideoLaunch(
                     videoId = notifiedId,

@@ -30,9 +30,10 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
             return Result.failure()
         }
 
+        val dir = DownloadRepository.downloadsDir(context)
         val finished = DownloadRepository.runDownload(
-            dir = DownloadRepository.downloadsDir(context),
-            start = pending,
+            dir = dir,
+            start = DownloadRepository.matchTo(dir, pending, option),
             option = option,
             onProgress = { progress -> showProgress(pending, progress) }
         )

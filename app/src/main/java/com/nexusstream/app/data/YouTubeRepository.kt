@@ -542,6 +542,12 @@ object YouTubeRepository {
         feedCache.clear()
         subFeedCache = null
         shortsCache.set(null)
+        // YT Music's pages (Home, library, history), the topic chips and the last feed are the
+        // account's too: they stayed on screen after signing out or switching channel.
+        musicPageCache.clear()
+        musicWatchCache.clear()
+        _homeChips.value = emptyList()
+        lastVideoFeed = emptyList()
     }
 
     suspend fun search(query: String, type: SearchType): Result<Paged<SearchResult>> = io {

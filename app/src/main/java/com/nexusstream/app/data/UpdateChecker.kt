@@ -34,6 +34,8 @@ data class ReleaseInfo(
 object UpdateChecker {
     private const val LATEST_RELEASE = "https://api.github.com/repos/dhawan9898/yt-mini/releases/latest"
     private const val APK_FILE = "yt-mini-update.apk"
+    /** Matches res/xml/update_paths.xml. */
+    private const val APK_FOLDER = "updates"
     /** Names of side builds that must never be installed as an update. */
     private val TEST_BUILD_MARKERS = listOf("test", "minified", "smaller", "debug")
 
@@ -145,6 +147,7 @@ object UpdateChecker {
         withContext(Dispatchers.IO) {
             runCatching {
                 require(release.downloadUrl.isNotBlank()) { "This release has no APK to install" }
+                require(release.downloadUrl.startsWith("https://")) { "The update link isn't secure" }
                 // A whole APK on a slow connection needs far longer than a page request.
                 val client = NewPipeDownloader.instance.client.newBuilder()
                     .callTimeout(15, TimeUnit.MINUTES)
@@ -154,8 +157,10 @@ object UpdateChecker {
                     .url(release.downloadUrl)
                     .header("User-Agent", NewPipeDownloader.USER_AGENT)
                     .build()
-                val apk = File(context.cacheDir, APK_FILE)
-                val part = File(context.cacheDir, "$APK_FILE.part")
+                // A folder of its own: it is the only one the FileProvider can hand to other apps.
+                val folder = File(context.cacheDir, APK_FOLDER).apply { mkdirs() }
+                val apk = File(folder, APK_FILE)
+                val part = File(folder, "$APK_FILE.part")
                 part.delete()
                 client.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) throw IOException("The download failed (HTTP ${response.code})")
