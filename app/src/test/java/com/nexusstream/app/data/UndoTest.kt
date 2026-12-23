@@ -133,4 +133,25 @@ class UndoTest {
         assertEquals(null, WatchPositions.mergeRemote(all, "v", 50, 100_000L, later))
         assertEquals(80_000L, WatchPositions.mergeRemote(all, "v", 80, 100_000L, later)!!.getJSONObject("v").getLong("p"))
     }
+
+    @Test fun clearingAlsoCoversWhatOnlyTheAccountListed() {
+        LibraryRepository.recordPlayed(item("a"))
+        LibraryRepository.clearWatchHistory()
+        LibraryRepository.setHistoryCleared(true) // As when signed in.
+        LibraryRepository.recordPlayed(item("new"))
+        val account = listOf("new", "a", "older").map { item(it) }
+        LibraryRepository.finishClearing(account, setOf("new"))
+        assertEquals(listOf("new"), ids(LibraryRepository.withoutRemoved(account)))
+        // Only once: what is watched elsewhere later shows up.
+        LibraryRepository.finishClearing(listOf(item("tv")), emptySet())
+        assertEquals(listOf("tv"), ids(LibraryRepository.withoutRemoved(listOf(item("tv")))))
+    }
+
+    @Test fun clearingWhileSignedOutLeavesALaterAccountAlone() {
+        LibraryRepository.recordPlayed(item("a"))
+        LibraryRepository.clearWatchHistory()
+        val account = listOf("a", "older").map { item(it) }
+        LibraryRepository.finishClearing(account, emptySet())
+        assertEquals(listOf("older"), ids(LibraryRepository.withoutRemoved(account)))
+    }
 }

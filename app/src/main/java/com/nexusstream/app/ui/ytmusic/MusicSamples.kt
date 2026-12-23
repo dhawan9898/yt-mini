@@ -198,7 +198,8 @@ private fun SamplesPager(
         service.getPlayer().seekTo(start)
         while (true) {
             delay(500)
-            if (SamplesSession.playingId != song.id) break
+            // Something else plays now (the full song, a voice request): not ours to loop.
+            if (SamplesSession.playingId != song.id || service.playbackState.value.currentItem?.id != song.id) break
             val position = service.getPlayer().currentPosition
             if (position >= start + SAMPLE_MS && service.getPlayer().isPlaying) service.getPlayer().seekTo(start)
         }

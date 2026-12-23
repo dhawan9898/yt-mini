@@ -794,6 +794,25 @@ object LibraryRepository {
         persistStrings("history_removed", historyRemoved.toList())
     }
 
+    /**
+     * The history was cleared here and no sync has run since. The account lists more than this phone
+     * held, so the next sync marks all of that as removed too.
+     */
+    @Volatile private var historyCleared = false
+
+    /** Only for a clear while signed in: an account added later keeps its history. */
+    internal fun setHistoryCleared(cleared: Boolean) {
+        historyCleared = cleared
+        prefs?.edit()?.putBoolean("history_cleared", cleared)?.apply()
+    }
+
+    /** After a clear: everything the account lists goes, except what was played here since ([playedSince]). */
+    internal fun finishClearing(accountHistory: List<MediaItemModel>, playedSince: Set<String>) {
+        if (!historyCleared) return
+        setHistoryRemoved(historyRemoved + (accountHistory.map { it.id }.toSet() - playedSince))
+        setHistoryCleared(false)
+    }
+
     /** The account's history without what was removed here. */
     internal fun withoutRemoved(accountHistory: List<MediaItemModel>): List<MediaItemModel> =
         accountHistory.filter { it.id !in historyRemoved }
@@ -816,6 +835,7 @@ object LibraryRepository {
 
     fun clearHistory() {
         setHistoryRemoved(historyRemoved + watchHistory().map { it.id })
+        setHistoryCleared(GoogleAccount.isSignedIn())
         _history.value = emptyList()
         persist("history", _history.value)
         WatchPositions.clear()
@@ -829,6 +849,7 @@ object LibraryRepository {
     /** Clears YouTube's watch history and leaves YT Music plays alone. */
     fun clearWatchHistory() {
         setHistoryRemoved(historyRemoved + watchHistory().map { it.id })
+        setHistoryCleared(GoogleAccount.isSignedIn())
         _history.value = _history.value.filter { it.contentType == MediaContentType.MUSIC_TRACK }
         persist("history", _history.value)
     }
@@ -861,6 +882,7 @@ object LibraryRepository {
     internal fun resetForTest() {
         prefs = null
         historyRemoved = emptySet()
+        historyCleared = false
         _saved.value = emptyList()
         _history.value = emptyList()
         _downloads.value = emptyList()
@@ -971,6 +993,7 @@ object LibraryRepository {
         _playlists.value = readPlaylists(p.getString("playlists", null))
         _clips.value = clipsFromJson(p.getString("clips", null))
         _speedDial.value = read(p.getString("speed_dial", null))
+        historyCleared = p.getBoolean("history_cleared", false)
         historyRemoved = readStrings(p.getString("history_removed", null)).toSet()
         _historyPaused.value = p.getBoolean("history_paused", false)
         _notificationsEnabled.value = p.getBoolean("notifications_enabled", true)
@@ -1135,6 +1158,8 @@ object LibraryRepository {
             if (accountHistory.isNotEmpty()) {
                 val music = _history.value.filter { it.contentType == MediaContentType.MUSIC_TRACK }
                 val musicIds = music.map { it.id }.toSet()
+                val sinceClear = _history.value.map { it.id }.toSet()
+                finishClearing(accountHistory, sinceClear)
                 val fromAccount = withoutRemoved(accountHistory).filter { it.id !in musicIds }
                 // Videos played here may not have reached the account yet, and those watched
                 // offline never do: they stay until the account lists them.
@@ -1161,6 +1186,7 @@ object LibraryRepository {
         unsentFeedback.value = emptySet()
         persistStrings("unsent_feedback", emptyList())
         setHistoryRemoved(emptySet())
+        setHistoryCleared(false)
         _subscriptions.value = emptyList()
         persistSubscriptions()
         _liked.value = emptyList()
