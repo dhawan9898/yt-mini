@@ -158,6 +158,7 @@ jobs:
             - The next song or video starts sooner, and one that can't be played is skipped instead of stopping the queue.
             - Faster start with a large library, and no freeze while the library is being saved.
             - Fix: the saved places in videos you left part way could be lost when the app started.
+            - Fix: videos, search and Home didn't load on Android 8 to 12.
             - Fix: an expired Google session no longer empties Liked videos, Watch later or playlists on the phone.
             - Fix: videos you removed from History, or cleared, no longer come back at the next sync, and videos watched offline stay in it.
             - Fix: a deleted download plays from YouTube again when opened from History, likes or a playlist.
