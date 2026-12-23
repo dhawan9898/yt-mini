@@ -316,22 +316,31 @@ if mode == "speed":
                 scenarios(build)
             except Exception as e:
                 out("error", build=build, error=repr(e))
-elif mode == "leak":
-    install(APKS["candidate"])
+elif mode.startswith("leak"):
+    build = "release310" if "release" in mode else "candidate"
+    install(APKS[build])
     seed()
 
+    def acts():
+        return int((re.findall(r"Activities:\s+(\d+)", sh(f"dumpsys meminfo {PKG}")) or ["0"])[0])
+
     def run():
-        long_session("candidate", 8)
+        long_session(build, 8)
+        out("records", build=build, activities=acts(),
+            tasks=[l.strip()[:200] for l in sh("dumpsys activity activities").splitlines() if "ActivityRecord{" in l and PKG in l][:12])
+        out("a11y", state=sh("dumpsys accessibility | grep -iE 'uiautomation|Bound services|Enabled services'").strip()[:400])
+        if acts() < 3:
+            out("result", build=build, leaked=False)
+            return
         p = pid().split()[0]
         sh(f"kill -10 {p}")
         time.sleep(5)
         sh(f"am dumpheap {p} /data/local/tmp/app.hprof", timeout=300)
         time.sleep(30)
-        out("dump", size=sh("ls -l /data/local/tmp/app.hprof").strip())
         adb("pull", "/data/local/tmp/app.hprof", "app.hprof", timeout=300)
         r = subprocess.run(["shark-cli-2.14/bin/shark-cli", "--hprof", "app.hprof", "analyze"], capture_output=True, text=True, timeout=900)
-        print("\n".join("SHARK " + l[:240] for l in (r.stdout + r.stderr).splitlines()[:500]), flush=True)
-    logged("candidate", run)
+        print("\n".join("SHARK " + l[:240] for l in (r.stdout + r.stderr).splitlines()[:600]), flush=True)
+    logged(build, run)
 else:
     build = {"endurance-candidate": "candidate", "endurance-release": "release310"}[mode]
     install(APKS[build])

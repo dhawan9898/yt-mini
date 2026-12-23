@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [leak, speed, endurance-candidate]
+        mode: [leak-1, leak-2, leak-3, leak-4, leak-release-1, leak-release-2]
     steps:
       - uses: actions/checkout@v4
         with:
