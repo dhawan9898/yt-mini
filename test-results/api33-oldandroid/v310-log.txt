@@ -1,0 +1,50 @@
+12-23 10:54:39.762 W/nexusstream.app( 6934): Unexpected CPU variant for x86: x86_64.
+12-23 10:54:39.762 W/nexusstream.app( 6934): Known variants: atom, sandybridge, silvermont, kabylake, default
+12-23 10:54:40.617 W/Parcel  ( 6934): Expecting binder but got null!
+12-23 10:54:40.766 W/nexusstream.app( 6934): Method boolean androidx.compose.runtime.snapshots.SnapshotStateList.conditionalUpdate(boolean, kotlin.jvm.functions.Function1) failed lock verification and will run slower.
+12-23 10:54:40.766 W/nexusstream.app( 6934): Common causes for lock verification issues are non-optimized dex code
+12-23 10:54:40.766 W/nexusstream.app( 6934): and incorrect proguard optimizations.
+12-23 10:54:40.766 W/nexusstream.app( 6934): Method boolean androidx.compose.runtime.snapshots.SnapshotStateList.conditionalUpdate$default(androidx.compose.runtime.snapshots.SnapshotStateList, boolean, kotlin.jvm.functions.Function1, int, java.lang.Object) failed lock verification and will run slower.
+12-23 10:54:40.766 W/nexusstream.app( 6934): Method java.lang.Object androidx.compose.runtime.snapshots.SnapshotStateList.mutate(kotlin.jvm.functions.Function1) failed lock verification and will run slower.
+12-23 10:54:40.766 W/nexusstream.app( 6934): Method void androidx.compose.runtime.snapshots.SnapshotStateList.update(boolean, kotlin.jvm.functions.Function1) failed lock verification and will run slower.
+12-23 10:54:40.766 W/nexusstream.app( 6934): Method void androidx.compose.runtime.snapshots.SnapshotStateList.update$default(androidx.compose.runtime.snapshots.SnapshotStateList, boolean, kotlin.jvm.functions.Function1, int, java.lang.Object) failed lock verification and will run slower.
+12-23 10:54:40.785 W/nexusstream.app( 6934): Method java.lang.Object androidx.compose.runtime.snapshots.SnapshotStateMap.mutate(kotlin.jvm.functions.Function1) failed lock verification and will run slower.
+12-23 10:54:40.788 W/nexusstream.app( 6934): Method void androidx.compose.runtime.snapshots.SnapshotStateMap.update(kotlin.jvm.functions.Function1) failed lock verification and will run slower.
+12-23 10:54:40.789 W/nexusstream.app( 6934): Method boolean androidx.compose.runtime.snapshots.SnapshotStateMap.removeIf$runtime_release(kotlin.jvm.functions.Function1) failed lock verification and will run slower.
+12-23 10:54:41.075 W/OpenGLRenderer( 6934): Failed to initialize 101010-2 format, error = EGL_SUCCESS
+12-23 10:54:41.155 W/Gralloc4( 6934): allocator 4.x is not supported
+12-23 10:54:43.320 W/ziparchive( 6934): Unable to open '/data/app/~~rRUvV0DfdD03Tbla62Lb4A==/com.google.android.trichromelibrary_541412337-ZwEuUZvwAGXPTu5PEjDksQ==/TrichromeLibrary.dm': No such file or directory
+12-23 10:54:43.320 W/ziparchive( 6934): Unable to open '/data/app/~~rRUvV0DfdD03Tbla62Lb4A==/com.google.android.trichromelibrary_541412337-ZwEuUZvwAGXPTu5PEjDksQ==/TrichromeLibrary.dm': No such file or directory
+12-23 10:54:43.320 W/nexusstream.app( 6934): Entry not found
+12-23 10:54:44.872 W/MediaSessionCompat( 6934): Couldn't find a unique registered media button receiver in the given context.
+12-23 10:54:47.728 W/OpenGLRenderer( 6934): Failed to initialize 101010-2 format, error = EGL_SUCCESS
+12-23 10:55:14.466 W/ziparchive( 6934): Unable to open '/data/user_de/0/com.google.android.gms/app_chimera/m/00000002/DynamiteLoader.dm': No such file or directory
+12-23 10:55:14.466 W/ziparchive( 6934): Unable to open '/data/user_de/0/com.google.android.gms/app_chimera/m/00000002/DynamiteLoader.dm': No such file or directory
+12-23 10:55:14.502 W/ziparchive( 6934): Unable to open '/data/user_de/0/com.google.android.gms/app_chimera/m/00000004/DynamiteModulesC.dm': No such file or directory
+12-23 10:55:14.502 W/ziparchive( 6934): Unable to open '/data/user_de/0/com.google.android.gms/app_chimera/m/00000004/DynamiteModulesC.dm': No such file or directory
+12-23 10:55:16.131 W/OpenGLRenderer( 6934): Unable to draw content from GPU into the provided bitmap
+12-23 10:55:16.382 W/OpenGLRenderer( 6934): Failed to initialize 101010-2 format, error = EGL_SUCCESS
+12-23 10:55:16.393 E/MediaPlaybackService( 6934): Stream resolution failed for aqz-KE-bpKQ: YouTube is blocking video playback from this network right now. Try again later or on another network (for example mobile data instead of Wi-Fi).
+12-23 10:55:16.393 E/MediaPlaybackService( 6934): java.lang.IllegalStateException: YouTube is blocking video playback from this network right now. Try again later or on another network (for example mobile data instead of Wi-Fi).
+12-23 10:55:16.393 E/MediaPlaybackService( 6934): 	at com.nexusstream.app.data.YouTubeRepository.fetchStream(YouTubeRepository.kt:1236)
+12-23 10:55:16.393 E/MediaPlaybackService( 6934): 	at com.nexusstream.app.data.YouTubeRepository.access$fetchStream(YouTubeRepository.kt:117)
+12-23 10:55:16.393 E/MediaPlaybackService( 6934): 	at com.nexusstream.app.data.YouTubeRepository$resolveStream$2.invokeSuspend(YouTubeRepository.kt:1227)
+12-23 10:55:16.393 E/MediaPlaybackService( 6934): 	at com.nexusstream.app.data.YouTubeRepository$resolveStream$2.invoke(Unknown Source:8)
+12-23 10:55:16.393 E/MediaPlaybackService( 6934): 	at com.nexusstream.app.data.YouTubeRepository$resolveStream$2.invoke(Unknown Source:2)
+12-23 10:55:16.393 E/MediaPlaybackService( 6934): 	at com.nexusstream.app.data.YouTubeRepository$io$2.invokeSuspend(YouTubeRepository.kt:1659)
+12-23 10:55:16.393 E/MediaPlaybackService( 6934): 	at kotlin.coroutines.jvm.internal.BaseContinuationImpl.resumeWith(ContinuationImpl.kt:33)
+12-23 10:55:16.393 E/MediaPlaybackService( 6934): 	at kotlinx.coroutines.DispatchedTask.run(DispatchedTask.kt:104)
+12-23 10:55:16.393 E/MediaPlaybackService( 6934): 	at kotlinx.coroutines.internal.LimitedDispatcher$Worker.run(LimitedDispatcher.kt:111)
+12-23 10:55:16.393 E/MediaPlaybackService( 6934): 	at kotlinx.coroutines.scheduling.TaskImpl.run(Tasks.kt:99)
+12-23 10:55:16.393 E/MediaPlaybackService( 6934): 	at kotlinx.coroutines.scheduling.CoroutineScheduler.runSafely(CoroutineScheduler.kt:584)
+12-23 10:55:16.393 E/MediaPlaybackService( 6934): 	at kotlinx.coroutines.scheduling.CoroutineScheduler$Worker.executeTask(CoroutineScheduler.kt:811)
+12-23 10:55:16.393 E/MediaPlaybackService( 6934): 	at kotlinx.coroutines.scheduling.CoroutineScheduler$Worker.runWorker(CoroutineScheduler.kt:715)
+12-23 10:55:16.393 E/MediaPlaybackService( 6934): 	at kotlinx.coroutines.scheduling.CoroutineScheduler$Worker.run(CoroutineScheduler.kt:702)
+12-23 10:55:20.178 W/OpenGLRenderer( 6934): Unable to draw content from GPU into the provided bitmap
+12-23 10:55:24.184 W/OpenGLRenderer( 6934): Unable to draw content from GPU into the provided bitmap
+12-23 10:55:28.185 W/OpenGLRenderer( 6934): Unable to draw content from GPU into the provided bitmap
+12-23 10:55:32.185 W/OpenGLRenderer( 6934): Unable to draw content from GPU into the provided bitmap
+12-23 10:55:36.187 W/OpenGLRenderer( 6934): Unable to draw content from GPU into the provided bitmap
+12-23 10:55:40.188 W/OpenGLRenderer( 6934): Unable to draw content from GPU into the provided bitmap
+12-23 10:55:44.189 W/OpenGLRenderer( 6934): Unable to draw content from GPU into the provided bitmap
+12-23 10:55:16.393 E/MediaPlaybackService( 6934): Stream resolution failed for aqz-KE-bpKQ: YouTube is blocking video playback from this network right now. Try again later or on another network (for example mobile data instead of Wi-Fi).

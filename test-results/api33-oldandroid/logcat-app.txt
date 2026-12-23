@@ -1,0 +1,166 @@
+12-23 10:54:39.510 I/ActivityTaskManager(  486): START u0 {flg=0x10000000 cmp=com.nexusstream.app/.MainActivity} from uid 0
+12-23 10:54:39.536 I/ProximityAuth( 6596): [RecentAppsMediator] Package added: (user=UserHandle{0}) com.nexusstream.app
+12-23 10:54:39.544 I/BlockstoreStorage( 6714): Clearing Blockstore Data for package com.nexusstream.app [CONTEXT service_id=258 ]
+12-23 10:54:39.602 D/CarrierSvcBindHelper(  993): onPackageAdded: com.nexusstream.app
+12-23 10:54:39.648 E/VerityUtils(  486): Failed to measure fs-verity, errno 1: /data/app/~~qTNhM9w9DzfsRrbsmTJXFw==/com.nexusstream.app-RTzKCgow19YCtqQKwKMLIA==/base.apk
+12-23 10:54:39.668 I/ActivityManager(  486): Start proc 6934:com.nexusstream.app/u0a175 for next-top-activity {com.nexusstream.app/com.nexusstream.app.MainActivity}
+12-23 10:54:39.689 D/MediaPlayerList(  960): Name of package changed: com.nexusstream.app
+12-23 10:54:39.761 I/nexusstream.app( 6934): Using CollectorTypeCC GC.
+12-23 10:54:39.762 W/nexusstream.app( 6934): Unexpected CPU variant for x86: x86_64.
+12-23 10:54:39.762 W/nexusstream.app( 6934): Known variants: atom, sandybridge, silvermont, kabylake, default
+12-23 10:54:39.771 D/ImsResolver(  993): maybeAddedImsService, packageName: com.nexusstream.app
+12-23 10:54:39.946 D/CarrierSvcBindHelper(  993): onPackageModified: com.nexusstream.app
+12-23 10:54:39.954 D/ImsResolver(  993): maybeAddedImsService, packageName: com.nexusstream.app
+12-23 10:54:40.218 D/nativeloader( 6934): Configuring classloader-namespace for other apk /data/app/~~qTNhM9w9DzfsRrbsmTJXFw==/com.nexusstream.app-RTzKCgow19YCtqQKwKMLIA==/base.apk. target_sdk_version=35, uses_libraries=, library_path=/data/app/~~qTNhM9w9DzfsRrbsmTJXFw==/com.nexusstream.app-RTzKCgow19YCtqQKwKMLIA==/lib/x86_64:/data/app/~~qTNhM9w9DzfsRrbsmTJXFw==/com.nexusstream.app-RTzKCgow19YCtqQKwKMLIA==/base.apk!/lib/x86_64, permitted_path=/data:/mnt/expand:/data/user/0/com.nexusstream.app
+12-23 10:54:40.235 W/BackupTransportManager(  486): Package com.nexusstream.app enabled setting: 0
+12-23 10:54:40.244 V/GraphicsEnvironment( 6934): ANGLE Developer option for 'com.nexusstream.app' set to: 'default'
+12-23 10:54:40.244 V/GraphicsEnvironment( 6934): ANGLE GameManagerService for com.nexusstream.app: false
+12-23 10:54:40.691 I/AiAiEcho( 1624): EchoSearch: AppFetcherImpl is initialized with [19] apps [time=107, reason=com.nexusstream.app is added]
+12-23 10:54:40.757 D/CoreBackPreview(  486): Window{308bc0e u0 com.nexusstream.app/com.nexusstream.app.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@17d0c27, mPriority=-1}
+12-23 10:54:40.766 W/nexusstream.app( 6934): Method boolean androidx.compose.runtime.snapshots.SnapshotStateList.conditionalUpdate(boolean, kotlin.jvm.functions.Function1) failed lock verification and will run slower.
+12-23 10:54:40.766 W/nexusstream.app( 6934): Common causes for lock verification issues are non-optimized dex code
+12-23 10:54:40.766 W/nexusstream.app( 6934): and incorrect proguard optimizations.
+12-23 10:54:40.766 W/nexusstream.app( 6934): Method boolean androidx.compose.runtime.snapshots.SnapshotStateList.conditionalUpdate$default(androidx.compose.runtime.snapshots.SnapshotStateList, boolean, kotlin.jvm.functions.Function1, int, java.lang.Object) failed lock verification and will run slower.
+12-23 10:54:40.766 W/nexusstream.app( 6934): Method java.lang.Object androidx.compose.runtime.snapshots.SnapshotStateList.mutate(kotlin.jvm.functions.Function1) failed lock verification and will run slower.
+12-23 10:54:40.766 W/nexusstream.app( 6934): Method void androidx.compose.runtime.snapshots.SnapshotStateList.update(boolean, kotlin.jvm.functions.Function1) failed lock verification and will run slower.
+12-23 10:54:40.766 W/nexusstream.app( 6934): Method void androidx.compose.runtime.snapshots.SnapshotStateList.update$default(androidx.compose.runtime.snapshots.SnapshotStateList, boolean, kotlin.jvm.functions.Function1, int, java.lang.Object) failed lock verification and will run slower.
+12-23 10:54:40.785 W/nexusstream.app( 6934): Method java.lang.Object androidx.compose.runtime.snapshots.SnapshotStateMap.mutate(kotlin.jvm.functions.Function1) failed lock verification and will run slower.
+12-23 10:54:40.788 W/nexusstream.app( 6934): Method void androidx.compose.runtime.snapshots.SnapshotStateMap.update(kotlin.jvm.functions.Function1) failed lock verification and will run slower.
+12-23 10:54:40.789 W/nexusstream.app( 6934): Method boolean androidx.compose.runtime.snapshots.SnapshotStateMap.removeIf$runtime_release(kotlin.jvm.functions.Function1) failed lock verification and will run slower.
+12-23 10:54:41.313 D/MediaPlayerList(  960): Name of package changed: com.nexusstream.app
+12-23 10:54:41.380 D/CarrierSvcBindHelper(  993): onPackageModified: com.nexusstream.app
+12-23 10:54:41.382 D/ImsResolver(  993): maybeAddedImsService, packageName: com.nexusstream.app
+12-23 10:54:41.424 D/AppWidgetServiceImpl(  486): Provider info from ComponentInfo{com.nexusstream.app/com.nexusstream.app.widget.NowPlayingWidget} won't be persisted.
+12-23 10:54:41.426 D/AppWidgetServiceImpl(  486): Provider info from ComponentInfo{com.nexusstream.app/com.nexusstream.app.widget.SearchWidget} won't be persisted.
+12-23 10:54:42.950 I/DropBoxManagerService(  486): add tag=system_server_strictmode isTagEnabled=true flags=0x2
+12-23 10:54:42.951 I/DropBoxManagerService(  486): add tag=system_server_strictmode isTagEnabled=true flags=0x2
+12-23 10:54:42.951 I/DropBoxManagerService(  486): add tag=system_server_strictmode isTagEnabled=true flags=0x2
+12-23 10:54:42.952 I/DropBoxManagerService(  486): add tag=system_server_strictmode isTagEnabled=true flags=0x2
+12-23 10:54:42.969 I/DropBoxManagerService(  486): add tag=system_server_strictmode isTagEnabled=true flags=0x2
+12-23 10:54:42.969 I/DropBoxManagerService(  486): add tag=system_server_strictmode isTagEnabled=true flags=0x2
+12-23 10:54:42.970 I/DropBoxManagerService(  486): add tag=system_server_strictmode isTagEnabled=true flags=0x2
+12-23 10:54:43.237 D/ConnectivityService(  486): requestNetwork for uid/pid:10175/6934 activeRequest: null callbackRequest: 159 [NetworkRequest [ REQUEST id=160, [ Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED&NOT_VCN_MANAGED Uid: 10175 RequestorUid: 10175 RequestorPkg: com.nexusstream.app UnderlyingNetworks: Null] ]] callback flags: 0 order: 2147483647
+12-23 10:54:43.252 I/ActivityTaskManager(  486): Displayed com.nexusstream.app/.MainActivity: +3s718ms
+12-23 10:54:43.259 D/WifiNetworkFactory(  486): got request NetworkRequest [ REQUEST id=160, [ Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED&NOT_VCN_MANAGED Uid: 10175 RequestorUid: 10175 RequestorPkg: com.nexusstream.app UnderlyingNetworks: Null] ]
+12-23 10:54:43.262 D/UntrustedWifiNetworkFactory(  486): got request NetworkRequest [ REQUEST id=160, [ Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED&NOT_VCN_MANAGED Uid: 10175 RequestorUid: 10175 RequestorPkg: com.nexusstream.app UnderlyingNetworks: Null] ]
+12-23 10:54:43.273 D/OemPaidWifiNetworkFactory(  486): got request NetworkRequest [ REQUEST id=160, [ Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED&NOT_VCN_MANAGED Uid: 10175 RequestorUid: 10175 RequestorPkg: com.nexusstream.app UnderlyingNetworks: Null] ]
+12-23 10:54:43.273 D/MultiInternetWifiNetworkFactory(  486): got request NetworkRequest [ REQUEST id=160, [ Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED&NOT_VCN_MANAGED Uid: 10175 RequestorUid: 10175 RequestorPkg: com.nexusstream.app UnderlyingNetworks: Null] ]
+12-23 10:54:43.320 W/nexusstream.app( 6934): Entry not found
+12-23 10:54:43.734 W/InputManager-JNI(  486): Input channel object 'e54e98b Splash Screen com.nexusstream.app (client)' was disposed without first being removed with the input manager!
+12-23 10:54:43.851 I/cr_VariationsUtils( 6934): Failed reading seed file "/data/user/0/com.nexusstream.app/app_webview/variations_seed_new"
+12-23 10:54:43.851 I/cr_VariationsUtils( 6934): Failed reading seed file "/data/user/0/com.nexusstream.app/app_webview/variations_seed"
+12-23 10:54:44.289 D/ConnectivityService(  486): requestNetwork for uid/pid:10175/6934 activeRequest: null callbackRequest: 163 [NetworkRequest [ REQUEST id=164, [ Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED&NOT_VCN_MANAGED Uid: 10175 RequestorUid: 10175 RequestorPkg: com.nexusstream.app UnderlyingNetworks: Null] ]] callback flags: 0 order: 2147483647
+12-23 10:54:44.291 D/WifiNetworkFactory(  486): got request NetworkRequest [ REQUEST id=164, [ Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED&NOT_VCN_MANAGED Uid: 10175 RequestorUid: 10175 RequestorPkg: com.nexusstream.app UnderlyingNetworks: Null] ]
+12-23 10:54:44.291 D/UntrustedWifiNetworkFactory(  486): got request NetworkRequest [ REQUEST id=164, [ Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED&NOT_VCN_MANAGED Uid: 10175 RequestorUid: 10175 RequestorPkg: com.nexusstream.app UnderlyingNetworks: Null] ]
+12-23 10:54:44.291 D/OemPaidWifiNetworkFactory(  486): got request NetworkRequest [ REQUEST id=164, [ Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED&NOT_VCN_MANAGED Uid: 10175 RequestorUid: 10175 RequestorPkg: com.nexusstream.app UnderlyingNetworks: Null] ]
+12-23 10:54:44.291 D/MultiInternetWifiNetworkFactory(  486): got request NetworkRequest [ REQUEST id=164, [ Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED&NOT_VCN_MANAGED Uid: 10175 RequestorUid: 10175 RequestorPkg: com.nexusstream.app UnderlyingNetworks: Null] ]
+12-23 10:54:44.298 D/ConnectivityService(  486): requestNetwork for uid/pid:10175/6934 activeRequest: null callbackRequest: 165 [NetworkRequest [ REQUEST id=166, [ Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED&NOT_VCN_MANAGED Uid: 10175 RequestorUid: 10175 RequestorPkg: com.nexusstream.app UnderlyingNetworks: Null] ]] callback flags: 0 order: 2147483647
+12-23 10:54:44.299 D/WifiNetworkFactory(  486): got request NetworkRequest [ REQUEST id=166, [ Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED&NOT_VCN_MANAGED Uid: 10175 RequestorUid: 10175 RequestorPkg: com.nexusstream.app UnderlyingNetworks: Null] ]
+12-23 10:54:44.301 D/UntrustedWifiNetworkFactory(  486): got request NetworkRequest [ REQUEST id=166, [ Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED&NOT_VCN_MANAGED Uid: 10175 RequestorUid: 10175 RequestorPkg: com.nexusstream.app UnderlyingNetworks: Null] ]
+12-23 10:54:44.301 D/OemPaidWifiNetworkFactory(  486): got request NetworkRequest [ REQUEST id=166, [ Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED&NOT_VCN_MANAGED Uid: 10175 RequestorUid: 10175 RequestorPkg: com.nexusstream.app UnderlyingNetworks: Null] ]
+12-23 10:54:44.301 D/MultiInternetWifiNetworkFactory(  486): got request NetworkRequest [ REQUEST id=166, [ Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED&NOT_VCN_MANAGED Uid: 10175 RequestorUid: 10175 RequestorPkg: com.nexusstream.app UnderlyingNetworks: Null] ]
+12-23 10:54:44.381 I/ExoPlayerImpl( 6934): Init 90e405f [AndroidXMedia3/1.4.1] [emu64x, sdk_gphone64_x86_64, Google, 33]
+12-23 10:54:44.641 I/NotificationService(  486): Cannot find enqueued record for key: 0|com.nexusstream.app|1001|null|10175
+12-23 10:54:44.879 I/MediaSessionStack(  486): addSession to bottom of stack | record: com.nexusstream.app/androidx.media3.session.id.NexusStreamMediaSession (userId=0)
+12-23 10:54:44.950 D/MediaPlayerList(  960): onActiveSessionsChanged: controller: com.nexusstream.app
+12-23 10:54:44.950 I/MediaPlayerList(  960): Adding wrapped media player: com.nexusstream.app at key: 2
+12-23 10:54:45.042 W/PackageConfigPersister(  486): App-specific configuration not found for packageName: com.nexusstream.app and userId: 0
+12-23 10:54:45.106 I/GoogleInputMethodService( 1521): GoogleInputMethodService.onStartInput():1877 onStartInput(EditorInfo{inputType=0x0(NULL) imeOptions=0x0 privateImeOptions=null actionName=UNSPECIFIED actionLabel=null actionId=0 initialSelStart=-1 initialSelEnd=-1 initialCapsMode=0x0 hintText=null label=null packageName=com.nexusstream.app fieldId=-1 fieldName=null extras=null}, false)
+12-23 10:54:45.230 I/NotificationService(  486): Cannot find enqueued record for key: 0|com.nexusstream.app|1001|null|10175
+12-23 10:54:45.251 D/MediaPlayerList(  960): Name of package changed: com.nexusstream.app
+12-23 10:54:45.404 D/CarrierSvcBindHelper(  993): onPackageModified: com.nexusstream.app
+12-23 10:54:45.410 D/ImsResolver(  993): maybeAddedImsService, packageName: com.nexusstream.app
+12-23 10:54:45.547 I/WM-WorkerWrapper( 6934): Worker result SUCCESS for Work [ id=18b576b8-54ed-43c5-97d2-e9126cdd5196, tags={ com.nexusstream.app.notifications.UploadCheckWorker } ]
+12-23 10:54:45.949 D/StrictMode( 1813): StrictMode policy violation: android.os.strictmode.DiskReadViolation
+12-23 10:54:45.949 D/StrictMode( 1813): 	at android.os.StrictMode$AndroidBlockGuardPolicy.onReadFromDisk(StrictMode.java:1658)
+12-23 10:54:45.949 D/StrictMode( 1813): 	at libcore.io.BlockGuardOs.access(BlockGuardOs.java:74)
+12-23 10:54:45.949 D/StrictMode( 1813): 	at libcore.io.ForwardingOs.access(ForwardingOs.java:128)
+12-23 10:54:45.949 D/StrictMode( 1813): 	at android.app.ActivityThread$AndroidOs.access(ActivityThread.java:7801)
+12-23 10:54:45.949 D/StrictMode( 1813): 	at java.io.UnixFileSystem.checkAccess(UnixFileSystem.java:281)
+12-23 10:54:45.949 D/StrictMode( 1813): 	at java.io.File.exists(File.java:813)
+12-23 10:54:45.949 D/StrictMode( 1813): 	at android.app.ContextImpl.getDataDir(ContextImpl.java:2962)
+12-23 10:54:45.949 D/StrictMode( 1813): 	at android.app.ContextImpl.getDir(ContextImpl.java:2981)
+12-23 10:54:45.949 D/StrictMode( 1813): 	at android.content.ContextWrapper.getDir(ContextWrapper.java:347)
+12-23 10:54:45.949 D/StrictMode( 1813): 	at com.google.android.apps.gsa.staticplugins.ee.a.d.a(PG:2)
+12-23 10:54:45.949 D/StrictMode( 1813): 	at com.google.android.apps.gsa.binaries.velvet.app.amr.j(Unknown Source:3527)
+12-23 10:54:45.949 D/StrictMode( 1813): 	at com.google.android.apps.gsa.binaries.velvet.app.amr.b(PG:54)
+12-23 10:54:45.949 D/StrictMode( 1813): 	at dagger.a.e.b(PG:1)
+12-23 10:54:45.949 D/StrictMode( 1813): 	at com.google.android.apps.gsa.binaries.velvet.app.ol.el(Unknown Source:6)
+12-23 10:54:45.949 D/StrictMode( 1813): 	at com.google.android.apps.gsa.binaries.velvet.app.ok.j(Unknown Source:4051)
+12-23 10:54:45.949 D/StrictMode( 1813): 	at com.google.android.apps.gsa.binaries.velvet.app.ok.b(PG:1)
+12-23 10:54:45.949 D/StrictMode( 1813): 	at com.google.android.apps.gsa.search.core.service.g.a.c.a(PG:2)
+12-23 10:54:45.949 D/StrictMode( 1813): 	at com.google.android.libraries.gsa.k.a.f.a(PG:2)
+12-23 10:54:45.949 D/StrictMode( 1813): 	at com.google.common.util.concurrent.dx.a(PG:1)
+12-23 10:54:45.949 D/StrictMode( 1813): 	at com.google.common.util.concurrent.cv.run(PG:4)
+12-23 10:54:45.949 D/StrictMode( 1813): 	at com.google.common.util.concurrent.dz.run(PG:1)
+12-23 10:54:45.949 D/StrictMode( 1813): 	at com.google.android.libraries.i.ae.run(PG:1)
+12-23 10:54:45.949 D/StrictMode( 1813): 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1137)
+12-23 10:54:45.949 D/StrictMode( 1813): 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:637)
+12-23 10:54:45.949 D/StrictMode( 1813): 	at com.google.android.libraries.i.k.run(PG:2)
+12-23 10:54:45.949 D/StrictMode( 1813): 	at com.google.android.libraries.i.p.run(PG:4)
+12-23 10:54:45.949 D/StrictMode( 1813): 	at java.lang.Thread.run(Thread.java:1012)
+12-23 10:54:45.949 D/StrictMode( 1813): StrictMode policy violation: android.os.strictmode.DiskReadViolation
+12-23 10:54:45.949 D/StrictMode( 1813): 	at android.os.StrictMode$AndroidBlockGuardPolicy.onReadFromDisk(StrictMode.java:1658)
+12-23 10:54:45.949 D/StrictMode( 1813): 	at libcore.io.BlockGuardOs.access(BlockGuardOs.java:74)
+12-23 10:54:45.949 D/StrictMode( 1813): 	at libcore.io.ForwardingOs.access(ForwardingOs.java:128)
+12-23 10:54:45.949 D/StrictMode( 1813): 	at android.app.ActivityThread$AndroidOs.access(ActivityThread.java:7801)
+12-23 10:54:45.949 D/StrictMode( 1813): 	at java.io.UnixFileSystem.checkAccess(UnixFileSystem.java:281)
+12-23 10:54:45.949 D/StrictMode( 1813): 	at java.io.File.exists(File.java:813)
+12-23 10:54:45.949 D/StrictMode( 1813): 	at android.app.ContextImpl.getDir(ContextImpl.java:2982)
+12-23 10:54:45.949 D/StrictMode( 1813): 	at android.content.ContextWrapper.getDir(ContextWrapper.java:347)
+12-23 10:54:45.949 D/StrictMode( 1813): 	at com.google.android.apps.gsa.staticplugins.ee.a.d.a(PG:2)
+12-23 10:54:45.949 D/StrictMode( 1813): 	at com.google.android.apps.gsa.binaries.velvet.app.amr.j(Unknown Source:3527)
+12-23 10:54:45.949 D/StrictMode( 1813): 	at com.google.android.apps.gsa.binaries.velvet.app.amr.b(PG:54)
+12-23 10:54:45.949 D/StrictMode( 1813): 	at dagger.a.e.b(PG:1)
+12-23 10:54:45.949 D/StrictMode( 1813): 	at com.google.android.apps.gsa.binaries.velvet.app.ol.el(Unknown Source:6)
+12-23 10:54:45.949 D/StrictMode( 1813): 	at com.google.android.apps.gsa.binaries.velvet.app.ok.j(Unknown Source:4051)
+12-23 10:54:45.949 D/StrictMode( 1813): 	at com.google.android.apps.gsa.binaries.velvet.app.ok.b(PG:1)
+12-23 10:54:45.949 D/StrictMode( 1813): 	at com.google.android.apps.gsa.search.core.service.g.a.c.a(PG:2)
+12-23 10:54:45.949 D/StrictMode( 1813): 	at com.google.android.libraries.gsa.k.a.f.a(PG:2)
+12-23 10:54:45.949 D/StrictMode( 1813): 	at com.google.common.util.concurrent.dx.a(PG:1)
+12-23 10:54:45.949 D/StrictMode( 1813): 	at com.google.common.util.concurrent.cv.run(PG:4)
+12-23 10:54:45.949 D/StrictMode( 1813): 	at com.google.common.util.concurrent.dz.run(PG:1)
+12-23 10:54:45.949 D/StrictMode( 1813): 	at com.google.android.libraries.i.ae.run(PG:1)
+12-23 10:54:45.949 D/StrictMode( 1813): 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1137)
+12-23 10:54:45.949 D/StrictMode( 1813): 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:637)
+12-23 10:54:45.949 D/StrictMode( 1813): 	at com.google.android.libraries.i.k.run(PG:2)
+12-23 10:54:45.949 D/StrictMode( 1813): 	at com.google.android.libraries.i.p.run(PG:4)
+12-23 10:54:45.949 D/StrictMode( 1813): 	at java.lang.Thread.run(Thread.java:1012)
+12-23 10:54:45.957 W/JobScheduler(  486): Job didn't exist in JobStore: a1d83b6 #u0a175/0 com.nexusstream.app/androidx.work.impl.background.systemjob.SystemJobService
+12-23 10:54:46.322 D/AppWidgetServiceImpl(  486): Provider info from ComponentInfo{com.nexusstream.app/com.nexusstream.app.widget.NowPlayingWidget} won't be persisted.
+12-23 10:54:46.322 D/AppWidgetServiceImpl(  486): Provider info from ComponentInfo{com.nexusstream.app/com.nexusstream.app.widget.SearchWidget} won't be persisted.
+12-23 10:54:46.693 D/ProfileInstaller( 6934): Installing profile for com.nexusstream.app
+12-23 10:54:48.018 I/ExoPlayerImpl( 6934): Init 643af32 [AndroidXMedia3/1.4.1] [emu64x, sdk_gphone64_x86_64, Google, 33]
+12-23 10:54:49.680 I/nexusstream.app( 6934): NativeAlloc concurrent copying GC freed 751617(25MB) AllocSpace objects, 105(11MB) LOS objects, 49% free, 7828KB/15MB, paused 90us,15us total 744.712ms
+12-23 10:55:04.931 D/PersistedStoragePackageUninstalledReceiver( 5101): Received android.intent.action.PACKAGE_FULLY_REMOVED for com.nexusstream.app for u0
+12-23 10:55:04.971 D/MediaProvider( 1648): Deleted 0 Android/media items belonging to com.nexusstream.app on /data/user/0/com.google.android.providers.media.module/databases/external.db
+12-23 10:55:04.974 D/MediaGrants( 1648): Removed 0 media_grants for com.nexusstream.app. Reason: Package orphaned
+12-23 10:55:14.065 I/ActivityTaskManager(  486): START u0 {act=android.intent.action.VIEW dat=https://youtu.be/... flg=0x10000000 pkg=com.nexusstream.app cmp=com.nexusstream.app/.MainActivity} from uid 0
+12-23 10:55:14.598 D/CoreBackPreview(  486): Window{308bc0e u0 com.nexusstream.app/com.nexusstream.app.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@3c835e3, mPriority=0}
+12-23 10:55:14.667 D/MediaResumeListener(  761): Checking for service component for com.nexusstream.app
+12-23 10:55:14.670 D/MediaResumeListener(  761): Testing if we can connect to ComponentInfo{com.nexusstream.app/com.nexusstream.app.media.MediaPlaybackService}
+12-23 10:55:15.645 I/nexusstream.app( 6934): Background young concurrent copying GC freed 66608(3554KB) AllocSpace objects, 20(976KB) LOS objects, 25% free, 11MB/15MB, paused 301us,12us total 264.462ms
+12-23 10:55:16.180 E/MediaBrowser(  761): onConnectFailed for ComponentInfo{com.nexusstream.app/com.nexusstream.app.media.MediaPlaybackService}
+12-23 10:55:16.199 D/ResumeMediaBrowser(  761): Connection failed for ComponentInfo{com.nexusstream.app/com.nexusstream.app.media.MediaPlaybackService}
+12-23 10:55:16.199 E/MediaResumeListener(  761): Cannot resume with ComponentInfo{com.nexusstream.app/com.nexusstream.app.media.MediaPlaybackService}
+12-23 10:55:16.393 E/MediaPlaybackService( 6934): 	at com.nexusstream.app.data.YouTubeRepository.fetchStream(YouTubeRepository.kt:1236)
+12-23 10:55:16.393 E/MediaPlaybackService( 6934): 	at com.nexusstream.app.data.YouTubeRepository.access$fetchStream(YouTubeRepository.kt:117)
+12-23 10:55:16.393 E/MediaPlaybackService( 6934): 	at com.nexusstream.app.data.YouTubeRepository$resolveStream$2.invokeSuspend(YouTubeRepository.kt:1227)
+12-23 10:55:16.393 E/MediaPlaybackService( 6934): 	at com.nexusstream.app.data.YouTubeRepository$resolveStream$2.invoke(Unknown Source:8)
+12-23 10:55:16.393 E/MediaPlaybackService( 6934): 	at com.nexusstream.app.data.YouTubeRepository$resolveStream$2.invoke(Unknown Source:2)
+12-23 10:55:16.393 E/MediaPlaybackService( 6934): 	at com.nexusstream.app.data.YouTubeRepository$io$2.invokeSuspend(YouTubeRepository.kt:1659)
+12-23 10:55:16.703 I/nexusstream.app( 6934): Background concurrent copying GC freed 86089(3523KB) AllocSpace objects, 26(1396KB) LOS objects, 49% free, 12MB/25MB, paused 26us,108us total 955.063ms
+12-23 10:55:19.768 I/AndroidRuntime( 7411): VM exiting with result code 0, cleanup skipped.
+12-23 10:55:19.898 I/AndroidRuntime( 7431): VM exiting with result code 0, cleanup skipped.
+12-23 10:55:20.285 I/AndroidRuntime( 7448): VM exiting with result code 0, cleanup skipped.
+12-23 10:55:20.351 I/AndroidRuntime( 7465): VM exiting with result code 0, cleanup skipped.
+12-23 10:55:20.524 I/AndroidRuntime( 7482): VM exiting with result code 0, cleanup skipped.
+12-23 10:55:20.624 I/AndroidRuntime( 7502): VM exiting with result code 0, cleanup skipped.
+12-23 10:55:22.714 I/AndroidRuntime( 7553): VM exiting with result code 0, cleanup skipped.
+12-23 10:55:22.839 I/AndroidRuntime( 7571): VM exiting with result code 0, cleanup skipped.
+12-23 10:55:22.953 I/AndroidRuntime( 7588): VM exiting with result code 0, cleanup skipped.
+12-23 10:55:23.062 I/AndroidRuntime( 7606): VM exiting with result code 0, cleanup skipped.
+12-23 10:55:24.722 I/AndroidRuntime( 7631): VM exiting with result code 0, cleanup skipped.
+12-23 10:55:24.783 I/AndroidRuntime( 7650): VM exiting with result code 0, cleanup skipped.
+12-23 10:55:24.851 I/AndroidRuntime( 7667): VM exiting with result code 0, cleanup skipped.
+12-23 10:55:24.907 I/AndroidRuntime( 7685): VM exiting with result code 0, cleanup skipped.
