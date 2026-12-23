@@ -128,16 +128,34 @@ object YouTubeRepository {
             Localization(ContentRegions.languageFor(country), country),
             ContentCountry(country)
         )
-        // The official API (stable second source). Without a key it stays off.
-        YouTubeDataApi.configure(
-            key = BuildConfig.YT_API_KEY,
-            quotaTracker = QuotaTracker(AppSettings.quotaStore()),
-            packageName = BuildConfig.APPLICATION_ID,
-            certSha1 = AppSettings.signingCertSha1,
-            // Answers survive Android killing the app, so a cold start does not buy them again.
-            persistent = true
-        )
+        configureApi()
         true
+    }
+
+    /** The official API (stable second source), with the key from Settings. Without one it stays off. */
+    private fun configureApi() = YouTubeDataApi.configure(
+        key = AppSettings.youtubeApiKey.value,
+        quotaTracker = QuotaTracker(AppSettings.quotaStore()),
+        packageName = BuildConfig.APPLICATION_ID,
+        certSha1 = AppSettings.signingCertSha1,
+        // Answers survive Android killing the app, so a cold start does not buy them again.
+        persistent = true
+    )
+
+    /** Asks Google whether [key] works for this app, without saving it. */
+    suspend fun checkApiKey(key: String): YouTubeDataApi.KeyCheck = withContext(Dispatchers.IO) {
+        YouTubeDataApi.checkKey(key, BuildConfig.APPLICATION_ID, AppSettings.signingCertSha1)
+    }
+
+    /** Saves the YouTube Data API key ("" removes it) and uses it from the next request on. */
+    fun setApiKey(key: String) {
+        val clean = YouTubeDataApi.cleanKey(key)
+        if (clean != AppSettings.youtubeApiKey.value) {
+            // Another key has its own daily allowance, so the old key's count does not apply to it.
+            QuotaTracker(AppSettings.quotaStore()).reset()
+        }
+        AppSettings.setYoutubeApiKey(clean)
+        configureApi()
     }
 
     /**
