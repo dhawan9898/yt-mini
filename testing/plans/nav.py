@@ -4,7 +4,7 @@ from harness import *
 
 def search():
     start(pause=15); ensure_mode("yt")
-    tap("Search", area=top_area); d.send_keys("kurzgesagt", clear=True); time.sleep(3); shot("suggest")
+    tap("Search", area=top_area); type_text("kurzgesagt"); shot("suggest")
     if not ime_search():
         log("  keyboard search key not found")
     shot("results")
@@ -17,7 +17,7 @@ def search():
 
 def search_hardware_enter():
     fresh(); ensure_mode("yt")
-    tap("Search", area=top_area); d.send_keys("big buck bunny", clear=True); time.sleep(3)
+    tap("Search", area=top_area); type_text("big buck bunny")
     sh("input keyevent 66"); time.sleep(8); shot("hardware-enter"); log("  mode after hardware Enter:", mode())
 
 
@@ -59,7 +59,7 @@ def links():
 
 def music_browse():
     fresh(); ensure_mode("ytm"); shot("ytm")
-    tap("Search", area=top_area); d.send_keys("daft punk", clear=True); time.sleep(3); shot("ytm-suggest")
+    tap("Search", area=top_area); type_text("daft punk"); shot("ytm-suggest")
     ime_search(); shot("ytm-results")
     for t in ["Songs", "Videos", "Albums", "Artists", "Playlists"]:
         if tap(t, secs=2, pause=5):

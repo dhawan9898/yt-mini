@@ -69,5 +69,7 @@ def seed():
     open(p, "w").write(xml)
     log(adb("push", p, f"{DATA}/shared_prefs/nexus_library.xml").strip()[-120:])
     owner = uid()
-    sh(f"chown -R {owner}:{owner} {DATA}; restorecon -R {DATA}")
+    # The app may only read files that carry its own SELinux categories.
+    context = sh(f"ls -Zd {DATA}").split()[0]
+    sh(f"chown -R {owner}:{owner} {DATA}; chcon -R {context} {DATA}/shared_prefs {MEDIA}")
     log("  seeded; owner", owner)

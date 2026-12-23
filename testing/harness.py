@@ -207,9 +207,16 @@ def stop():
     time.sleep(1)
 
 
+def not_responding():
+    """The emulator's own launcher sometimes hangs and covers the app."""
+    if sh("dumpsys window | grep -i 'Application Not Responding'").strip():
+        tap("Wait", secs=2)
+
+
 def start(extra="", pause=8):
     sh(f"am start -W -n {PKG}/.MainActivity {extra}")
     time.sleep(pause)
+    not_responding()
 
 
 def view(url, pause=12):
@@ -280,12 +287,20 @@ def ensure_mode(want):
 
 def tab(name, pause=4):
     h = size()[1]
-    return tap(name, area=lambda n: n["cy"] > h * 0.85, pause=pause)
+    return tap(name, area=lambda n: n["cy"] > h * 0.90, pause=pause)
+
+
+def type_text(text):
+    """Types like the on-screen keyboard does (no hardware Enter)."""
+    sh("input text " + text.replace(" ", "%s"))
+    time.sleep(3)
 
 
 def ime_search():
-    h = size()[1]
-    return tap("Search", area=lambda n: "inputmethod" in n["pkg"] and n["cy"] > h * 0.6, pause=8)
+    """The keyboard's Search key (the editor action, not a hardware Enter)."""
+    d.send_action("search")
+    time.sleep(8)
+    return True
 
 
 def swipe_row(pattern, to_left=True):

@@ -22,14 +22,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { device: phone, api: 34, profile: pixel_6, target: google_apis, plan: local }
-          - { device: phone, api: 34, profile: pixel_6, target: google_apis, plan: library }
-          - { device: phone, api: 34, profile: pixel_6, target: google_apis, plan: nav }
-          - { device: phone, api: 34, profile: pixel_6, target: google_apis, plan: offline }
+          - { device: api26, api: 26, profile: pixel, target: google_apis, plan: oldandroid }
+          - { device: api30, api: 30, profile: pixel_5, target: google_apis, plan: oldandroid }
+          - { device: api33, api: 33, profile: pixel_6, target: google_apis, plan: oldandroid }
+          - { device: phone, api: 34, profile: pixel_6, target: google_apis, plan: focus }
           - { device: phone, api: 34, profile: pixel_6, target: google_apis, plan: update }
-          - { device: tablet, api: 34, profile: pixel_tablet, target: google_apis, plan: local }
-          - { device: tablet, api: 34, profile: pixel_tablet, target: google_apis, plan: explore }
-          - { device: api26, api: 26, profile: pixel, target: google_apis, plan: local }
+          - { device: phone, api: 34, profile: pixel_6, target: google_apis, plan: local }
+          - { device: phone, api: 34, profile: pixel_6, target: google_apis, plan: nav }
+          - { device: small, api: 34, profile: pixel, target: google_apis, plan: focus }
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 1 }

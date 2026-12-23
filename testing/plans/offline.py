@@ -7,7 +7,7 @@ def cold_first_run():
     start(pause=15); shot("offline-first-launch")
     for t in ["Shorts", "Subscriptions", "You", "Home"]:
         tab(t, 6); shot("offline-" + t)
-    tap("Search", area=top_area); d.send_keys("test", clear=True); time.sleep(2); ime_search(); shot("offline-search"); back(); back()
+    tap("Search", area=top_area); type_text("test"); ime_search(); shot("offline-search"); back(); back()
     ensure_mode("ytm"); shot("offline-ytm-home")
     for t in ["Explore", "Samples", "Library"]:
         tab(t, 6); shot("offline-ytm-" + t)
