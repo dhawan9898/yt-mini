@@ -1,265 +1,47 @@
+# Measurement branch only: never merged, never publishes.
 name: Build and Release yt-mini APK
-
 on:
-  push:
-    branches:
-      - main
-  # Run it by hand on any branch to check a change (unit tests + signed release build + smoke test) without publishing.
   workflow_dispatch:
-  # Weekly check that the app still builds, passes its tests and starts (dependencies and toolchain
-  # drift). Never publishes: only a push to main does.
-  schedule:
-    - cron: '17 3 * * 1'
-
 permissions:
-  contents: write
-
+  contents: read
 jobs:
-  build-and-release:
+  measure:
     runs-on: ubuntu-latest
-
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [speed, endurance-candidate, endurance-release]
     steps:
-      - name: Checkout Codebase
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@v5
+      - uses: actions/setup-java@v5
         with:
           java-version: '17'
           distribution: 'temurin'
           cache: 'gradle'
-
-      - name: Ensure Gradle Wrapper
+      - name: Build candidate (main + PRs 7, 8, 9) and fetch release 3.1.0
         run: |
-          if [ ! -f ./gradlew ] || [ ! -f ./gradle/wrapper/gradle-wrapper.jar ]; then
-            echo "Generating Gradle wrapper..."
-            gradle wrapper --gradle-version 8.10.2 || true
-          fi
-          chmod +x gradlew || true
-
-      - name: Determine New Semantic Version
-        id: versioning
-        run: |
-          # Every push to main is its own stable release that increments the patch number:
-          # versionName in app/build.gradle.kts sets major.minor (3.0.0 -> v3.0.0, v3.0.1, v3.0.2 ...).
-          # Bump the minor in versionName to start a new series.
-          BUILD_NUMBER=$(git rev-list --count HEAD)
-          BASE_VERSION=$(sed -nE 's/^[[:space:]]*versionName = "([^"]+)".*/\1/p' app/build.gradle.kts | head -n 1)
-          if [ -z "$BASE_VERSION" ]; then BASE_VERSION="1.0.0"; fi
-          PREFIX=$(echo "$BASE_VERSION" | cut -d. -f1,2)
-          git fetch --tags --force --quiet
-          LAST=$(git tag -l "v${PREFIX}.*" | sed -nE "s/^v${PREFIX//./\\.}\.([0-9]+)$/\1/p" | sort -n | tail -n 1)
-          if [ -z "$LAST" ]; then PATCH=0; else PATCH=$((LAST + 1)); fi
-          VERSION_NAME="${PREFIX}.${PATCH}"
-          PRERELEASE=false
-          echo "VERSION_NAME=${VERSION_NAME}" >> $GITHUB_ENV
-          echo "VERSION_CODE=${BUILD_NUMBER}" >> $GITHUB_ENV
-          echo "PRERELEASE=${PRERELEASE}" >> $GITHUB_ENV
-          echo "Computed Version Name: ${VERSION_NAME} (prerelease: ${PRERELEASE})"
-          echo "Computed Version Code: ${BUILD_NUMBER}"
-
-      - name: Run unit tests
-        run: ./gradlew testDebugUnitTest --no-daemon --stacktrace
-
-      - name: Build Android Release APK
-        run: |
-          ./gradlew assembleRelease \
-            -PreleaseVersionCode=${{ env.VERSION_CODE }} \
-            -PreleaseVersionName=${{ env.VERSION_NAME }} \
-            --no-daemon --stacktrace
-
-      - name: Screenshot check (report only)
-        # Compares the Paparazzi screenshots with the recorded ones. Report only: a changed screen is
-        # not a crash, and UI work would otherwise block every release until screenshots are re-recorded.
-        id: paparazzi
-        continue-on-error: true
-        run: ./gradlew verifyPaparazziDebug --no-daemon
-
-      - name: Upload screenshot differences
-        if: steps.paparazzi.outcome == 'failure'
-        uses: actions/upload-artifact@v4
-        with:
-          name: paparazzi-differences
-          path: app/out/failures
-          retention-days: 7
-          if-no-files-found: ignore
-
-      - name: Locate and Rename APK
-        run: |
-          APK_PATH=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
-          if [ -z "$APK_PATH" ]; then
-            echo "Searching in build/outputs/apk..."
-            APK_PATH=$(find . -name "*.apk" | head -n 1)
-          fi
-          echo "Found APK at: $APK_PATH"
-          cp "$APK_PATH" "./yt-mini-v${{ env.VERSION_NAME }}.apk"
-          # An APK that reports an older version than its release is offered the same update forever.
-          AAPT=$(ls -d "$ANDROID_HOME"/build-tools/*/aapt | sort -V | tail -n 1)
-          BADGING=$("$AAPT" dump badging "$APK_PATH" | head -n 1)
-          echo "$BADGING"
-          if [[ "$BADGING" != *"versionCode='${VERSION_CODE}' versionName='${VERSION_NAME}'"* ]]; then
-            echo "::error::The APK does not carry version ${VERSION_NAME} (${VERSION_CODE})"
-            exit 1
-          fi
-
-      - name: Enable KVM for the emulator
+          chmod +x gradlew
+          ./gradlew assembleRelease -Pandroid.injected.version.code=$(git rev-list --count HEAD) -Pandroid.injected.version.name=3.1.1 --no-daemon -q
+          cp "$(find app/build/outputs/apk/release -name '*.apk' | head -n 1)" candidate.apk
+          curl -sfLo release310.apk https://github.com/dhawan9898/yt-mini/releases/download/v3.1.0/yt-mini-v3.1.0.apk
+      - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-
-      - name: Launch smoke test on an emulator
-        # Gate: every published release installs itself on the phone, so the APK must start, survive
-        # a cold restart and open a video without crashing or freezing before it is published.
-        uses: reactivecircus/android-emulator-runner@v2
+      - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
           arch: x86_64
           target: google_apis
-          disable-animations: true
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          disk-size: 8G
+          disable-animations: false
           emulator-boot-timeout: 900
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
-          script: bash .github/scripts/smoke-test.sh yt-mini-v${{ env.VERSION_NAME }}.apk
-
-      - name: Upload smoke test log
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: smoke-logcat
-          path: smoke-logcat.txt
-          retention-days: 7
-          if-no-files-found: ignore
-
-      - name: Upload APK (branch check)
-        if: github.event_name != 'push' || github.ref != 'refs/heads/main'
-        uses: actions/upload-artifact@v4
-        with:
-          name: yt-mini-branch-check
-          path: yt-mini-v${{ env.VERSION_NAME }}.apk
-          retention-days: 3
-
-      - name: Create GitHub Release and Upload APK
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: "v${{ env.VERSION_NAME }}"
-          name: "yt-mini v${{ env.VERSION_NAME }}"
-          body: |
-            ## yt-mini v${{ env.VERSION_NAME }}
-
-            ### New in this release
-            - Fix: the app now knows its exact version, so it stops offering an update you already have.
-
-            ### New in 3.1.0
-            - A redesigned look for phones and tablets: tabs and the mini player share one dock, and the selected tab opens into a pill with its name.
-            - Live colour: the accent, the dock and a soft glow on Home take their colour from what is playing.
-            - Connected motion: the player grows out of the thumbnail or dock you tapped and folds back into it, tabs slide and keep their place, and loading fades into content.
-            - The Home title row folds away while you scroll; the topic chips stay.
-            - Security: your Google session is sent only over HTTPS and only to the Google site it is meant for, plain HTTP is blocked, and the session is left out of phone backups (Android 12 and newer).
-            - Security: links from other apps and restored backups are checked before they are used.
-            - Fix: likes, saves and playlist changes made during a sync no longer disappear, and signing out during a sync no longer brings the old account's data back.
-            - Fix: signing in no longer sends a notification for every subscribed channel, and incognito leaves no searches or queue behind.
-            - Fix: slow downloads are no longer cut off, resuming in another quality no longer joins two files, and smart downloads no longer delete songs you downloaded yourself.
-            - Fix: a paused video stays paused after a retry or when the connection returns, and downloads play offline after a playback error.
-            - Fix: Android Auto no longer crashes the app when it asks for a song from an earlier session.
-            - You can now add your own YouTube API key in Settings > YouTube data; the app no longer ships with one, so the official YouTube backup stays off until you add it.
-
-            ### Added during 3.0
-            - Fix: reopening the app while something was playing (after leaving it with Back) could freeze it with "yt-mini isn't responding".
-            - Fix: YouTube links opened from other apps, and "Hey Google, play ... on yt-mini", did nothing when the app was already running. They open and play again.
-            - The bottom bar stays on screen while you scroll, like YouTube, instead of sliding away.
-            - Easier to read: the tab labels and the mini player get a deeper glass behind them, so they stay legible over bright thumbnails.
-            - The Explore menu on Home is a solid menu instead of see-through labels over the feed.
-            - YT Music Explore no longer lists New releases, Charts, Moods & genres and Podcasts twice.
-            - Subscriptions when signed out shows the sign-in and discovery page instead of loading placeholders forever.
-            - Each empty page (Downloads, History, Watch later, Liked, Playlists, Notifications) has its own symbol.
-            - The floating video window shows the thumbnail until the picture starts, instead of a black box.
-            - Large font sizes: the YT Music Song / Video switch grows with the text.
-            - Rows in Watch later, History and playlists use YouTube's vertical ⋮ menu.
-            - Fix: the YT Music Video switch now finds the song's music video even when YT Music doesn't link one (common for film songs), by searching YouTube by title, film and artist. A spinner shows while it looks, and it tells you when the song has no video.
-            - Crash fix: pressing the home-screen widget's buttons with nothing playing (or right after closing the player) could crash the app a few seconds later.
-            - Crash fixes: importing a very large or broken Google Takeout file, restoring a broken backup, swiping Shorts or Samples while the feed refreshes, and the seek-bar preview of some videos.
-            - Fix: the Video switch in the YT Music player showed only the song's cover art for songs opened from Home, search or an album. It now finds and plays the song's music video, like YT Music.
-            - Crash fixes: lists that could get the same video twice (Home's Shorts, Live and Posts shelves, channel search and playlists), sharing a very long crash report, and a storyboard preview with a broken size.
-            - Tablets and foldables: Home, Subscriptions and channel pages lay videos out in a grid beside a side rail (its tabs centred on the left edge); lists and Settings sit in a centred column instead of stretching across the screen.
-            - Tablet watch page held sideways: video on the left, Up next on the right, and comments open in that side panel instead of covering the video. Held upright, related videos come two to a row.
-            - Tablet YT Music player held sideways: artwork and controls on the left, Up next / Lyrics / Related always open on the right. Your music library shows songs in columns.
-            - Rotating or resizing in split screen never restarts the screen or interrupts playback.
-            - "Hey Google, play ... on yt-mini" now plays it: Assistant voice requests search YT Music and start the songs.
-            - Tap a #hashtag in a video description to search for it, or an @mention to open that channel.
-            - Opening a video from a card grows the player out of the thumbnail, like YouTube.
-            - Hide watched videos (Settings) on Home and Subscriptions, and an Unwatched chip on Subscriptions. Videos you finished show a full red bar.
-            - Stats for nerds (player settings > Additional settings): resolution, codecs, buffer health and dropped frames.
-            - When several videos in a row won't start, one clear message says playback is broken and offers an update if one is out.
-            - Faster first launch after an update: the app's own code is precompiled at install.
-            - Large font sizes: the music player's tabs stay on one line.
-            - Fix: videos that start with captions on stopped with "This video couldn't be played (Error: FAILED_RUNTIME_CHECK)". Captions play again, and if captions ever fail, the video now carries on without them.
-            - Fix: videos wouldn't play after updating from inside the app. The updater had picked an experimental shrunk build; it now always installs the regular app, and the experimental build is no longer published.
-            - Video descriptions show as text again (no more raw <br> and links).
-            - Opens with content: Home and Subscriptions show what you saw last time at once, then refresh.
-            - Smoother playback screens: the watch page and music player no longer redraw several times a second while playing.
-            - Placeholder cards while lists load, pull to refresh on Subscriptions and playlists, and a message when "load more" fails.
-            - Channel pictures and @handle channels are remembered across restarts, so fewer lookups.
-            - Far lighter on the YouTube API: search, the watch page, channels, playlists and comments come from YouTube's website first, with the official API as the fallback. Search is no longer limited to about 60 a day.
-            - Opening a video makes fewer network requests: one shared request for Up next and Most replayed, and no extra searches for related videos.
-            - Channel pictures are looked up 50 at a time.
-            - A connection pill shows when you're offline, and failed screens load again by themselves when the connection returns.
-            - Crash fixes: links no app can open, a player that sometimes didn't start, background jobs, Android Auto voice search, and odd shared links.
-
-            ### New in 3.0: liquid glass
-            - Fluid touch everywhere: buttons, chips and cards sink under your finger and spring back instead of rippling, with a light tick when you change tabs or pick a topic.
-            - Clear glass buttons, chips and tiles; headers stay clear at the top of a page and frost over as content scrolls underneath.
-            - Pages slide in over the previous one with a parallax, and titles glide in.
-            - Videos and the player sit in rounded boxes; only the picture bounces when tapped.
-            - Silent previews on Home: the video in view plays muted, with a scrubber you can drag and a mute button; opening it continues from there.
-            - Stability: fixes for crashes with scrolling screenshots and Google sign-in pop-ups.
-
-            ### Looks like YouTube now
-            - Flat bottom bar (Home, Shorts, +, Subscriptions, You) with a Create sheet.
-            - One-line video meta (channel · views · age) and a vertical menu on cards.
-            - Watch page: channel row with subscriber count, pill actions (Like/Dislike, Share, Download, Save).
-            - YouTube's own website endpoints first (no quota, fewer requests per video), the official Data API as the safety net.
-
-            ### New look
-            - Liquid glass design: the header, navigation bar, mini player, sheets and player controls are translucent glass that blurs what scrolls underneath (Android 12 and newer; older versions get a frosted tint).
-            - A quiet, minimalist palette in light and dark, with colour left to thumbnails and artwork.
-            - Smoother motion everywhere: pages slide in and follow the back gesture, the player rises from the mini player, and buttons and cards respond to touch with soft springs.
-            - Now playing shows the song's artwork blurred behind the controls, with frosted glass pills, tabs and panels, and a live seek bar that ripples while the song plays and swells under your finger.
-            - YT Music gets the same glass header, nav bar and mini player, over an ambient glow tinted by what is playing.
-            - The player is a sheet over the app: drag it down and it follows your finger and shrinks into the mini player, or springs back if you let go early. Fullscreen grows out of the page and shrinks back the same way.
-            - Smoother and lighter: home and open pages keep their place while you watch, seek bars and lyrics glide between position updates, and thumbnails stay cached longer (512 MB).
-
-            ### New since 1.0
-            - Account sync both ways: likes, Watch later, playlists and subscriptions follow your Google account, with a channel / Brand account switcher.
-            - Faster playback with adaptive streaming, a play next queue, sleep timer, captions styling and auto-translate.
-            - Watch page extras: end screens, info cards, Most replayed and Jump ahead, transcript, live chat and chat replay, precise seeking and screen lock.
-            - Search filters, channel tabs (Videos, Shorts, Live, Releases, Playlists, Posts), Home topic chips and Explore.
-            - YT Music artists, albums, library, timed lyrics and smart downloads.
-            - Android Auto, home screen widgets, app shortcuts, voice search and tablet side navigation.
-            - Link with TV code, Your clips, Your movies and Time watched.
-            - Shorts: recommended Shorts, the next ones start instantly (their first seconds download ahead), and your place is kept until the app is closed.
-            - Videos resume where you left off, with a red progress bar on thumbnails, and chapters show on the seek bar.
-            - Tap the Premium logo at the top to switch to YT Music (and the Music logo to switch back).
-
-            ### What's inside
-            - **YouTube and YouTube Music in one app**: tap the logo at the top to switch.
-            - Home, search, channels, playlists, Shorts, subscriptions, live streams and comments.
-            - Playlists, Watch later, liked videos, history, offline downloads and a local backup.
-            - Notifications for new uploads, reminders, picture-in-picture and Google Cast.
-            - Light and dark themes, tablet layouts, and a Settings screen.
-            - Signed with a fixed key, so each build installs over the previous one.
-
-            ### Not in this release
-            - Super Thanks, Remix, Hum to search, the Samples tab, Clip and Report.
-            - Video upload is hidden for now.
-
-            Built automatically by CI/CD on commit `${{ github.sha }}`.
-          files: |
-            yt-mini-v${{ env.VERSION_NAME }}.apk
-          draft: false
-          prerelease: ${{ env.PRERELEASE }}
-          make_latest: true
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          script: python3 .github/perf/perf.py ${{ matrix.mode }} candidate.apk release310.apk
