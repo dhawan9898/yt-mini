@@ -150,6 +150,19 @@ jobs:
             ## yt-mini v${{ env.VERSION_NAME }}
 
             ### New in this release
+            - Fix: pausing while a video or song was loading is respected, and playback no longer starts by itself.
+            - Fix: swiping the app away no longer stops the music, and Play works again after a video ends or fails.
+            - Fix: the sleep timer works with song fading on, and background autoplay no longer goes back and forth between two videos.
+            - Fix: live chat and chat replay load.
+            - Fix: exiting fullscreen works when the phone is held sideways, and several spinners that never stopped are gone.
+            - Fix: a sync, a restored backup or signing out no longer empties your lists or brings old data back.
+            - Fix: upload alerts no longer repeat, and channels past the 30th now alert when you're signed out.
+            - Fix: downloads retry after a network blip, and "Download all" and app updates carry on after you leave the page.
+            - Music: your queue comes back after Samples, shuffle stays on, and the player works with the phone sideways.
+            - TV: Back returns to the video you picked, and failed pages have "Try again".
+            - Retry buttons, TalkBack labels and larger touch targets in more places.
+
+            ### New in 3.2.0
             - Undo: removing a video from Watch later, Liked videos, History or a playlist, or choosing Not interested or Don't recommend channel, can be taken back for a few seconds.
             - Swipe left to remove videos in those lists, and drag to reorder playlists.
             - Continue watching on Home: videos you left part way in the last three weeks, with the time left.

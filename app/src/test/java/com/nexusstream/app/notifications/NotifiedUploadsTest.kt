@@ -46,6 +46,16 @@ class NotifiedUploadsTest {
     }
 
     @Test
+    fun aChannelThatNeverNotifiedStartsFromRecentUploads() {
+        // Channels read for the first time must not announce everything since you subscribed.
+        val feed = listOf(video("old", now - 72 * hour), video("new", now - hour))
+        val plan = UploadNotifications.select(
+            listOf(sub()), feed, now, firstNoticeMaxAgeMs = UploadNotifications.FIRST_NOTICE_MAX_AGE_MS
+        ).single()
+        assertEquals(listOf("new"), plan.videos.map { it.id })
+    }
+
+    @Test
     fun whatWasNotifiedSurvivesSaving() {
         val state = NotifiedUploads(listOf("a", "b"), mapOf("A" to 5L))
         assertEquals(state, NotifiedUploads.fromJson(state.toJson()))

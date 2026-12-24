@@ -497,6 +497,7 @@ private fun TvSearch(state: TvSearchState, play: (MediaItemModel, List<MediaItem
         // Coming back to this page keeps the results.
         if (page.loadedFor == q) return@LaunchedEffect
         page.rows = null
+        page.loadedFor = null
         page.error = null
         val result = YouTubeRepository.search(q, SearchType.VIDEOS)
         ensureActive()

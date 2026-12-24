@@ -284,10 +284,13 @@ object AccountApi {
     /** A playlist's entries; [complete] is false when some may be missing (page limit, or a page that couldn't be read). */
     class PlaylistContents(val entries: List<Entry>, val complete: Boolean)
 
-    /** Every entry of a playlist (Liked videos is "LL", Watch later "WL"), following continuations. */
-    fun playlistEntries(playlistId: String, maxPages: Int = 20): List<Entry> = playlistContents(playlistId, maxPages).entries
+    /** 100 videos a page: enough for the 5,000 an account list can hold. */
+    private const val MAX_PLAYLIST_PAGES = 60
 
-    fun playlistContents(playlistId: String, maxPages: Int = 20): PlaylistContents {
+    /** Every entry of a playlist (Liked videos is "LL", Watch later "WL"), following continuations. */
+    fun playlistEntries(playlistId: String, maxPages: Int = MAX_PLAYLIST_PAGES): List<Entry> = playlistContents(playlistId, maxPages).entries
+
+    fun playlistContents(playlistId: String, maxPages: Int = MAX_PLAYLIST_PAGES): PlaylistContents {
         requireSignedIn()
         val out = ArrayList<Entry>()
         var res = InnerTube.web("browse", JSONObject().put("browseId", "VL$playlistId"))

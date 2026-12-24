@@ -69,7 +69,7 @@ import java.util.Locale
 
 /** Create > Upload a video: pick a file, give it a title and visibility, and send it to your channel. */
 @Composable
-fun UploadScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
+fun UploadScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks, covered: Boolean = false) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var file by remember { mutableStateOf<Uri?>(null) }
@@ -85,7 +85,8 @@ fun UploadScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
     var confirmLeave by remember { mutableStateOf(false) }
     // Leaving the page stops the upload, so Back asks first.
     val leave: () -> Unit = { if (uploading) confirmLeave = true else nav.back() }
-    BackHandler(enabled = uploading) { confirmLeave = true }
+    // Under another page or the player, Back belongs to what is on top.
+    BackHandler(enabled = uploading && !covered) { confirmLeave = true }
     if (confirmLeave && uploading) {
         AlertDialog(
             onDismissRequest = { confirmLeave = false },
@@ -95,6 +96,7 @@ fun UploadScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
                 TextButton(onClick = {
                     confirmLeave = false
                     uploadJob?.cancel()
+                    progress = -1f
                     nav.back()
                 }) { Text("Stop upload") }
             },

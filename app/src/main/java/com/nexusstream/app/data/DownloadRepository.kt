@@ -104,7 +104,8 @@ object DownloadRepository {
                     merged = o.optBoolean("merged"),
                     totalBytes = o.optLong("total"),
                     unmeteredOnly = o.optBoolean("unmetered"),
-                    userPaused = o.optBoolean("paused")
+                    // Saved by an older version: treat as paused, so a settings change never starts it.
+                    userPaused = o.optBoolean("paused", true)
                 )
                 pending.copy(bytesDone = bytesOnDisk(dir, pending))
             }

@@ -177,3 +177,23 @@ Verification for this pass:
    fall back to the API automatically, at the old cost.
 4. A TalkBack walk-through of the main flows.
 5. Further splits of `WatchPlayer` and `YouTubeHomeScreen`, each with Paparazzi screenshots.
+
+## 6. Third pass: stability review of every file (24 December 2026)
+
+About 85 defects in playback, sync, restore, downloads, alerts, updates and screens were fixed, with
+unit tests where the logic can run without a phone. Stream fetching and ad blocking were not reviewed
+or changed. Nothing was run on a device.
+
+Still open:
+
+1. **The signing key and its password are committed** in a public repository.
+2. Casting does not forward the phone's controls or advance the queue.
+3. The app's media notification and Media3's still share an id; headset Play after the process is
+   gone and Bluetooth buttons in Shorts are not handled. All three need a device.
+4. A headset play/pause press while a stream is loading may skip the track (not verified).
+5. Channels are matched by name, so two with the same name share one subscription.
+6. After a restore while signed in, likes, Watch later and subscriptions follow the account at the
+   next sync.
+
+Check on a phone: swipe-away with music playing, a track change with the screen off, live chat,
+fullscreen exit while sideways, Android Auto browsing, TV focus after Back.

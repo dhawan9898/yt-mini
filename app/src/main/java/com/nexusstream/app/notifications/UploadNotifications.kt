@@ -56,6 +56,8 @@ object UploadNotifications {
     const val PERSONALIZED_MIN_GAP_MS = 12 * 60 * 60 * 1000L
     /** Never notify about more than this many videos of one channel in one check. */
     const val MAX_PER_CHANNEL = 3
+    /** A channel that has never notified starts from recent uploads, not from everything since subscribing. */
+    const val FIRST_NOTICE_MAX_AGE_MS = 48 * 60 * 60 * 1000L
 
     /**
      * For every subscription (except those set to None): the videos from [feed] published after
@@ -68,11 +70,13 @@ object UploadNotifications {
         subs: List<ChannelSub>,
         feed: List<MediaItemModel>,
         nowMs: Long,
-        notified: NotifiedUploads = NotifiedUploads()
+        notified: NotifiedUploads = NotifiedUploads(),
+        firstNoticeMaxAgeMs: Long = Long.MAX_VALUE
     ): List<UploadPlan> {
         val done = notified.ids.toHashSet()
         return subs.filter { it.notifyLevel != NotifyLevel.NONE }.mapNotNull { sub ->
-            val baseline = maxOf(sub.lastSeenMs, sub.lastNotifiedMs)
+            val oldest = if (sub.lastNotifiedMs == 0L && firstNoticeMaxAgeMs < nowMs) nowMs - firstNoticeMaxAgeMs else 0L
+            val baseline = maxOf(sub.lastSeenMs, sub.lastNotifiedMs, oldest)
             val fresh = feed
                 .filter { video -> video.id !in done && belongsTo(sub, video) && video.publishedAtMs > baseline }
                 .sortedByDescending { it.publishedAtMs }

@@ -31,7 +31,7 @@ class UploadCheckWorker(context: Context, params: WorkerParameters) : CoroutineW
 
         val now = System.currentTimeMillis()
         val notified = NotifiedUploads.fromJson(LibraryRepository.loadBlob(NOTIFIED_KEY))
-        val plans = UploadNotifications.select(subs, feed, now, notified)
+        val plans = UploadNotifications.select(subs, feed, now, notified, UploadNotifications.FIRST_NOTICE_MAX_AGE_MS)
         if (plans.isNotEmpty()) LibraryRepository.saveBlob(NOTIFIED_KEY, notified.record(plans, now).toJson())
         for (plan in plans) {
             plan.videos.forEach { NotificationHelper.notifyUpload(context, plan.channel.name, it) }

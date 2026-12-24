@@ -685,7 +685,7 @@ fun NexusApp() {
                                     is Route.NotificationSettings -> NotificationSettingsScreen(nav, miniPlayer)
                                     is Route.Settings -> SettingsScreen(nav, miniPlayer)
                                     is Route.SignIn -> GoogleSignInScreen(nav)
-                                    is Route.Upload -> UploadScreen(nav, miniPlayer)
+                                    is Route.Upload -> UploadScreen(nav, miniPlayer, covered = playerOpen || index < backStack.lastIndex)
                                     is Route.TimeWatched -> TimeWatchedScreen(nav, miniPlayer)
                                     is Route.Multiview -> com.nexusstream.app.ui.youtube.MultiviewScreen(
                                         route, nav, activeService,
