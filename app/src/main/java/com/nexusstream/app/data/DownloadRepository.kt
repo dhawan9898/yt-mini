@@ -4,6 +4,10 @@ import android.content.Context
 import android.net.Uri
 import com.nexusstream.app.model.MediaItemModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -47,8 +51,15 @@ data class PendingDownload(
     /** Video-only + audio-only streams downloaded separately and merged at the end. */
     val merged: Boolean = false,
     val bytesDone: Long = 0L,
-    val totalBytes: Long = 0L
+    val totalBytes: Long = 0L,
+    /** Never over mobile data, whatever the Wi-Fi setting says (smart downloads). */
+    val unmeteredOnly: Boolean = false,
+    /** The user pressed Pause: it stays stopped until they continue it. */
+    val userPaused: Boolean = false
 )
+
+/** How a "Download all" went: songs asked for, downloads started, songs that could not be started. */
+data class BulkResult(val requested: Int, val started: Int, val failed: Int)
 
 /**
  * Downloads streams into app-private storage and registers them in [LibraryRepository].
@@ -91,7 +102,9 @@ object DownloadRepository {
                     extension = o.optString("ext", "mp4"),
                     isVideo = o.optBoolean("video"),
                     merged = o.optBoolean("merged"),
-                    totalBytes = o.optLong("total")
+                    totalBytes = o.optLong("total"),
+                    unmeteredOnly = o.optBoolean("unmetered"),
+                    userPaused = o.optBoolean("paused")
                 )
                 pending.copy(bytesDone = bytesOnDisk(dir, pending))
             }
@@ -100,13 +113,16 @@ object DownloadRepository {
         _states.update { states -> states + loaded.associate { it.item.id to DownloadState.Paused(progressOf(it)) } }
     }
 
-    fun start(context: Context, item: MediaItemModel, option: DownloadOption) {
+    fun start(context: Context, item: MediaItemModel, option: DownloadOption, unmeteredOnly: Boolean = false) {
         appContext = context.applicationContext
         val dir = dir(context)
-        val pending = PendingDownload(item, option.label, option.extension, option.isVideo, merged = option.audioUrl != null)
+        val pending = PendingDownload(
+            item, option.label, option.extension, option.isVideo,
+            merged = option.audioUrl != null, unmeteredOnly = unmeteredOnly
+        )
         partFiles(dir, pending).forEach { it.delete() } // a new download never continues an old partial file
         upsertPending(pending)
-        setState(item.id, DownloadState.Downloading(0f, waitingFor(context)))
+        setState(item.id, DownloadState.Downloading(0f, waitingFor(context, unmeteredOnly)))
         enqueue(context, item.id)
     }
 
@@ -114,17 +130,83 @@ object DownloadRepository {
      * Downloads every song of an album or playlist as audio (best bitrate), skipping songs that are
      * already downloaded or downloading. Returns how many downloads were started.
      */
-    suspend fun startAudioAll(context: Context, items: List<MediaItemModel>, preferredKbps: Int = Int.MAX_VALUE): Int {
+    suspend fun startAudioAll(
+        context: Context,
+        items: List<MediaItemModel>,
+        preferredKbps: Int = Int.MAX_VALUE,
+        unmeteredOnly: Boolean = false
+    ): Int = queueAudio(context, items, preferredKbps, unmeteredOnly).started
+
+    private suspend fun queueAudio(
+        context: Context,
+        items: List<MediaItemModel>,
+        preferredKbps: Int,
+        unmeteredOnly: Boolean
+    ): BulkResult {
         val have = LibraryRepository.downloads.value.map { it.id }.toSet() + _pending.value.map { it.item.id }
+        val wanted = items.distinctBy { it.id }
         var started = 0
-        for (item in items.distinctBy { it.id }) {
+        var failed = 0
+        for (item in wanted) {
             if (item.id in have) continue
-            val audio = YouTubeRepository.downloadOptions(item.watchUrl).getOrNull()?.filter { !it.isVideo } ?: continue
-            val option = audio.firstOrNull { (it.label.substringBefore(' ').toIntOrNull() ?: 0) <= preferredKbps } ?: audio.lastOrNull() ?: continue
-            start(context, item, option)
+            currentCoroutineContext().ensureActive()
+            val audio = YouTubeRepository.downloadOptions(item.watchUrl).getOrNull()?.filter { !it.isVideo }
+            val option = audio?.firstOrNull { (it.label.substringBefore(' ').toIntOrNull() ?: 0) <= preferredKbps }
+                ?: audio?.lastOrNull()
+            if (option == null) {
+                failed++
+                continue
+            }
+            start(context, item, option, unmeteredOnly)
             started++
         }
-        return started
+        return BulkResult(wanted.size, started, failed)
+    }
+
+    /** "Download all" outlives the page it was tapped on: queuing a long list takes a while. */
+    private val bulkScope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Main + SafeCoroutines.handler("Downloads")) }
+    private val bulkRunning = mutableSetOf<String>()
+
+    /**
+     * Looks the songs up with [tracks] and queues them, even if the screen is left meanwhile.
+     * [onDone] gets the sentence to show. [key] names the list, so a second tap adds nothing.
+     * Call from the main thread.
+     */
+    fun downloadAll(
+        context: Context,
+        key: String,
+        tracks: suspend () -> Result<List<MediaItemModel>>,
+        onDone: (String) -> Unit
+    ) {
+        val app = context.applicationContext
+        if (!bulkRunning.add(key)) {
+            onDone("Still adding these downloads")
+            return
+        }
+        bulkScope.launch {
+            try {
+                val list = tracks()
+                val message = list.fold(
+                    onSuccess = { bulkMessage(queueAudio(app, it, Int.MAX_VALUE, unmeteredOnly = false)) },
+                    onFailure = { com.nexusstream.app.ui.components.FriendlyError.orFallback(it, "Couldn't start the downloads") }
+                )
+                onDone(message)
+            } finally {
+                bulkRunning.remove(key)
+            }
+        }
+    }
+
+    /** Pure, for tests. */
+    internal fun bulkMessage(result: BulkResult): String {
+        fun songs(n: Int) = if (n == 1) "1 song" else "$n songs"
+        return when {
+            result.requested == 0 -> "Nothing to download"
+            result.failed > 0 && result.started == 0 -> "Couldn't start the downloads. Check your connection and try again."
+            result.failed > 0 -> "Downloading ${songs(result.started)}. ${songs(result.failed)} couldn't be started."
+            result.started == 0 -> "Already downloaded"
+            else -> "Downloading ${songs(result.started)}"
+        }
     }
 
     /** Stops a running download but keeps what has been downloaded so far. */
@@ -133,7 +215,7 @@ object DownloadRepository {
         appContext?.let { WorkManager.getInstance(it).cancelUniqueWork(workName(id)) }
         val dir = downloadsDir
         val done = dir?.let { bytesOnDisk(it, pending) } ?: pending.bytesDone
-        upsertPending(pending.copy(bytesDone = done))
+        upsertPending(pending.copy(bytesDone = done, userPaused = true))
         setState(id, DownloadState.Paused(progressOf(pending.copy(bytesDone = done))))
     }
 
@@ -141,23 +223,29 @@ object DownloadRepository {
     fun resume(context: Context, id: String) {
         val pending = _pending.value.firstOrNull { it.item.id == id } ?: return
         appContext = context.applicationContext
-        setState(id, DownloadState.Downloading(progressOf(pending), waitingFor(context)))
+        if (pending.userPaused) upsertPending(pending.copy(userPaused = false))
+        setState(id, DownloadState.Downloading(progressOf(pending), waitingFor(context, pending.unmeteredOnly)))
         enqueue(context, id)
     }
 
     /** "Download over Wi-Fi only" was switched: downloads queued or running follow it from now on. */
     fun networkRuleChanged(context: Context) {
+        // Also those shown as paused after a restart: Android may still hold them queued with the old rule.
         val states = _states.value
-        _pending.value.map { it.item.id }.filter { states[it] is DownloadState.Downloading }.forEach { resume(context, it) }
+        _pending.value.filter { shouldRequeue(it, states[it.item.id]) }.forEach { resume(context, it.item.id) }
     }
 
+    /** Pure, for tests. */
+    internal fun shouldRequeue(pending: PendingDownload, state: DownloadState?): Boolean =
+        !pending.userPaused && state !is DownloadState.Error
+
     /** What a download started now has to wait for, or null when it can run at once. */
-    private fun waitingFor(context: Context): String? = runCatching {
+    private fun waitingFor(context: Context, unmeteredOnly: Boolean): String? = runCatching {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
         val caps = cm.getNetworkCapabilities(cm.activeNetwork)
         waitingFor(
             online = caps?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true,
-            metered = cm.isActiveNetworkMetered, wifiOnly = AppSettings.wifiOnlyDownloads.value
+            metered = cm.isActiveNetworkMetered, wifiOnly = unmeteredOnly || AppSettings.wifiOnlyDownloads.value
         )
     }.getOrNull()
 
@@ -176,7 +264,7 @@ object DownloadRepository {
 
     /** Android stopped the worker (the network it needs is gone) and will start it again by itself. */
     internal fun interrupted(context: Context, id: String) {
-        val waiting = waitingFor(context) ?: "a connection"
+        val waiting = waitingFor(context, pendingFor(id)?.unmeteredOnly == true) ?: "a connection"
         _states.update { states ->
             val now = states[id]
             if (now is DownloadState.Downloading) states + (id to now.copy(waitingFor = waiting)) else states
@@ -210,6 +298,21 @@ object DownloadRepository {
 
     internal fun fail(id: String, message: String) = setState(id, DownloadState.Error(message))
 
+    /** The worker will try again by itself: the download still counts as running. */
+    internal fun retryLater(id: String) {
+        val pending = pendingFor(id) ?: return
+        setState(id, DownloadState.Downloading(progressOf(pending), waitingFor = "a retry"))
+    }
+
+    /** A dropped connection, an expired link or a busy server is worth another attempt. Pure, for tests. */
+    internal fun shouldRetry(error: Throwable, attempt: Int): Boolean {
+        if (attempt >= MAX_ATTEMPTS - 1) return false
+        val message = error.message.orEmpty()
+        return error is java.io.IOException || message == "HTTP 403" || message == "HTTP 429" || message.startsWith("HTTP 5")
+    }
+
+    private const val MAX_ATTEMPTS = 4
+
     /**
      * Stream links expire, so look the same file up again to get fresh links. When that quality is
      * gone, another one of the same container and kind (single file or merged) takes its place;
@@ -231,19 +334,18 @@ object DownloadRepository {
     internal fun matchTo(dir: File, pending: PendingDownload, option: DownloadOption): PendingDownload {
         if (option.label == pending.label) return pending
         partFiles(dir, pending).forEach { it.delete() }
-        return pending.copy(label = option.label, bytesDone = 0L, totalBytes = 0L).also(::upsertPending)
+        return pending.copy(label = option.label, bytesDone = 0L, totalBytes = 0L).also(::updatePending)
     }
 
     private fun workName(id: String) = "download_$id"
 
     private fun enqueue(context: Context, id: String) {
+        val unmetered = pendingFor(id)?.unmeteredOnly == true || AppSettings.wifiOnlyDownloads.value
         val request = OneTimeWorkRequestBuilder<DownloadWorker>()
             .setInputData(workDataOf(DownloadWorker.KEY_ID to id))
             .setConstraints(
                 Constraints.Builder()
-                    .setRequiredNetworkType(
-                        if (AppSettings.wifiOnlyDownloads.value) NetworkType.UNMETERED else NetworkType.CONNECTED
-                    )
+                    .setRequiredNetworkType(if (unmetered) NetworkType.UNMETERED else NetworkType.CONNECTED)
                     .build()
             )
             .build()
@@ -262,16 +364,18 @@ object DownloadRepository {
         dir: File,
         start: PendingDownload,
         option: DownloadOption,
-        onProgress: suspend (Float) -> Unit = {}
+        onProgress: suspend (Float) -> Unit = {},
+        willRetry: (Exception) -> Boolean = { false }
     ): Boolean = transferLocks.getOrPut(start.item.id) { kotlinx.coroutines.sync.Mutex() }.withLock {
-        transferAndFinish(dir, start, option, onProgress)
+        transferAndFinish(dir, start, option, onProgress, willRetry)
     }
 
     private suspend fun transferAndFinish(
         dir: File,
         start: PendingDownload,
         option: DownloadOption,
-        onProgress: suspend (Float) -> Unit
+        onProgress: suspend (Float) -> Unit,
+        willRetry: (Exception) -> Boolean
     ): Boolean {
         val id = start.item.id
         var lastReport = 0L
@@ -325,7 +429,7 @@ object DownloadRepository {
             report(0.99f)
 
             val muxed = File(dir, "${fileName(start)}.${start.extension}.mux")
-            StreamMuxer.merge(videoPart, audioPart, muxed, webm = start.extension == "webm")
+            withContext(Dispatchers.IO) { StreamMuxer.merge(videoPart, audioPart, muxed, webm = start.extension == "webm") }
             finish(dir, _pending.value.firstOrNull { it.item.id == id } ?: start, muxed)
             videoPart.delete()
             audioPart.delete()
@@ -337,7 +441,11 @@ object DownloadRepository {
             currentCoroutineContext().ensureActive()
             // Keep the partial files and pending entry so the user can resume.
             updatePending(start.copy(bytesDone = bytesOnDisk(dir, start)))
-            setState(id, DownloadState.Error(com.nexusstream.app.ui.components.FriendlyError.orFallback(e, "Download failed")))
+            if (willRetry(e)) {
+                retryLater(id)
+            } else {
+                setState(id, DownloadState.Error(com.nexusstream.app.ui.components.FriendlyError.orFallback(e, "Download failed")))
+            }
             return false
         }
     }
@@ -347,16 +455,18 @@ object DownloadRepository {
      * returns its total size (0 if the server never said). YouTube throttles long single
      * requests on its adaptive (video-only / audio-only) streams, so chunking keeps them fast.
      */
-    internal suspend fun transfer(part: File, url: String, onBytes: suspend (done: Long, total: Long) -> Unit): Long = coroutineScope {
-        val running = java.util.concurrent.atomic.AtomicReference<okhttp3.Call?>(null)
-        // Reading from the network blocks: pausing closes the connection, so it stops at once.
-        val stopper = launch { try { awaitCancellation() } finally { running.get()?.cancel() } }
-        try {
-            transferParts(part, url, running, onBytes)
-        } finally {
-            stopper.cancel()
+    internal suspend fun transfer(part: File, url: String, onBytes: suspend (done: Long, total: Long) -> Unit): Long =
+        // The worker runs on the small computing pool: blocking it there would stall the rest of the app.
+        withContext(Dispatchers.IO) {
+            val running = java.util.concurrent.atomic.AtomicReference<okhttp3.Call?>(null)
+            // Reading from the network blocks: pausing closes the connection, so it stops at once.
+            val stopper = launch { try { awaitCancellation() } finally { running.get()?.cancel() } }
+            try {
+                transferParts(part, url, running, onBytes)
+            } finally {
+                stopper.cancel()
+            }
         }
-    }
 
     private suspend fun transferParts(
         part: File,
@@ -481,9 +591,9 @@ object DownloadRepository {
         persistPending()
     }
 
-    /** [upsertPending] for a running transfer: a download cancelled meanwhile stays cancelled. */
+    /** [upsertPending] for a running transfer: a download cancelled meanwhile stays cancelled, a pause stays. */
     private fun updatePending(pending: PendingDownload) {
-        _pending.update { list -> list.map { if (it.item.id == pending.item.id) pending else it } }
+        _pending.update { list -> list.map { if (it.item.id == pending.item.id) pending.copy(userPaused = it.userPaused) else it } }
         persistPending()
     }
 
@@ -501,6 +611,7 @@ object DownloadRepository {
             JSONArray(list.map {
                 JSONObject().put("id", it.item.id).put("label", it.label).put("ext", it.extension)
                     .put("video", it.isVideo).put("merged", it.merged).put("total", it.totalBytes)
+                    .put("unmetered", it.unmeteredOnly).put("paused", it.userPaused)
             }).toString()
         )
     }

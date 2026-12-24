@@ -2,7 +2,15 @@ package com.nexusstream.app.data
 
 import android.content.Context
 import android.net.Uri
+import java.io.IOException
+import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.suspendCancellableCoroutine
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Response
 import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -22,9 +30,10 @@ object VideoUpload {
 
     /**
      * Uploads [uri] and returns the new video's id. [onProgress] gets 0..1 while the file is sent.
-     * Runs on the calling thread; call it off the main thread.
+     * Blocks its thread, so call it on an IO dispatcher. Cancelling the coroutine stops the
+     * transfer, and then no video is created.
      */
-    fun upload(
+    suspend fun upload(
         context: Context,
         uri: Uri,
         title: String,
@@ -36,11 +45,12 @@ object VideoUpload {
         val frontendId = "innertube_android:${java.util.UUID.randomUUID()}:0:v=3,api=1,cf=3"
         val uploadUrl = start(frontendId)
         val scottyId = send(context, uri, uploadUrl, onProgress)
+        currentCoroutineContext().ensureActive() // cancelled while the file went: don't publish it
         val created = InnerTube.web("upload/createvideo", createBody(scottyId, frontendId, title, description, privacy))
         return parseVideoId(created) ?: error("YouTube didn't accept the video")
     }
 
-    private fun start(frontendId: String): String {
+    private suspend fun start(frontendId: String): String {
         val payload = JSONObject()
             .put("frontendUploadId", frontendId)
             .put("deviceDisplayName", android.os.Build.MODEL ?: "Android")
@@ -53,13 +63,13 @@ object VideoUpload {
             .header("x-goog-upload-command", "start")
             .header("x-goog-upload-protocol", "resumable")
             .build()
-        NewPipeDownloader.instance.client.newCall(request).execute().use { res ->
+        return NewPipeDownloader.instance.client.newCall(request).await { res ->
             check(res.isSuccessful) { "Couldn't start the upload (${res.code})" }
-            return res.header("x-goog-upload-url") ?: error("Couldn't start the upload")
+            res.header("x-goog-upload-url") ?: error("Couldn't start the upload")
         }
     }
 
-    private fun send(context: Context, uri: Uri, url: String, onProgress: (Float) -> Unit): String {
+    private suspend fun send(context: Context, uri: Uri, url: String, onProgress: (Float) -> Unit): String {
         val resolver = context.contentResolver
         val size = resolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: -1L
         val body = object : RequestBody() {
@@ -89,12 +99,22 @@ object VideoUpload {
         // Uploads take as long as they take; only a connection that has gone quiet is given up on.
         // (YouTube can take a while to answer once the whole file is there.)
         val client = NewPipeDownloader.instance.transferClient(idleSeconds = 5 * 60)
-        client.newCall(request).execute().use { res ->
+        return client.newCall(request).await { res ->
             check(res.isSuccessful) { "The upload failed (${res.code})" }
             val result = JSONObject(res.body?.string().orEmpty())
             check(result.optString("status") == "STATUS_SUCCESS") { "YouTube couldn't process the video" }
-            return result.optString("scottyResourceId").ifEmpty { error("YouTube couldn't process the video") }
+            result.optString("scottyResourceId").ifEmpty { error("YouTube couldn't process the video") }
         }
+    }
+
+    /** Runs the call and reads its answer with [read]; cancelling the coroutine cancels the call. */
+    internal suspend fun <T> Call.await(read: (Response) -> T): T = suspendCancellableCoroutine { continuation ->
+        continuation.invokeOnCancellation { cancel() }
+        enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) = continuation.resumeWithException(e)
+            override fun onResponse(call: Call, response: Response) =
+                continuation.resumeWith(runCatching { response.use(read) })
+        })
     }
 
     internal fun createBody(scottyId: String, frontendId: String, title: String, description: String, privacy: Privacy): JSONObject =

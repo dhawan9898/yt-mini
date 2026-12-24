@@ -5,6 +5,7 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.nexusstream.app.data.AppSettings
 import com.nexusstream.app.data.DownloadRepository
+import com.nexusstream.app.data.GoogleAccount
 import com.nexusstream.app.data.LibraryRepository
 import com.nexusstream.app.data.YTMusicPages
 import com.nexusstream.app.data.YouTubeRepository
@@ -23,6 +24,11 @@ class SmartDownloadsWorker(context: Context, params: WorkerParameters) : Corouti
         val count = AppSettings.smartDownloads.value
         if (count <= 0) return Result.success()
 
+        // With no screen open nobody else loads the sign-in, and signed out the picks are anyone's.
+        if (runCatching { GoogleAccount.init(context) }.isFailure) return Result.retry()
+        val auth = context.getSharedPreferences("nexus_google_auth", Context.MODE_PRIVATE)
+        if (!canReplacePicks(GoogleAccount.isSignedIn(), auth.contains("backup_cookies"))) return Result.success()
+
         val home = YouTubeRepository.musicPage(YTMusicPages.HOME, refresh = true).getOrNull() ?: return Result.retry()
         val picks = home.songs.distinctBy { it.id }.take(count)
         if (picks.isEmpty()) return Result.success()
@@ -31,14 +37,23 @@ class SmartDownloadsWorker(context: Context, params: WorkerParameters) : Corouti
         val liked = LibraryRepository.liked.value.map { it.id }.toSet()
         val before = AppSettings.smartDownloadIds
         val onDevice = (LibraryRepository.downloads.value.map { it.id } + DownloadRepository.pending.value.map { it.item.id }).toSet()
-        before.filter { it !in keep && it !in liked }.forEach { DownloadRepository.remove(it) }
+        val unfinished = DownloadRepository.pending.value.map { it.item.id }.toSet()
+        before.filter { it !in keep && it !in liked }.forEach {
+            if (it in unfinished) DownloadRepository.cancel(context, it) else DownloadRepository.remove(it)
+        }
         // Saved before the downloads start, so a run cut short still knows which files are its own.
         AppSettings.smartDownloadIds = ownPicks(keep, before, onDevice)
-        DownloadRepository.startAudioAll(context, picks, preferredKbps = 160)
+        DownloadRepository.startAudioAll(context, picks, preferredKbps = 160, unmeteredOnly = true)
         return Result.success()
     }
 
     companion object {
+        /**
+         * Whether this run may replace the user's offline picks: not when an account is saved on the
+         * device but is not signed in (expired, or Incognito), because the picks would be generic.
+         */
+        internal fun canReplacePicks(signedIn: Boolean, accountSaved: Boolean): Boolean = signedIn || !accountSaved
+
         /**
          * The picks a later run may delete again: not the songs that were already on the device
          * because the user downloaded them (those used to be removed once they left the picks).

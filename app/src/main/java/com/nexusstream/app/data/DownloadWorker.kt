@@ -37,18 +37,29 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
 
         val option = DownloadRepository.freshOption(pending)
         if (option == null) {
-            DownloadRepository.fail(id, "Couldn't refresh the download link. Check your connection.")
+            val message = "Couldn't refresh the download link. Check your connection."
+            if (DownloadRepository.shouldRetry(java.io.IOException(message), runAttemptCount)) {
+                DownloadRepository.retryLater(id)
+                return Result.retry()
+            }
+            DownloadRepository.fail(id, message)
             return Result.failure()
         }
 
         val dir = DownloadRepository.downloadsDir(context)
+        var retry = false
         val finished = DownloadRepository.runDownload(
             dir = dir,
             start = DownloadRepository.matchTo(dir, pending, option),
             option = option,
-            onProgress = { progress -> showProgress(pending, progress) }
+            onProgress = { progress -> showProgress(pending, progress) },
+            willRetry = { error -> DownloadRepository.shouldRetry(error, runAttemptCount).also { retry = it } }
         )
-        return if (finished) Result.success() else Result.failure()
+        return when {
+            finished -> Result.success()
+            retry -> Result.retry()
+            else -> Result.failure()
+        }
     }
 
     /** Updates the foreground notification; ignored if the system does not allow it right now. */
