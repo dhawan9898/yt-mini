@@ -217,6 +217,7 @@ fun YouTubeHomeScreen(
     val watchedIds by com.nexusstream.app.data.WatchedVideos.ids.collectAsState()
     val scope = rememberCoroutineScope()
     val listState = rememberLazyGridState()
+    ScrollToTopOnChange(selectedCategory) { listState.scrollToItem(0) }
 
     // Loads page one. Cached feeds (kept until the app process ends) show instantly;
     // Retry and pull-to-refresh set forceRefresh to bypass the cache.
@@ -229,6 +230,8 @@ fun YouTubeHomeScreen(
         if (cached != null) {
             cursor = cached
             feed = FeedState.Data(cached.items)
+            // A pull still spinning from the topic left behind ends here: its load was cancelled.
+            refreshing = false
             return@LaunchedEffect
         }
         // A snapshot on screen stays up until the fresh feed arrives (it is replaced, not blanked).
@@ -499,7 +502,12 @@ fun YouTubeHomeScreen(
                                     .let { list -> if (hideWatched) com.nexusstream.app.data.WatchedVideos.withoutWatched(list, { it.id }, watchedIds) else list }
                             }
                             if (visible.isEmpty()) {
-                                OriginalEmptyState("Nothing here", "No videos found. Pull down to refresh.", Modifier.padding(chrome))
+                                ScrollableEmptyState("Nothing here", "No videos found. Pull down to refresh.", Modifier.padding(chrome))
+                                // Everything on the loaded pages is hidden or watched: look a few pages further.
+                                var emptyLoads by remember(selectedCategory) { mutableStateOf(0) }
+                                LaunchedEffect(state.value.size) {
+                                    if (state.value.isNotEmpty() && emptyLoads < 3) { emptyLoads++; loadMore() }
+                                }
                             } else {
                                 // One column on phones; on tablets as many 340 dp cards as fit beside the rail.
                                 val feedColumns = com.nexusstream.app.ui.components.gridColumnsFor(
@@ -1027,7 +1035,11 @@ private fun LibraryRow(icon: ImageVector, title: String, count: Int?, onClick: (
  * Imports a file from a Google Takeout export: watch-history.json (a JSON list) or
  * subscriptions.csv. Runs off the main thread; returns a message to show the user.
  */
-private fun importTakeoutFile(context: Context, uri: Uri): String {
+private fun importTakeoutFile(context: Context, uri: Uri): String =
+    // A file that is broken or far too large ends in a message, not a crash.
+    runCatching { readTakeout(context, uri) }.getOrDefault("Couldn't read that file.")
+
+private fun readTakeout(context: Context, uri: Uri): String {
     val text = runCatching {
         context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
     }.getOrNull() ?: return "Couldn't read that file."

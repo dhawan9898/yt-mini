@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -27,6 +28,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -56,8 +58,10 @@ import com.nexusstream.app.ui.YouTubeNav
 import com.nexusstream.app.ui.components.MiniPlayerHooks
 import com.nexusstream.app.ui.components.OriginalColors
 import com.nexusstream.app.ui.components.OriginalEmptyState
+import com.nexusstream.app.ui.components.OriginalError
 import com.nexusstream.app.ui.components.PageScaffold
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.format.TextStyle
@@ -77,6 +81,27 @@ fun UploadScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
     var doneId by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     val uploading = progress >= 0f && doneId == null && error == null
+    var uploadJob by remember { mutableStateOf<Job?>(null) }
+    var confirmLeave by remember { mutableStateOf(false) }
+    // Leaving the page stops the upload, so Back asks first.
+    val leave: () -> Unit = { if (uploading) confirmLeave = true else nav.back() }
+    BackHandler(enabled = uploading) { confirmLeave = true }
+    if (confirmLeave && uploading) {
+        AlertDialog(
+            onDismissRequest = { confirmLeave = false },
+            title = { Text("Stop the upload?") },
+            text = { Text("The video won't be added to your channel.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmLeave = false
+                    uploadJob?.cancel()
+                    nav.back()
+                }) { Text("Stop upload") }
+            },
+            dismissButton = { TextButton(onClick = { confirmLeave = false }) { Text("Keep uploading") } },
+            containerColor = OriginalColors.Sheet
+        )
+    }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
@@ -91,7 +116,7 @@ fun UploadScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
         }
     }
 
-    PageScaffold(title = "Upload video", onBack = nav.back, miniPlayer = miniPlayer) {
+    PageScaffold(title = "Upload video", onBack = leave, miniPlayer = miniPlayer) {
         if (!GoogleAccount.isSignedIn()) {
             OriginalEmptyState("Sign in to upload", "Uploads go to the channel of the Google account you sign in with.")
             return@PageScaffold
@@ -172,7 +197,7 @@ fun UploadScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
                     val uri = file ?: return@TextButton
                     progress = 0f
                     error = null
-                    scope.launch {
+                    uploadJob = scope.launch {
                         withContext(Dispatchers.IO) {
                             runCatching {
                                 VideoUpload.upload(context, uri, title, description, privacy) { p -> progress = p }
@@ -198,7 +223,9 @@ fun AccountFeedScreen(
 ) {
     var items by remember(route.browseId) { mutableStateOf<List<MediaItemModel>?>(null) }
     var error by remember(route.browseId) { mutableStateOf<String?>(null) }
-    LaunchedEffect(route.browseId) {
+    var reload by remember(route.browseId) { mutableStateOf(0) }
+    LaunchedEffect(route.browseId, reload) {
+        error = null
         withContext(Dispatchers.IO) { runCatching { YouTubeWeb.explore(route.browseId).items } }
             .onSuccess { items = it }
             .onFailure { error = com.nexusstream.app.ui.components.FriendlyError.orFallback(it, "Couldn't load this page") }
@@ -207,7 +234,7 @@ fun AccountFeedScreen(
         val list = items
         when {
             !GoogleAccount.isSignedIn() -> OriginalEmptyState("Sign in", "This page comes from your Google account.")
-            error != null -> OriginalEmptyState("Couldn't load ${route.title}", error.orEmpty())
+            error != null -> OriginalError(error.orEmpty(), onRetry = { reload++ })
             list == null -> OriginalEmptyState("Loading...", "")
             list.isEmpty() -> OriginalEmptyState("Nothing here yet", route.emptyMessage)
             else -> LazyColumn(contentPadding = PaddingValues(vertical = 8.dp), modifier = Modifier.fillMaxSize()) {

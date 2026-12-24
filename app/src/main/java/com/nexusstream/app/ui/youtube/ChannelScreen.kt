@@ -127,6 +127,7 @@ fun ChannelScreen(
     // Videos sort: "Latest" is NewPipe's list; Popular / Oldest come from the website's sort chips.
     var videoSort by remember(route.url) { mutableStateOf("Latest") }
     var sortedVideos by remember(route.url) { mutableStateOf<WebTabState?>(null) }
+    var sortReload by remember { mutableStateOf(0) }
     var loadingMore by remember { mutableStateOf(false) }
     var reloadKey by remember { mutableStateOf(0) }
     var playlistReload by remember { mutableStateOf(0) }
@@ -160,7 +161,7 @@ fun ChannelScreen(
             onFailure = { webTabs = webTabs + (tab to WebTabState(state = FeedState.Error(com.nexusstream.app.ui.components.FriendlyError.message(it)))) }
         )
     }
-    LaunchedEffect(videoSort, page) {
+    LaunchedEffect(videoSort, page, sortReload) {
         val loaded = (page as? FeedState.Data)?.value ?: return@LaunchedEffect
         if (videoSort == "Latest") { sortedVideos = null; return@LaunchedEffect }
         sortedVideos = WebTabState()
@@ -180,7 +181,8 @@ fun ChannelScreen(
     // Playlists load the first time their tab is opened.
     LaunchedEffect(tab, page, playlistReload) {
         val loaded = (page as? FeedState.Data)?.value ?: return@LaunchedEffect
-        if (tab != TAB_PLAYLISTS || playlists != null) return@LaunchedEffect
+        // Still Loading means a tab switch cancelled the load: start it again.
+        if (tab != TAB_PLAYLISTS || playlists is FeedState.Data || playlists is FeedState.Error) return@LaunchedEffect
         playlists = FeedState.Loading
         loaded.loadPlaylists().fold(
             onSuccess = {
@@ -376,7 +378,7 @@ fun ChannelScreen(
                             }
                             val sorted = sortedVideos
                             if (sorted != null) {
-                                webTabItems(sorted, channel, nav, onSelectVideo, retry = { videoSort = "Latest" }, columns = videoColumns)
+                                webTabItems(sorted, channel, nav, onSelectVideo, retry = { sortReload++ }, columns = videoColumns)
                             } else if (visibleVideos.isEmpty()) {
                             item(key = "no_videos") { OriginalEmptyState("No videos", "This channel has no videos yet.", Modifier.height(240.dp)) }
                         } else {

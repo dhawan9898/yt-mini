@@ -54,6 +54,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.input.pointer.pointerInput
@@ -318,8 +319,19 @@ private fun ShortsPager(
         if (pagerState.currentPage >= items.size - 3) onNearEnd()
     }
 
+    // A swipe past the last short asks for more again: a page that failed to load is not a dead end.
+    val nearEnd by androidx.compose.runtime.rememberUpdatedState(onNearEnd)
+    val retryAtEnd = remember(pagerState) {
+        object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+            override suspend fun onPreFling(available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity {
+                if (available.y < 0f && !pagerState.canScrollForward) nearEnd()
+                return androidx.compose.ui.unit.Velocity.Zero
+            }
+        }
+    }
+
     // The next page is composed ahead, so its picture is already on screen while swiping.
-    VerticalPager(state = pagerState, beyondViewportPageCount = 1, modifier = Modifier.fillMaxSize()) { page ->
+    VerticalPager(state = pagerState, beyondViewportPageCount = 1, modifier = Modifier.fillMaxSize().nestedScroll(retryAtEnd)) { page ->
         // The feed can shrink (a refresh) while the pager still lays out an old page.
         val item = items.getOrNull(page) ?: return@VerticalPager
         val isActive = page == pagerState.currentPage
