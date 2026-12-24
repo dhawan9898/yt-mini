@@ -23,7 +23,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,7 +53,8 @@ import com.nexusstream.app.ui.theme.LocalGlassColors
 @Composable
 fun LyricsView(
     lyrics: List<LyricLine>,
-    currentPositionMs: Long,
+    /** Read only by the line being sung, so the position ticks don't recompose the other lines. */
+    currentPositionMs: () -> Long,
     onSeekToTimestamp: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -59,9 +62,13 @@ fun LyricsView(
     val glassColors = LocalGlassColors.current
 
     // Locate the active lyric index based on current playback timestamp
-    val activeIndex = remember(lyrics, currentPositionMs) {
-        val idx = lyrics.indexOfLast { it.startTimeMs <= currentPositionMs }
-        if (idx != -1 && currentPositionMs <= lyrics[idx].endTimeMs + 1000) idx else idx
+    val position by rememberUpdatedState(currentPositionMs)
+    // Changes only when the song reaches another line.
+    val activeIndex by remember(lyrics) {
+        derivedStateOf {
+            val now = position()
+            lyrics.indexOfLast { it.startTimeMs <= now }
+        }
     }
 
     // Organic auto-scroll targeting the focal active lyric line
@@ -122,7 +129,7 @@ private fun KaraokeLyricRow(
     line: LyricLine,
     isActive: Boolean,
     isPast: Boolean,
-    currentPositionMs: Long,
+    currentPositionMs: () -> Long,
     highlightColor: Color,
     onClick: () -> Unit
 ) {
@@ -142,15 +149,8 @@ private fun KaraokeLyricRow(
         label = "LyricAlpha"
     )
 
-    // Calculate line-level progression fraction for continuous sweep effect
+    // How long the line lasts, for the sweep across the line being sung.
     val lineDuration = (line.endTimeMs - line.startTimeMs).coerceAtLeast(1L)
-    val lineProgress = if (isActive) {
-        ((currentPositionMs - line.startTimeMs).toFloat() / lineDuration.toFloat()).coerceIn(0f, 1f)
-    } else if (isPast) {
-        1f
-    } else {
-        0f
-    }
 
     Column(
         modifier = Modifier
@@ -167,7 +167,7 @@ private fun KaraokeLyricRow(
             // Word-level granular karaoke rendering
             KaraokeWordsFlow(
                 words = line.words,
-                currentPositionMs = currentPositionMs,
+                currentPositionMs = currentPositionMs(),
                 highlightColor = highlightColor
             )
         } else {
@@ -180,6 +180,10 @@ private fun KaraokeLyricRow(
                 lineHeight = 32.sp,
                 modifier = Modifier.drawWithContent {
                     drawContent()
+                    // Read while drawing: the sweep moves without recomposing anything.
+                    val lineProgress = if (isActive) {
+                        ((currentPositionMs() - line.startTimeMs).toFloat() / lineDuration.toFloat()).coerceIn(0f, 1f)
+                    } else 0f
                     if (isActive && lineProgress > 0f) {
                         // Draw sweeping highlight sheen over active sentence
                         drawRect(

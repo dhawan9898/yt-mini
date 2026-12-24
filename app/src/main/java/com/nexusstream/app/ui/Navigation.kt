@@ -1,6 +1,8 @@
 package com.nexusstream.app.ui
 
+import com.nexusstream.app.data.LibraryRepository
 import com.nexusstream.app.model.MediaItemModel
+import org.json.JSONObject
 
 /** Pages that open on top of the YouTube home screen (a back stack of these is kept in [NexusApp]). */
 sealed interface Route {
@@ -32,6 +34,68 @@ sealed interface Route {
      * [fallback] is the YouTube-backed page shown if YT Music can't load it.
      */
     data class MusicBrowse(val browseId: String, val title: String, val params: String = "", val fallback: Route? = null) : Route
+}
+
+/** A page as text, so the open pages survive the activity being recreated. See [decodeRoute]. */
+internal fun encodeRoute(route: Route): String = routeJson(route).toString()
+
+private fun routeJson(route: Route): JSONObject {
+    fun json(type: String) = JSONObject().put("t", type)
+    return when (route) {
+        is Route.Search -> json("search").put("query", route.query)
+        is Route.Channel -> json("channel").put("url", route.url).put("name", route.name)
+            .put("avatar", route.avatarUrl).put("music", route.music)
+        is Route.Playlist -> json("playlist").put("url", route.url).put("title", route.title).put("music", route.music)
+        Route.AllSubscriptions -> json("subscriptions")
+        Route.History -> json("history")
+        Route.WatchLater -> json("watchLater")
+        Route.Liked -> json("liked")
+        Route.Downloads -> json("downloads")
+        Route.Playlists -> json("playlists")
+        is Route.LocalPlaylist -> json("localPlaylist").put("id", route.id)
+        Route.Notifications -> json("notifications")
+        Route.NotificationSettings -> json("notificationSettings")
+        Route.Settings -> json("settings")
+        Route.SignIn -> json("signIn")
+        Route.Upload -> json("upload")
+        Route.TimeWatched -> json("timeWatched")
+        Route.Clips -> json("clips")
+        is Route.Multiview -> json("multiview").put("items", LibraryRepository.encodeItems(route.items))
+        is Route.AccountFeed -> json("accountFeed").put("browseId", route.browseId).put("title", route.title)
+            .put("empty", route.emptyMessage)
+        is Route.MusicBrowse -> json("musicBrowse").put("browseId", route.browseId).put("title", route.title)
+            .put("params", route.params).apply { route.fallback?.let { put("fallback", routeJson(it)) } }
+    }
+}
+
+/** The page [encodeRoute] wrote, or null when the text is not one. */
+internal fun decodeRoute(text: String): Route? = runCatching { routeFrom(JSONObject(text)) }.getOrNull()
+
+private fun routeFrom(o: JSONObject): Route? = when (o.getString("t")) {
+    "search" -> Route.Search(o.getString("query"))
+    "channel" -> Route.Channel(o.getString("url"), o.getString("name"), o.getString("avatar"), o.getBoolean("music"))
+    "playlist" -> Route.Playlist(o.getString("url"), o.getString("title"), o.getBoolean("music"))
+    "subscriptions" -> Route.AllSubscriptions
+    "history" -> Route.History
+    "watchLater" -> Route.WatchLater
+    "liked" -> Route.Liked
+    "downloads" -> Route.Downloads
+    "playlists" -> Route.Playlists
+    "localPlaylist" -> Route.LocalPlaylist(o.getString("id"))
+    "notifications" -> Route.Notifications
+    "notificationSettings" -> Route.NotificationSettings
+    "settings" -> Route.Settings
+    "signIn" -> Route.SignIn
+    "upload" -> Route.Upload
+    "timeWatched" -> Route.TimeWatched
+    "clips" -> Route.Clips
+    "multiview" -> Route.Multiview(LibraryRepository.decodeItems(o.getString("items")))
+    "accountFeed" -> Route.AccountFeed(o.getString("browseId"), o.getString("title"), o.getString("empty"))
+    "musicBrowse" -> Route.MusicBrowse(
+        o.getString("browseId"), o.getString("title"), o.getString("params"),
+        o.optJSONObject("fallback")?.let { routeFrom(it) }
+    )
+    else -> null
 }
 
 /** Navigation actions handed to YouTube screens. */

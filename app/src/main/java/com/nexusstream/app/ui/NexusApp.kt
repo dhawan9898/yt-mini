@@ -90,6 +90,10 @@ import com.nexusstream.app.ui.components.NoticeHost
 import com.nexusstream.app.ui.components.Notices
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.toMutableStateList
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.key
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.draw.clip
@@ -147,16 +151,23 @@ fun NexusApp() {
     var playbackService by remember { mutableStateOf<MediaPlaybackService?>(null) }
     
     // Opens in the app that was open last, like having two separate apps.
-    var currentMode by remember {
+    // Which app, the player and the open pages are saved: a language change recreates the activity,
+    // and Android may close the app in the background.
+    var currentMode by rememberSaveable {
         mutableStateOf(if (AppSettings.lastApp.value == "music") AppMode.YT_MUSIC else AppMode.YOUTUBE_VIDEO)
     }
-    var currentScreen by remember { mutableStateOf(AppScreen.HOME) }
+    var currentScreen by rememberSaveable { mutableStateOf(AppScreen.HOME) }
 
-    // Pages (search, channel, playlist...) stacked above the YouTube home screen.
-    val backStack = remember { mutableStateListOf<Route>() }
     // The page sliding away after Back (it leaves the stack once its exit animation ends), and how
     // far a predictive back gesture has pulled the top page (0..1).
     var closingIndex by remember { mutableStateOf(-1) }
+    // Pages (search, channel, playlist...) stacked above the YouTube home screen.
+    val backStack = rememberSaveable(
+        saver = listSaver<SnapshotStateList<Route>, String>(
+            save = { stack -> stack.filterIndexed { index, _ -> index != closingIndex }.map(::encodeRoute) },
+            restore = { saved -> saved.mapNotNull(::decodeRoute).toMutableStateList() }
+        )
+    ) { mutableStateListOf<Route>() }
     var backProgress by remember { mutableStateOf(0f) }
     val nav = remember {
         fun push(route: Route) {
@@ -302,6 +313,10 @@ fun NexusApp() {
     }
 
     val activeService = playbackService
+    // A restored player screen with nothing to play (the whole app had been closed) goes home.
+    LaunchedEffect(activeService) {
+        if (activeService != null && activeService.playbackState.value.currentItem == null) currentScreen = AppScreen.HOME
+    }
     // The player state changes several times a second (position). The app shell only needs a few
     // of its fields, each derived on its own, so a position tick no longer recomposes the shell,
     // both home screens and every open page (it used to, about 2.5 times a second while playing).
@@ -436,8 +451,11 @@ fun NexusApp() {
             backProgress = 0f
             currentMode = target
             AppSettings.setLastApp(if (target == AppMode.YT_MUSIC) "music" else "youtube")
-            // The app you come back to opens its last track again, paused where you left it.
-            com.nexusstream.app.data.ModeMemory.load(memoryKey(target))?.let { last ->
+            // The app you come back to opens its last track again, paused where you left it. Not in
+            // safe mode, after repeated crashes at start: the saved queue may be what caused them.
+            val remembered = if (com.nexusstream.app.data.CrashReporter.safeMode) null
+                else com.nexusstream.app.data.ModeMemory.load(memoryKey(target))
+            remembered?.let { last ->
                 activeService?.playQueue(
                     last.queue, last.index, startInVideoMode = last.video,
                     resumeAtMs = last.positionMs, autoPlay = false
@@ -562,6 +580,7 @@ fun NexusApp() {
                 openPlayer = currentScreen != AppScreen.HOME,
                 onPlayerOpened = { currentScreen = AppScreen.HOME }
             )
+            PlaybackBrokenDialog(onUpdate = null)
         }
         return
     }
@@ -751,55 +770,10 @@ fun NexusApp() {
             }
         }
 
-        // Several videos in a row failed to start: say once that playback itself is broken
-        // (usually a YouTube change), and point to an update if one is out.
-        val playbackBroken by com.nexusstream.app.media.PlaybackHealth.broken.collectAsState()
-        if (playbackBroken) {
-            var newerTag by remember { mutableStateOf<String?>(null) }
-            var checked by remember { mutableStateOf(false) }
-            LaunchedEffect(Unit) {
-                val installed = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty()
-                newerTag = com.nexusstream.app.data.UpdateChecker.fetchLatest().getOrNull()
-                    ?.takeIf { com.nexusstream.app.data.UpdateChecker.isNewer(installed, it.tag) }?.tag
-                checked = true
-            }
-            AlertDialog(
-                onDismissRequest = { com.nexusstream.app.media.PlaybackHealth.dismiss() },
-                containerColor = OriginalColors.Sheet,
-                shape = RoundedCornerShape(28.dp),
-                title = { GlassWindowBlur(); Text("Videos aren't playing right now", color = OriginalColors.TextPrimary) },
-                text = {
-                    Text(
-                        when {
-                            !checked -> "Several videos in a row couldn't start. YouTube has probably changed something. Checking for an update…"
-                            newerTag != null -> "Several videos in a row couldn't start. YouTube has probably changed something, and version $newerTag is out. Updating usually fixes it."
-                            else -> "Several videos in a row couldn't start. YouTube has probably changed something. There's no update with a fix yet; lists and your library still work."
-                        },
-                        color = OriginalColors.TextSecondary
-                    )
-                },
-                confirmButton = {
-                    if (newerTag != null) {
-                        TextButton(onClick = {
-                            com.nexusstream.app.media.PlaybackHealth.dismiss()
-                            closePlayer()
-                            nav.open(Route.Settings)
-                        }) { Text("Update", color = OriginalColors.Accent) }
-                    } else {
-                        TextButton(onClick = { com.nexusstream.app.media.PlaybackHealth.dismiss() }) {
-                            Text("OK", color = OriginalColors.Accent)
-                        }
-                    }
-                },
-                dismissButton = if (newerTag != null) {
-                    {
-                        TextButton(onClick = { com.nexusstream.app.media.PlaybackHealth.dismiss() }) {
-                            Text("Not now", color = OriginalColors.TextSecondary)
-                        }
-                    }
-                } else null
-            )
-        }
+        PlaybackBrokenDialog(onUpdate = {
+            closePlayer()
+            nav.open(Route.Settings)
+        })
 
         if (showBreakDialog) {
             AlertDialog(
@@ -828,4 +802,55 @@ fun NexusApp() {
         }
     }
     }
+}
+
+/**
+ * Several videos in a row failed to start: says once that playback itself is broken (usually a
+ * YouTube change), and points to an update if one is out. [onUpdate] opens the page that installs
+ * it; null where there is no such page (TV).
+ */
+@Composable
+private fun PlaybackBrokenDialog(onUpdate: (() -> Unit)?) {
+    val context = LocalContext.current
+    val playbackBroken by com.nexusstream.app.media.PlaybackHealth.broken.collectAsState()
+    if (!playbackBroken) return
+    var newerTag by remember { mutableStateOf<String?>(null) }
+    var checked by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        val installed = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty()
+        newerTag = com.nexusstream.app.data.UpdateChecker.fetchLatest().getOrNull()
+            ?.takeIf { com.nexusstream.app.data.UpdateChecker.isNewer(installed, it.tag) }?.tag
+        checked = true
+    }
+    val dismiss = { com.nexusstream.app.media.PlaybackHealth.dismiss() }
+    val offerUpdate = newerTag != null && onUpdate != null
+    AlertDialog(
+        onDismissRequest = dismiss,
+        containerColor = OriginalColors.Sheet,
+        shape = RoundedCornerShape(28.dp),
+        title = { GlassWindowBlur(); Text("Videos aren't playing right now", color = OriginalColors.TextPrimary) },
+        text = {
+            Text(
+                when {
+                    !checked -> "Several videos in a row couldn't start. YouTube has probably changed something. Checking for an update…"
+                    newerTag != null -> "Several videos in a row couldn't start. YouTube has probably changed something, and version $newerTag is out. Updating usually fixes it."
+                    else -> "Several videos in a row couldn't start. YouTube has probably changed something. There's no update with a fix yet; lists and your library still work."
+                },
+                color = OriginalColors.TextSecondary
+            )
+        },
+        confirmButton = {
+            if (offerUpdate) {
+                TextButton(onClick = {
+                    dismiss()
+                    onUpdate?.invoke()
+                }) { Text("Update", color = OriginalColors.Accent) }
+            } else {
+                TextButton(onClick = dismiss) { Text("OK", color = OriginalColors.Accent) }
+            }
+        },
+        dismissButton = if (offerUpdate) {
+            { TextButton(onClick = dismiss) { Text("Not now", color = OriginalColors.TextSecondary) } }
+        } else null
+    )
 }

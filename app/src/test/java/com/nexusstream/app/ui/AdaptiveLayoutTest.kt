@@ -3,6 +3,7 @@ package com.nexusstream.app.ui
 import com.nexusstream.app.ui.components.SONG_CELL_MIN_DP
 import com.nexusstream.app.ui.components.VIDEO_CELL_MIN_DP
 import com.nexusstream.app.ui.components.gridColumnsFor
+import com.nexusstream.app.ui.components.isShortWide
 import com.nexusstream.app.ui.components.isTwoPane
 import com.nexusstream.app.ui.components.roundUpToRow
 import org.junit.Assert.assertEquals
@@ -34,6 +35,13 @@ class AdaptiveLayoutTest {
         assertFalse(isTwoPane(900, 1280, 900))  // big tablet upright
         assertFalse(isTwoPane(891, 411, 411))   // phone sideways: fullscreen video instead
         assertFalse(isTwoPane(640, 800, 640))   // half of a tablet in split screen
+    }
+
+    @Test fun aPhoneHeldSidewaysIsShortAndWide() {
+        assertTrue(isShortWide(800, 360))
+        assertTrue(isShortWide(891, 411))
+        assertFalse(isShortWide(360, 800))   // the same phone upright
+        assertFalse(isShortWide(1280, 800))  // tablet sideways
     }
 
     @Test fun shelvesStartOnAFreshRow() {

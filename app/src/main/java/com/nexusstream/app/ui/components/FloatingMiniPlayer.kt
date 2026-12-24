@@ -209,12 +209,11 @@ fun FloatingMiniPlayer(
 
                 // Resize grip, bottom left: drag outwards to make the window bigger, inwards to shrink it
                 // (the window stays pinned at its bottom-right corner).
+                // The touch area is larger than the grip that is drawn.
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
-                        .padding(start = 4.dp, bottom = 7.dp)
-                        .size(26.dp)
-                        .frostedGlass(CircleShape, strength = 1.6f)
+                        .size(40.dp)
                         .pointerInput(Unit) {
                             detectDragGestures { change, drag ->
                                 change.consume()
@@ -225,44 +224,63 @@ fun FloatingMiniPlayer(
                                 window.widthDp = clampWidth(window.widthDp + grow.toDp().value, maxW)
                             }
                         }
-                        .semantics { contentDescription = "Resize video window" },
-                    contentAlignment = Alignment.Center
+                        .semantics { contentDescription = "Resize video window" }
                 ) {
-                    Icon(
-                        Icons.Rounded.OpenInFull, null, tint = Color.White,
-                        modifier = Modifier.size(14.dp).graphicsLayer { rotationZ = 90f }
-                    )
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(start = 4.dp, bottom = 7.dp)
+                            .size(26.dp)
+                            .frostedGlass(CircleShape, strength = 1.6f),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Rounded.OpenInFull, null, tint = Color.White,
+                            modifier = Modifier.size(14.dp).graphicsLayer { rotationZ = 90f }
+                        )
+                    }
                 }
 
-                // Play / pause, top left.
+                // Play / pause, top left. A 48 dp touch area: a near miss must not open the video.
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopStart)
-                        .padding(4.dp)
-                        .size(30.dp)
-                        .frostedGlass(CircleShape, strength = 1.6f)
-                        .clickable { playbackService.togglePlayPause() },
-                    contentAlignment = Alignment.Center
+                        .size(48.dp)
+                        .clickable { playbackService.togglePlayPause() }
                 ) {
-                    Icon(
-                        imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = if (isPlaying) "Pause" else "Play",
-                        tint = Color.White,
-                        modifier = Modifier.size(20.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .padding(4.dp)
+                            .size(30.dp)
+                            .frostedGlass(CircleShape, strength = 1.6f),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = if (isPlaying) "Pause" else "Play",
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
 
                 // Close, top right.
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(4.dp)
-                        .size(30.dp)
-                        .frostedGlass(CircleShape, strength = 1.6f)
-                        .clickable(onClick = onClose),
-                    contentAlignment = Alignment.Center
+                        .size(48.dp)
+                        .clickable(onClick = onClose)
                 ) {
-                    Icon(Icons.Rounded.Close, "Close player", tint = Color.White, modifier = Modifier.size(18.dp))
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(4.dp)
+                            .size(30.dp)
+                            .frostedGlass(CircleShape, strength = 1.6f),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Rounded.Close, "Close player", tint = Color.White, modifier = Modifier.size(18.dp))
+                    }
                 }
 
                 // Progress line, read while drawing: a moving position only redraws these pixels.

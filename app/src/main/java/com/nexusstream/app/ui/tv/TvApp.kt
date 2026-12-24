@@ -2,6 +2,7 @@ package com.nexusstream.app.ui.tv
 
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.animation.core.animateFloatAsState
@@ -43,6 +44,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -50,6 +53,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -86,6 +91,7 @@ import com.nexusstream.app.model.MediaItemModel
 import com.nexusstream.app.model.PlaybackMode
 import com.nexusstream.app.ui.components.VideoSurface
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 
 /** True on Android TV / Google TV (a leanback device or a TV UI mode). */
 fun isTvDevice(context: Context): Boolean {
@@ -116,6 +122,57 @@ private enum class TvSection(val label: String, val icon: ImageVector) {
 /** One row of cards on a TV page. */
 private data class TvRow(val title: String, val items: List<MediaItemModel>)
 
+/** How long a page's rows are shown again before they are fetched anew. */
+private const val TV_PAGE_TTL_MS = 10 * 60_000L
+
+/** What one side-menu page has loaded, kept while the remote moves around the menu. */
+private class TvPage {
+    var rows by mutableStateOf<List<TvRow>?>(null)
+    /** Why the last load brought nothing; shown with a Try again button. */
+    var error by mutableStateOf<String?>(null)
+    /** Raised by Try again: the page's effect is keyed on it. */
+    var reload by mutableIntStateOf(0)
+    /** What [rows] were loaded for, or null while they need loading. */
+    var loadedFor: Any? = null
+    private var loadedAtMs = 0L
+
+    fun isFresh(key: Any) = loadedFor == key && SystemClock.elapsedRealtime() - loadedAtMs < TV_PAGE_TTL_MS
+
+    fun loaded(key: Any) {
+        loadedFor = key
+        loadedAtMs = SystemClock.elapsedRealtime()
+    }
+
+    /** Nothing arrived: keep what is already on screen, otherwise say so. */
+    fun failed(message: String, partial: List<TvRow> = emptyList()) {
+        if (rows.orEmpty().all { it.items.isEmpty() }) {
+            rows = partial
+            error = message
+        }
+    }
+
+    fun retry() {
+        rows = null
+        error = null
+        loadedFor = null
+        reload++
+    }
+}
+
+/** The search box, the last search and its results. */
+private class TvSearchState {
+    var text by mutableStateOf("")
+    var query by mutableStateOf<String?>(null)
+    val page = TvPage().apply { rows = emptyList() }
+}
+
+/** The card the remote was last on, so closing the player returns to it. */
+private class TvFocusMemory {
+    var card: FocusRequester? = null
+}
+
+private val LocalTvFocus = staticCompositionLocalOf { TvFocusMemory() }
+
 /**
  * The TV interface: a side menu (Home, Subscriptions, Search, Library, Music) and rows of large
  * cards, all driven by the remote's D-pad. Cards grow and get a white outline when focused, and
@@ -139,6 +196,29 @@ fun TvApp(
     val menuFocus = remember { TvSection.entries.map { FocusRequester() } }
     var menuHasFocus by remember { mutableStateOf(true) }
     LaunchedEffect(Unit) { runCatching { menuFocus[0].requestFocus() } }
+    // Held here, so moving along the side menu doesn't throw the pages away.
+    val home = remember { TvPage() }
+    val subscriptions = remember { TvPage() }
+    val search = remember { TvSearchState() }
+    val music = remember { TvPage() }
+    val focusMemory = remember { TvFocusMemory() }
+    var playerWasOpen by remember { mutableStateOf(false) }
+    // The player took the focus with it: put it back on the card that was played.
+    LaunchedEffect(playerOpen) {
+        if (playerOpen) {
+            playerWasOpen = true
+        } else if (playerWasOpen) {
+            playerWasOpen = false
+            withFrameNanos { }
+            val target = focusMemory.card ?: menuFocus[section.ordinal]
+            runCatching { target.requestFocus() }
+        }
+    }
+    // Try again removes its own button, so the focus goes to the menu entry of the page first.
+    val retry: (TvPage) -> Unit = { page ->
+        runCatching { menuFocus[section.ordinal].requestFocus() }
+        page.retry()
+    }
     // Back from the rows returns to the side menu (as on YouTube for TV); from the menu it leaves the app.
     BackHandler(enabled = !menuHasFocus && !playerOpen) {
         runCatching { menuFocus[section.ordinal].requestFocus() }
@@ -152,6 +232,7 @@ fun TvApp(
         playerOpen = true
     }
 
+    CompositionLocalProvider(LocalTvFocus provides focusMemory) {
     Box(modifier = Modifier.fillMaxSize().background(Tv.Background)) {
         Row(modifier = Modifier.fillMaxSize()) {
             // Side menu
@@ -183,11 +264,11 @@ fun TvApp(
                     .onFocusChanged { if (it.hasFocus) menuHasFocus = false }
             ) {
                 when (section) {
-                    TvSection.HOME -> TvHome(play)
-                    TvSection.SUBSCRIPTIONS -> TvSubscriptions(play)
-                    TvSection.SEARCH -> TvSearch(play)
+                    TvSection.HOME -> TvHome(home, play) { retry(home) }
+                    TvSection.SUBSCRIPTIONS -> TvSubscriptions(subscriptions, play) { retry(subscriptions) }
+                    TvSection.SEARCH -> TvSearch(search, play) { retry(search.page) }
                     TvSection.LIBRARY -> TvLibrary(play)
-                    TvSection.MUSIC -> TvMusic(play)
+                    TvSection.MUSIC -> TvMusic(music, play) { retry(music) }
                 }
             }
         }
@@ -197,6 +278,7 @@ fun TvApp(
                 playerOpen = false
             })
         }
+    }
     }
 }
 
@@ -237,11 +319,20 @@ private fun TvCard(item: MediaItemModel, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (focused) 1.08f else 1f, label = "tvCardScale")
     val square = item.contentType == MediaContentType.MUSIC_TRACK || item.isCollection
+    val focusMemory = LocalTvFocus.current
+    val requester = remember { FocusRequester() }
+    DisposableEffect(requester) {
+        onDispose { if (focusMemory.card === requester) focusMemory.card = null }
+    }
     Column(
         modifier = Modifier
             .width(if (square) 200.dp else 300.dp)
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .onFocusChanged { focused = it.isFocused }
+            .focusRequester(requester)
+            .onFocusChanged {
+                focused = it.isFocused
+                if (it.isFocused) focusMemory.card = requester
+            }
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick)
     ) {
         Box(
@@ -292,87 +383,149 @@ private fun TvRowView(row: TvRow, play: (MediaItemModel, List<MediaItemModel>) -
 
 /** A page of rows, with a spinner while nothing has loaded and a message when nothing could be. */
 @Composable
-private fun TvRows(rows: List<TvRow>?, emptyMessage: String, play: (MediaItemModel, List<MediaItemModel>) -> Unit, header: @Composable () -> Unit = {}) {
+private fun TvRows(
+    rows: List<TvRow>?,
+    emptyMessage: String,
+    play: (MediaItemModel, List<MediaItemModel>) -> Unit,
+    error: String? = null,
+    onRetry: () -> Unit = {},
+    header: @Composable () -> Unit = {}
+) {
     LazyColumn(contentPadding = PaddingValues(top = 36.dp, bottom = 48.dp), modifier = Modifier.fillMaxSize()) {
         item(key = "header") { header() }
-        when {
-            rows == null -> item(key = "loading") {
+        if (rows == null) {
+            item(key = "loading") {
                 Box(Modifier.fillMaxWidth().padding(64.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Tv.Text) }
             }
-            rows.all { it.items.isEmpty() } -> item(key = "empty") {
+            return@LazyColumn
+        }
+        if (error != null) {
+            item(key = "error") {
+                Column(modifier = Modifier.padding(horizontal = 48.dp, vertical = 24.dp)) {
+                    Text(error, color = Tv.Secondary, fontSize = 18.sp)
+                    Spacer(Modifier.height(16.dp))
+                    TvChip("Try again", onRetry)
+                }
+            }
+        } else if (rows.all { it.items.isEmpty() }) {
+            item(key = "empty") {
                 Text(emptyMessage, color = Tv.Secondary, fontSize = 18.sp, modifier = Modifier.padding(48.dp))
             }
-            else -> rows.filter { it.items.isNotEmpty() }.forEachIndexed { index, row ->
-                item(key = "row_${index}_${row.title}") { TvRowView(row, play) }
-            }
+        }
+        rows.filter { it.items.isNotEmpty() }.forEachIndexed { index, row ->
+            item(key = "row_${index}_${row.title}") { TvRowView(row, play) }
         }
     }
 }
 
 @Composable
-private fun TvHome(play: (MediaItemModel, List<MediaItemModel>) -> Unit) {
-    var rows by remember { mutableStateOf<List<TvRow>?>(null) }
-    LaunchedEffect(Unit) {
-        val history = LibraryRepository.watchHistory()
-        val continueWatching = history.filter { WatchPositions.fraction(it.id).let { f -> f > 0f && f < 1f } }.take(20)
-        val names = (LibraryRepository.subscriptions.value.map { it.name } + history.map { it.artistOrChannel })
+private fun TvHome(page: TvPage, play: (MediaItemModel, List<MediaItemModel>) -> Unit, onRetry: () -> Unit) {
+    val history by LibraryRepository.history.collectAsState()
+    val continueWatching = remember(history) {
+        LibraryRepository.watchHistory(history).filter { WatchPositions.fraction(it.id).let { f -> f > 0f && f < 1f } }.take(20)
+    }
+    LaunchedEffect(page.reload) {
+        if (page.isFresh(Unit)) return@LaunchedEffect
+        page.error = null
+        val names = (LibraryRepository.subscriptions.value.map { it.name } + LibraryRepository.watchHistory().map { it.artistOrChannel })
             .filter { it.isNotBlank() }.distinct().take(3)
-        val feed = YouTubeRepository.videoFeedPaged("All", names).getOrNull()?.items.orEmpty()
+        val feedResult = YouTubeRepository.videoFeedPaged("All", names)
+        ensureActive()
         val hidden = LibraryRepository.hidden.value
-        val recommended = feed.filter { it.id !in hidden.videoIds && it.artistOrChannel !in hidden.channels }
-        rows = listOf(TvRow("Continue watching", continueWatching), TvRow("Recommended", recommended.take(30)))
+        val recommended = feedResult.getOrNull()?.items.orEmpty()
+            .filter { it.id !in hidden.videoIds && it.artistOrChannel !in hidden.channels }
+        // The first time, the recommendations show while the live shelf is still on its way.
+        if (page.rows == null && recommended.isNotEmpty()) page.rows = listOf(TvRow("Recommended", recommended.take(30)))
         val live = YouTubeRepository.liveNow().getOrNull().orEmpty()
-        rows = listOf(
-            TvRow("Continue watching", continueWatching),
+        ensureActive()
+        val loaded = listOf(
             TvRow("Recommended", recommended.take(30)),
             TvRow("Live now", live.take(20)),
             TvRow("More to watch", recommended.drop(30))
         )
-    }
-    TvRows(rows, "Nothing to show right now. Check your connection.", play)
-}
-
-@Composable
-private fun TvSubscriptions(play: (MediaItemModel, List<MediaItemModel>) -> Unit) {
-    val subs by LibraryRepository.subscriptions.collectAsState()
-    var rows by remember { mutableStateOf<List<TvRow>?>(null) }
-    LaunchedEffect(subs) {
-        if (subs.isEmpty()) {
-            rows = emptyList()
-            return@LaunchedEffect
+        if (feedResult.isFailure) {
+            page.failed("Couldn't load recommendations. Check your connection.", loaded)
+        } else {
+            page.rows = loaded
+            if (recommended.isNotEmpty()) page.loaded(Unit)
         }
-        val feed = YouTubeRepository.subscriptionFeed(subs).getOrNull().orEmpty()
-        // Newest first, then a row per channel that posted recently.
-        val byChannel = feed.groupBy { it.artistOrChannel }.entries.take(8).map { (channel, videos) -> TvRow(channel, videos) }
-        rows = listOf(TvRow("Latest", feed.take(30))) + byChannel
-    }
-    TvRows(rows, "Subscribe to channels on the phone app or sign in to see their videos here.", play)
-}
-
-@Composable
-private fun TvSearch(play: (MediaItemModel, List<MediaItemModel>) -> Unit) {
-    var text by remember { mutableStateOf("") }
-    var query by remember { mutableStateOf<String?>(null) }
-    var rows by remember { mutableStateOf<List<TvRow>?>(emptyList()) }
-    LaunchedEffect(query) {
-        val q = query ?: return@LaunchedEffect
-        rows = null
-        val results = YouTubeRepository.search(q, SearchType.VIDEOS).getOrNull()?.items.orEmpty()
-            .mapNotNull { (it as? SearchResult.Video)?.item }
-        rows = listOf(TvRow("Results for \"$q\"", results.take(30)), TvRow("More results", results.drop(30)))
     }
     TvRows(
-        rows,
+        page.rows?.let { listOf(TvRow("Continue watching", continueWatching)) + it },
+        "Nothing to show right now.", play, page.error, onRetry
+    )
+}
+
+@Composable
+private fun TvSubscriptions(page: TvPage, play: (MediaItemModel, List<MediaItemModel>) -> Unit, onRetry: () -> Unit) {
+    val subs by LibraryRepository.subscriptions.collectAsState()
+    LaunchedEffect(subs, page.reload) {
+        page.error = null
+        if (subs.isEmpty()) {
+            page.rows = emptyList()
+            page.loadedFor = null
+            return@LaunchedEffect
+        }
+        if (page.isFresh(subs)) return@LaunchedEffect
+        if (page.rows?.isEmpty() == true) page.rows = null
+        val result = YouTubeRepository.subscriptionFeed(subs)
+        ensureActive()
+        val feed = result.getOrNull()
+        if (feed == null) {
+            page.failed("Couldn't load your subscriptions. Check your connection.")
+            return@LaunchedEffect
+        }
+        // Newest first, then a row per channel that posted recently.
+        val byChannel = feed.groupBy { it.artistOrChannel }.entries.take(8).map { (channel, videos) -> TvRow(channel, videos) }
+        page.rows = listOf(TvRow("Latest", feed.take(30))) + byChannel
+        if (feed.isNotEmpty()) page.loaded(subs)
+    }
+    TvRows(
+        page.rows,
+        if (subs.isEmpty()) "Subscribe to channels on the phone app or sign in to see their videos here."
+        else "Nothing new from your channels yet.",
+        play, page.error, onRetry
+    )
+}
+
+@Composable
+private fun TvSearch(state: TvSearchState, play: (MediaItemModel, List<MediaItemModel>) -> Unit, onRetry: () -> Unit) {
+    val page = state.page
+    val query = state.query
+    LaunchedEffect(query, page.reload) {
+        val q = query ?: return@LaunchedEffect
+        // Coming back to this page keeps the results.
+        if (page.loadedFor == q) return@LaunchedEffect
+        page.rows = null
+        page.error = null
+        val result = YouTubeRepository.search(q, SearchType.VIDEOS)
+        ensureActive()
+        if (result.isFailure) {
+            page.rows = emptyList()
+            page.error = "Couldn't search. Check your connection."
+            return@LaunchedEffect
+        }
+        val results = result.getOrNull()?.items.orEmpty().mapNotNull { (it as? SearchResult.Video)?.item }
+        page.rows = listOf(TvRow("Results for \"$q\"", results.take(30)), TvRow("More results", results.drop(30)))
+        page.loaded(q)
+    }
+    // Searching the same words again runs the search again if it failed.
+    val submit: (String) -> Unit = { words ->
+        state.query = words
+        if (page.error != null) page.retry()
+    }
+    TvRows(
+        page.rows,
         if (query == null) "Type what you want to watch, then press Search on the keyboard." else "No results.",
-        play,
+        play, page.error, onRetry,
         header = {
             OutlinedTextField(
-                value = text,
-                onValueChange = { text = it },
+                value = state.text,
+                onValueChange = { state.text = it },
                 singleLine = true,
                 label = { Text("Search YouTube") },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { text.trim().takeIf { it.isNotEmpty() }?.let { query = it; LibraryRepository.addSearch(it) } }),
+                keyboardActions = KeyboardActions(onSearch = { state.text.trim().takeIf { it.isNotEmpty() }?.let { submit(it); LibraryRepository.addSearch(it) } }),
                 textStyle = androidx.compose.ui.text.TextStyle(color = Tv.Text, fontSize = 20.sp),
                 modifier = Modifier.padding(start = 48.dp, end = 48.dp, bottom = 28.dp).fillMaxWidth(0.7f)
             )
@@ -380,7 +533,7 @@ private fun TvSearch(play: (MediaItemModel, List<MediaItemModel>) -> Unit) {
             if (query == null && history.isNotEmpty()) {
                 LazyRow(contentPadding = PaddingValues(horizontal = 48.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(bottom = 28.dp)) {
                     items(history.take(12), key = { "sh_$it" }) { recent ->
-                        TvChip(recent) { text = recent; query = recent }
+                        TvChip(recent) { state.text = recent; submit(recent) }
                     }
                 }
             }
@@ -423,15 +576,28 @@ private fun TvLibrary(play: (MediaItemModel, List<MediaItemModel>) -> Unit) {
 }
 
 @Composable
-private fun TvMusic(play: (MediaItemModel, List<MediaItemModel>) -> Unit) {
-    var rows by remember { mutableStateOf<List<TvRow>?>(null) }
-    LaunchedEffect(Unit) {
-        val listenAgain = LibraryRepository.history.value.filter { it.contentType == MediaContentType.MUSIC_TRACK }.distinctBy { it.id }.take(20)
-        val shelves = YouTubeRepository.musicShelves("").getOrNull().orEmpty()
-        rows = listOf(TvRow("Listen again", listenAgain)) +
-            shelves.map { shelf -> TvRow(shelf.title, shelf.items.filter { !it.isCollection }) }
+private fun TvMusic(page: TvPage, play: (MediaItemModel, List<MediaItemModel>) -> Unit, onRetry: () -> Unit) {
+    val history by LibraryRepository.history.collectAsState()
+    val listenAgain = remember(history) {
+        history.filter { it.contentType == MediaContentType.MUSIC_TRACK }.distinctBy { it.id }.take(20)
     }
-    TvRows(rows, "Couldn't load music right now.", play)
+    LaunchedEffect(page.reload) {
+        if (page.isFresh(Unit)) return@LaunchedEffect
+        page.error = null
+        val result = YouTubeRepository.musicShelves("")
+        ensureActive()
+        val shelves = result.getOrNull()
+        if (shelves == null) {
+            page.failed("Couldn't load music. Check your connection.")
+            return@LaunchedEffect
+        }
+        page.rows = shelves.map { shelf -> TvRow(shelf.title, shelf.items.filter { !it.isCollection }) }
+        if (shelves.isNotEmpty()) page.loaded(Unit)
+    }
+    TvRows(
+        page.rows?.let { listOf(TvRow("Listen again", listenAgain)) + it },
+        "No music to show right now.", play, page.error, onRetry
+    )
 }
 
 /**
