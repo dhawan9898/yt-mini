@@ -132,6 +132,17 @@ object WatchPositions {
         return { putBack(videoId, entry) }
     }
 
+    /** [forget] for many videos at once, saved in one write (clearing the watch history). */
+    @Synchronized
+    fun forgetAll(videoIds: Collection<String>) {
+        val all = all()
+        val known = videoIds.filter { all.optJSONObject(it)?.has(FORGOTTEN) == false }
+        if (known.isEmpty()) return
+        val now = System.currentTimeMillis()
+        known.forEach { all.put(it, JSONObject().put(FORGOTTEN, (fraction(it) * 100).toInt()).put("t", now)) }
+        store(all)
+    }
+
     @Synchronized
     private fun putBack(videoId: String, entry: JSONObject) {
         // Started again since: that place is the newer one.

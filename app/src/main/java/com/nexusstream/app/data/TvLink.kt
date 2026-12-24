@@ -88,8 +88,14 @@ object TvLink {
         form["ofs"] = ofs.toString()
         form["req0__sc"] = command
         args.forEach { (k, v) -> form["req0_$k"] = v }
-        val ok = runCatching { post(bindUrl(withSession = true), form) }.isSuccess
-        if (!ok) {
+        val failure = runCatching { post(bindUrl(withSession = true), form) }.exceptionOrNull()
+        if (failure != null) {
+            if (!shouldRebind(failure)) {
+                // The TV may have got it already (a timeout): sending again skipped two videos.
+                // The next command starts a fresh session.
+                sid = null
+                throw failure
+            }
             // The session expired (TVs drop idle remotes): bind again once and retry.
             connect()
             form["ofs"] = ofs.toString()
@@ -97,6 +103,9 @@ object TvLink {
         }
         ofs++
     }
+
+    /** Only an answer that refuses the session is worth binding again and resending. */
+    internal fun shouldRebind(failure: Throwable): Boolean = failure !is java.io.IOException
 
     private fun connect() {
         val s = screen ?: error("No TV linked. Use Link with TV code in Settings.")

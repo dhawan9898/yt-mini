@@ -45,9 +45,17 @@ internal object YouTubeApiFallback {
     private const val AVATARS_MAX = 2_000
 
     /** Loads the pictures saved by an earlier run (once). */
+    @Synchronized // a second caller waits for the file instead of buying the pictures again
     private fun loadAvatars() {
         if (avatarsLoaded) return
-        avatarsLoaded = true
+        try {
+            readSavedAvatars()
+        } finally {
+            avatarsLoaded = true
+        }
+    }
+
+    private fun readSavedAvatars() {
         if (!YouTubeDataApi.isPersistent) return
         val text = DiskCache.read(AVATARS_KEY, YouTubeDataApi.CHANNEL_CACHE_TTL_MS) ?: return
         val now = System.currentTimeMillis()

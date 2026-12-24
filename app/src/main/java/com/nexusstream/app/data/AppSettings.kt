@@ -177,8 +177,11 @@ object AppSettings {
     }
 
     fun setRestrictedMode(enabled: Boolean) {
+        val changed = _restrictedMode.value != enabled
         _restrictedMode.value = enabled
         prefs?.edit()?.putBoolean("restricted_mode", enabled)?.apply()
+        // Lists loaded without it must not stay on screen.
+        if (changed) YouTubeRepository.clearFeedCaches()
     }
 
     /**

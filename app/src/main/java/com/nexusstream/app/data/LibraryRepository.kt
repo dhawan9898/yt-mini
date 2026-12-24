@@ -43,9 +43,16 @@ data class Playlist(
  */
 object LibraryRepository {
     private const val PREFS = "nexus_library"
+    /**
+     * Blobs (watch places, unfinished downloads...) are saved every few seconds while playing. In the
+     * library's own file each save rewrote the whole library, and Android makes the main thread wait
+     * for that when the app stops.
+     */
+    private const val BLOB_PREFS = "nexus_blobs"
     private const val MAX_HISTORY = 300
 
     private var prefs: android.content.SharedPreferences? = null
+    private var blobPrefs: android.content.SharedPreferences? = null
 
     private val _saved = MutableStateFlow<List<MediaItemModel>>(emptyList())
     val saved: StateFlow<List<MediaItemModel>> = _saved.asStateFlow()
@@ -226,7 +233,8 @@ object LibraryRepository {
 
     private fun subscriptionsFromJson(json: String?): List<ChannelSub> = runCatching {
         val arr = JSONArray(json ?: "[]")
-        (0 until arr.length()).map { arr.getJSONObject(it) }.map {
+        (0 until arr.length()).mapNotNull { index -> runCatching {
+            val it = arr.getJSONObject(index)
             ChannelSub(
                 name = it.getString("name"),
                 avatarUrl = it.optString("avatar"),
@@ -236,7 +244,7 @@ object LibraryRepository {
                     .getOrDefault(NotifyLevel.PERSONALIZED),
                 lastNotifiedMs = it.optLong("notified")
             )
-        }
+        }.getOrNull() }
     }.getOrDefault(emptyList())
 
     private fun persistSubscriptions() {
@@ -629,9 +637,10 @@ object LibraryRepository {
 
     private fun readPlaylists(json: String?): List<Playlist> = runCatching {
         val arr = JSONArray(json ?: "[]")
-        (0 until arr.length()).map { arr.getJSONObject(it) }.map { o ->
+        (0 until arr.length()).mapNotNull { index -> runCatching {
+            val o = arr.getJSONObject(index)
             Playlist(o.getString("id"), o.getString("name"), read(o.getJSONArray("items").toString()), o.optString("remote"), o.optString("privacy"))
-        }
+        }.getOrNull() }
     }.getOrDefault(emptyList())
 
     // ---- clips ----
@@ -674,11 +683,12 @@ object LibraryRepository {
 
     internal fun clipsFromJson(json: String?): List<Clip> = runCatching {
         val arr = JSONArray(json ?: "[]")
-        (0 until arr.length()).mapNotNull { i ->
+        (0 until arr.length()).mapNotNull { i -> runCatching {
             val o = arr.getJSONObject(i)
-            val item = read(JSONArray().put(o.getJSONObject("item")).toString()).firstOrNull() ?: return@mapNotNull null
-            Clip(o.getString("id"), item, o.optLong("start"), o.optLong("end"), o.optString("title"), o.optLong("at"))
-        }
+            read(JSONArray().put(o.getJSONObject("item")).toString()).firstOrNull()?.let { item ->
+                Clip(o.getString("id"), item, o.optLong("start"), o.optLong("end"), o.optString("title"), o.optLong("at"))
+            }
+        }.getOrNull() }
     }.getOrDefault(emptyList())
 
     private fun persistClips() {
@@ -848,7 +858,10 @@ object LibraryRepository {
 
     /** Clears YouTube's watch history and leaves YT Music plays alone. */
     fun clearWatchHistory() {
-        setHistoryRemoved(historyRemoved + watchHistory().map { it.id })
+        val cleared = watchHistory().map { it.id }
+        WatchPositions.forgetAll(cleared)
+        WatchedVideos.removeAll(cleared)
+        setHistoryRemoved(historyRemoved + cleared)
         setHistoryCleared(GoogleAccount.isSignedIn())
         _history.value = _history.value.filter { it.contentType == MediaContentType.MUSIC_TRACK }
         persist("history", _history.value)
@@ -863,24 +876,44 @@ object LibraryRepository {
         val fresh = subs.filter { it.name !in existing }.distinctBy { it.name }
             .map { if (it.lastSeenMs == 0L) it.copy(lastSeenMs = now) else it }
         if (fresh.isEmpty()) return 0
+        accountEdits.incrementAndGet() // a sync already running must not write over the import
         _subscriptions.value = _subscriptions.value + fresh
         persistSubscriptions()
         return fresh.size
     }
 
-    /** Adds imported watch history behind the existing entries; returns how many were new. */
+    /** Adds imported watch history behind the existing entries; returns how many of them were kept. */
     fun importHistory(items: List<MediaItemModel>): Int {
         val existing = _history.value.map { it.id }.toSet()
         val fresh = items.filter { it.id !in existing }.distinctBy { it.id }
         if (fresh.isEmpty()) return 0
+        accountEdits.incrementAndGet()
         _history.value = (_history.value + fresh).take(MAX_HISTORY)
         persist("history", _history.value)
-        return fresh.size
+        val freshIds = fresh.map { it.id }.toSet()
+        val added = _history.value.filter { it.id in freshIds }
+        keepThroughSync(added)
+        return added.size
+    }
+
+    /**
+     * History brought in from a file is on this phone only, like videos played here: without the mark
+     * the next account sync replaced it with the account's list.
+     */
+    private fun keepThroughSync(items: List<MediaItemModel>) {
+        val ids = items.filter { it.contentType != MediaContentType.MUSIC_TRACK }.map { it.id }.toSet()
+        if (ids.isEmpty()) return
+        playedHere.update { it + ids }
+        persistStrings("played_here", playedHere.value.toList())
+        if (ids.any { it in historyRemoved }) setHistoryRemoved(historyRemoved - ids)
     }
 
     /** Resets all in-memory state; used by unit tests (nothing is persisted without [init]). */
     internal fun resetForTest() {
         prefs = null
+        blobPrefs = null
+        restoredPlaylists = emptySet()
+        playedHere.value = emptySet()
         historyRemoved = emptySet()
         historyCleared = false
         _saved.value = emptyList()
@@ -933,34 +966,46 @@ object LibraryRepository {
         .put("settings", AppSettings.exportJson())
         .toString()
 
-    /** Replaces the library with a backup made by [exportBackup]. Returns false if it is not one. */
+    /**
+     * Replaces the library with a backup made by [exportBackup]. Returns false if it is not one, or
+     * was made by a newer version. A list the file doesn't have is left as it is, and a damaged
+     * entry is skipped without taking its list with it.
+     */
     fun importBackup(json: String): Boolean {
         val root = runCatching { JSONObject(json) }.getOrNull() ?: return false
-        if (root.optString("app") != "NexusStream") return false
+        if (root.optString("app") != "NexusStream" || root.optInt("format", 1) > 1) return false
 
-        _saved.value = read(root.optJSONArray("saved")?.toString())
-        persist("saved", _saved.value)
-        _liked.value = read(root.optJSONArray("liked")?.toString())
-        persist("liked", _liked.value)
-        _history.value = read(root.optJSONArray("history")?.toString())
-        persist("history", _history.value)
-        _disliked.value = readStrings(root.optJSONArray("disliked")?.toString()).toSet()
-        persistStrings("disliked", _disliked.value.toList())
-        _playlists.value = readPlaylists(root.optJSONArray("playlists")?.toString())
-        persistPlaylists()
-        // Backups made before these were included leave the current ones alone.
+        // A sync already running must not write the old lists back over the restored ones.
+        accountEdits.incrementAndGet()
+        fun items(key: String): List<MediaItemModel>? = root.optJSONArray(key)?.let { read(it.toString()) }
+        fun strings(key: String): List<String>? = root.optJSONArray(key)?.let { readStrings(it.toString()) }
+
+        items("saved")?.let { _saved.value = it; persist("saved", it) }
+        items("liked")?.let { _liked.value = it; persist("liked", it) }
+        items("history")?.let {
+            _history.value = it
+            persist("history", it)
+            keepThroughSync(it)
+        }
+        strings("disliked")?.let { _disliked.value = it.toSet(); persistStrings("disliked", it) }
+        root.optJSONArray("playlists")?.let {
+            _playlists.value = readPlaylists(it.toString())
+            persistPlaylists()
+            setRestoredPlaylists(_playlists.value.filter { p -> p.remoteId.isNotEmpty() }.map { p -> p.id }.toSet())
+        }
         root.optJSONArray("clips")?.let { _clips.value = clipsFromJson(it.toString()); persistClips() }
-        root.optJSONArray("speedDial")?.let {
-            _speedDial.value = read(it.toString()).take(SPEED_DIAL_SIZE)
+        items("speedDial")?.let {
+            _speedDial.value = it.take(SPEED_DIAL_SIZE)
             persist("speed_dial", _speedDial.value)
         }
-        _subscriptions.value = subscriptionsFromJson(root.optJSONArray("subscriptions")?.toString())
-        persistSubscriptions()
-        _searchHistory.value = readStrings(root.optJSONArray("searchHistory")?.toString())
-        persistStrings("search_history", _searchHistory.value)
+        root.optJSONArray("subscriptions")?.let {
+            _subscriptions.value = subscriptionsFromJson(it.toString())
+            persistSubscriptions()
+        }
+        strings("searchHistory")?.let { _searchHistory.value = it; persistStrings("search_history", it) }
         _hidden.value = Hidden(
-            videoIds = readStrings(root.optJSONArray("hiddenVideos")?.toString()).toSet(),
-            channels = readStrings(root.optJSONArray("hiddenChannels")?.toString()).toSet()
+            videoIds = strings("hiddenVideos")?.toSet() ?: _hidden.value.videoIds,
+            channels = strings("hiddenChannels")?.toSet() ?: _hidden.value.channels
         )
         persistStrings("hidden_videos", _hidden.value.videoIds.toList())
         persistStrings("hidden_channels", _hidden.value.channels.toList())
@@ -968,20 +1013,55 @@ object LibraryRepository {
         return true
     }
 
+    /**
+     * Account playlists that came from a backup and haven't been compared with the account yet. One
+     * that was deleted there since would vanish again at the next sync.
+     */
+    @Volatile private var restoredPlaylists: Set<String> = emptySet()
+
+    private fun setRestoredPlaylists(ids: Set<String>) {
+        restoredPlaylists = ids
+        persistStrings("restored_playlists", ids.toList())
+    }
+
+    /** Restored playlists the account no longer has become playlists of this device (and are uploaded again). */
+    internal fun detachMissing(playlists: List<Playlist>, restored: Set<String>, onAccount: Set<String>): List<Playlist> =
+        playlists.map {
+            if (it.id !in restored || it.remoteId.isEmpty() || it.remoteId in onAccount) it
+            else it.copy(
+                // "yt:" ids leave with the account at sign-out; this one is the reader's own again.
+                id = if (it.id.startsWith("yt:")) java.util.UUID.randomUUID().toString() else it.id,
+                remoteId = "",
+                privacy = ""
+            )
+        }
+
     // ---- small key/value store for other repositories (e.g. unfinished downloads) ----
     /** Whether saved data can be read yet. Before that, "nothing saved" only means "not known". */
     internal val canRead: Boolean get() = prefs != null
 
-    fun loadBlob(key: String): String? = prefs?.getString("blob_$key", null)
+    fun loadBlob(key: String): String? {
+        val own = blobPrefs
+        // Blobs saved by earlier versions are still in the library's file until written again.
+        return if (own != null && own.contains("blob_$key")) own.getString("blob_$key", null)
+        else prefs?.getString("blob_$key", null)
+    }
 
     fun saveBlob(key: String, value: String) {
-        prefs?.edit()?.putString("blob_$key", value)?.apply()
+        (blobPrefs ?: prefs)?.edit()?.putString("blob_$key", value)?.apply()
+    }
+
+    /** For tests: the two preference files. */
+    internal fun useStoresForTest(library: android.content.SharedPreferences, blobs: android.content.SharedPreferences) {
+        prefs = library
+        blobPrefs = blobs
     }
 
     @Synchronized // a worker and the activity can start together: the second waits for the loaded lists
     fun init(context: Context) {
         if (prefs != null) return
         val p = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        blobPrefs = context.applicationContext.getSharedPreferences(BLOB_PREFS, Context.MODE_PRIVATE)
         prefs = p
         _saved.value = read(p.getString("saved", null))
         _history.value = read(p.getString("history", null))
@@ -991,6 +1071,7 @@ object LibraryRepository {
         _liked.value = read(p.getString("liked", null))
         _disliked.value = readStrings(p.getString("disliked", null)).toSet()
         _playlists.value = readPlaylists(p.getString("playlists", null))
+        restoredPlaylists = readStrings(p.getString("restored_playlists", null)).toSet()
         _clips.value = clipsFromJson(p.getString("clips", null))
         _speedDial.value = read(p.getString("speed_dial", null))
         historyCleared = p.getBoolean("history_cleared", false)
@@ -1104,20 +1185,26 @@ object LibraryRepository {
 
         // YouTube's Liked videos (LL) holds every like; the songs among them are YT Music's
         // Liked music (LM). Tag those as music so each app shows only its own.
-        val likedMusic = runCatching { AccountApi.playlistEntries(AccountApi.LIKED_MUSIC) }.getOrDefault(emptyList())
-        val musicIds = likedMusic.map { it.item.id }.toSet()
-        val allLiked = keepLocal(AccountApi.playlistEntries(AccountApi.LIKED)) +
-            likedMusic.map { localById[it.item.id] ?: it.item }
+        // A list YouTube didn't hand over in full only adds to what is here: replacing with a part
+        // of it removed likes and videos from the phone.
+        val likedMusic = runCatching { AccountApi.playlistContents(AccountApi.LIKED_MUSIC) }.getOrNull()
+        val musicEntries = likedMusic?.entries.orEmpty()
+        val musicIds = musicEntries.map { it.item.id }.toSet()
+        val likedVideos = AccountApi.playlistContents(AccountApi.LIKED)
+        val allLiked = keepLocal(likedVideos.entries) + musicEntries.map { localById[it.item.id] ?: it.item }
         if (settled()) {
-            _liked.value = allLiked.distinctBy { it.id }.map {
+            val unread = _liked.value.filter {
+                !likedVideos.complete || (likedMusic?.complete != true && it.contentType == MediaContentType.MUSIC_TRACK)
+            }
+            _liked.value = (allLiked + unread).distinctBy { it.id }.map {
                 if (it.id in musicIds) it.copy(contentType = MediaContentType.MUSIC_TRACK) else it
             }
             persist("liked", _liked.value)
             _disliked.value = _disliked.value - _liked.value.map { it.id }.toSet()
         }
-        val watchLater = keepLocal(AccountApi.playlistEntries(AccountApi.WATCH_LATER))
+        val watchLater = AccountApi.playlistContents(AccountApi.WATCH_LATER)
         if (settled()) {
-            _saved.value = watchLater
+            _saved.value = keepUnread(keepLocal(watchLater.entries), _saved.value, watchLater.complete)
             persist("saved", _saved.value)
         }
 
@@ -1125,11 +1212,19 @@ object LibraryRepository {
             // Watch later is always listed: nothing at all means YouTube didn't answer properly.
             .also { check(it.isNotEmpty()) { "YouTube didn't return the playlists" } }
             .filter { it.id != AccountApi.WATCH_LATER && it.id != AccountApi.LIKED }
+        if (restoredPlaylists.isNotEmpty() && settled()) {
+            val onAccount = remote.map { it.id }.toSet()
+            _playlists.update { detachMissing(it, restoredPlaylists, onAccount) }
+            persistPlaylists()
+            setRestoredPlaylists(emptySet())
+        }
         val byRemote = _playlists.value.filter { it.remoteId.isNotEmpty() }.associateBy { it.remoteId }
         val pulled = remote.map { r ->
             // One playlist that can't be read keeps what is here; it must not stop the whole sync.
-            val items = runCatching { keepLocal(AccountApi.playlistEntries(r.id)) }
-                .getOrElse { byRemote[r.id]?.items ?: emptyList() }
+            val items = runCatching {
+                val contents = AccountApi.playlistContents(r.id)
+                keepUnread(keepLocal(contents.entries), byRemote[r.id]?.items.orEmpty(), contents.complete)
+            }.getOrElse { byRemote[r.id]?.items ?: emptyList() }
             byRemote[r.id]?.copy(name = r.title, items = items, privacy = r.privacy) ?: Playlist("yt:${r.id}", r.title, items, r.id, r.privacy)
         }
         // Playlists that only live on this device go up to the account.
@@ -1173,6 +1268,13 @@ object LibraryRepository {
             }
         }
         return settled()
+    }
+
+    /** [fetched] as it is when the whole list was read; otherwise with what is only here kept behind it. */
+    internal fun keepUnread(fetched: List<MediaItemModel>, local: List<MediaItemModel>, complete: Boolean): List<MediaItemModel> {
+        if (complete) return fetched
+        val ids = fetched.map { it.id }.toSet()
+        return fetched + local.filter { it.id !in ids }
     }
 
     /**
@@ -1289,7 +1391,8 @@ object LibraryRepository {
         if (json.isNullOrEmpty()) return emptyList()
         return runCatching {
             val arr = JSONArray(json)
-            (0 until arr.length()).map { arr.getJSONObject(it) }.map { o ->
+            (0 until arr.length()).mapNotNull { index -> runCatching {
+                val o = arr.getJSONObject(index)
                 MediaItemModel(
                     id = o.getString("id"),
                     title = o.getString("title"),
@@ -1312,7 +1415,7 @@ object LibraryRepository {
                     albumName = o.optString("albumName"),
                     videoId = o.optString("vid")
                 )
-            }
+            }.getOrNull() }
         }.getOrDefault(emptyList())
     }
 }

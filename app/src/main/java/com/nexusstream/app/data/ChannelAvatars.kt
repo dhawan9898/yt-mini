@@ -19,8 +19,20 @@ object ChannelAvatars {
     private val _known = MutableStateFlow<Map<String, String>>(emptyMap())
     val known: StateFlow<Map<String, String>> = _known.asStateFlow()
 
-    /** Channels being looked up, or looked up without success (not asked again this session). */
-    private val asked: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    /** When each channel was last asked for. One still unknown a while later (offline then?) is asked again. */
+    private val asked = ConcurrentHashMap<String, Long>()
+    private const val ASK_AGAIN_MS = 5 * 60_000L
+
+    internal fun shouldAsk(key: String, now: Long): Boolean {
+        var due = false
+        asked.compute(key) { _, at ->
+            if (at == null || now - at >= ASK_AGAIN_MS) {
+                due = true
+                now
+            } else at
+        }
+        return due
+    }
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(3) + SafeCoroutines.handler("ChannelAvatars"))
@@ -87,7 +99,7 @@ object ChannelAvatars {
      */
     fun request(channelUrl: String) {
         val k = key(channelUrl) ?: return
-        if (_known.value.containsKey(k) || !asked.add(k)) return
+        if (_known.value.containsKey(k) || !shouldAsk(k, System.currentTimeMillis())) return
         pending += channelUrl
         if (flushScheduled.compareAndSet(false, true)) {
             scope.launch {

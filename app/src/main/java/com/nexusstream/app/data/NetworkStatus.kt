@@ -18,8 +18,6 @@ object NetworkStatus {
     val online: StateFlow<Boolean> = _online.asStateFlow()
 
     @Volatile private var registered = false
-    private val validated = java.util.concurrent.ConcurrentHashMap.newKeySet<Network>()
-
     fun init(context: Context) {
         if (registered) return
         synchronized(this) {
@@ -29,13 +27,13 @@ object NetworkStatus {
                 _online.value = cm.activeNetwork?.let { cm.getNetworkCapabilities(it) }?.let(::hasInternet) ?: false
                 cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
                     override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
-                        if (hasInternet(caps)) validated += network else validated -= network
-                        _online.value = validated.isNotEmpty()
+                        // The callback follows the default network only: what it says now is the answer
+                        // (the one it replaced is never reported as lost).
+                        _online.value = hasInternet(caps)
                     }
 
                     override fun onLost(network: Network) {
-                        validated -= network
-                        _online.value = validated.isNotEmpty()
+                        _online.value = false
                     }
                 })
                 registered = true
