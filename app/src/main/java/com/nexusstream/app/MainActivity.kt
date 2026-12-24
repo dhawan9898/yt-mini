@@ -70,8 +70,10 @@ class MainActivity : FragmentActivity() {
         // Android 12+: the system itself moves the playing video into PiP on the home gesture,
         // which is more reliable (and smoother) than reacting to onUserLeaveHint.
         PipController.onEligibilityChanged = { eligible -> runOnUiThread { updatePipParams(eligible) } }
-        // Only the first launch: a recreated activity must not replay an old link.
-        if (savedInstanceState == null) handleLaunchIntent(intent)
+        // Only a fresh launch: a recreated activity, or one reopened from recents, must not replay an old link.
+        if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
+            handleLaunchIntent(intent)
+        }
 
         setContent {
             // Links in descriptions and comments open through this. Compose's own handler throws when

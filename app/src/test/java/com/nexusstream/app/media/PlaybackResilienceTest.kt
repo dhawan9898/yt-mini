@@ -66,6 +66,33 @@ class PlaybackResilienceTest {
     }
 
     @Test
+    fun autoplayDoesNotGoBackToWhatWasJustWatched() {
+        val related = listOf(item("b"), item("c"), item("d"))
+        val onC = PlaybackState(queue = listOf(item("c")), autoplayNext = true)
+        assertEquals("d", upcomingItem(onC, related, music = false, played = setOf("a", "b", "c"))?.id)
+        assertNull(nextAutoplay(related, onC.queue, setOf("b", "d")))
+    }
+
+    @Test
+    fun aSongDoesNotFadeIntoTheNextWhenTheSleepTimerStopsAfterIt() {
+        val playing = PlaybackState(queue = queue)
+        assertTrue(fadesIntoNext(playing))
+        assertFalse(fadesIntoNext(playing.copy(sleepAfterTrack = true)))
+        assertFalse(fadesIntoNext(playing.copy(repeatMode = StreamRepeatMode.ONE)))
+        assertFalse(fadesIntoNext(playing.copy(queueIndex = 1, autoplayNext = false)))
+    }
+
+    @Test
+    fun swipingTheAppAwayKeepsPlaybackThatIsRunningOrLoading() {
+        assertTrue(keepsPlayingWithoutTask(playWhenReady = true, ended = false, hasMedia = true, loading = false))
+        // Between two tracks nothing is in the player yet.
+        assertTrue(keepsPlayingWithoutTask(playWhenReady = true, ended = false, hasMedia = false, loading = true))
+        assertFalse(keepsPlayingWithoutTask(playWhenReady = false, ended = false, hasMedia = true, loading = true))
+        assertFalse(keepsPlayingWithoutTask(playWhenReady = true, ended = true, hasMedia = true, loading = false))
+        assertFalse(keepsPlayingWithoutTask(playWhenReady = true, ended = false, hasMedia = false, loading = false))
+    }
+
+    @Test
     fun aSongInVideoModeUsesItsMusicVideo() {
         val song = item("song", videoId = "clip")
         assertEquals("https://www.youtube.com/watch?v=clip", streamSourceOf(song, PlaybackMode.VIDEO))

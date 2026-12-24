@@ -37,11 +37,16 @@ internal class AutoLibrary(
     private val parentOf = ConcurrentHashMap<String, List<MediaItemModel>>()
     private val searchResults = ConcurrentHashMap<String, List<MediaItemModel>>()
 
+    /** History, likes and playlists are only listed for the system, the car, the watch and this app. */
+    private fun refused(browser: MediaSession.ControllerInfo): Boolean =
+        !mayBrowse(browser.packageName, browser.isTrusted, service.packageName)
+
     override fun onGetLibraryRoot(
         session: MediaLibrarySession,
         browser: MediaSession.ControllerInfo,
         params: MediaLibraryService.LibraryParams?
     ): ListenableFuture<LibraryResult<MediaItem>> {
+        if (refused(browser)) return Futures.immediateFuture(LibraryResult.ofError(androidx.media3.session.SessionError.ERROR_PERMISSION_DENIED))
         // Android's media controls ask for the "recent" root to offer resuming after a restart.
         if (params?.isRecent == true) {
             LibraryRepository.init(service)
@@ -89,6 +94,7 @@ internal class AutoLibrary(
         browser: MediaSession.ControllerInfo,
         mediaId: String
     ): ListenableFuture<LibraryResult<MediaItem>> {
+        if (refused(browser)) return Futures.immediateFuture(LibraryResult.ofError(androidx.media3.session.SessionError.ERROR_PERMISSION_DENIED))
         val item = known[mediaId]?.let(::playable) ?: folders().firstOrNull { it.mediaId == mediaId }
         return Futures.immediateFuture(item?.let { LibraryResult.ofItem(it, null) } ?: LibraryResult.ofError(androidx.media3.session.SessionError.ERROR_BAD_VALUE))
     }
@@ -101,6 +107,7 @@ internal class AutoLibrary(
         pageSize: Int,
         params: MediaLibraryService.LibraryParams?
     ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+        if (refused(browser)) return Futures.immediateFuture(LibraryResult.ofError(androidx.media3.session.SessionError.ERROR_PERMISSION_DENIED))
         LibraryRepository.init(service)
         val children: List<MediaItem> = when {
             parentId == ROOT -> folders()
@@ -120,6 +127,7 @@ internal class AutoLibrary(
         query: String,
         params: MediaLibraryService.LibraryParams?
     ): ListenableFuture<LibraryResult<Void>> {
+        if (refused(browser)) return Futures.immediateFuture(LibraryResult.ofError(androidx.media3.session.SessionError.ERROR_PERMISSION_DENIED))
         scope.launch {
             val results = YouTubeRepository.searchSongs(query).getOrDefault(emptyList())
             searchResults[query] = results
@@ -136,6 +144,7 @@ internal class AutoLibrary(
         pageSize: Int,
         params: MediaLibraryService.LibraryParams?
     ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+        if (refused(browser)) return Futures.immediateFuture(LibraryResult.ofError(androidx.media3.session.SessionError.ERROR_PERMISSION_DENIED))
         val all = serve(searchResults[query].orEmpty())
         return Futures.immediateFuture(LibraryResult.ofItemList(pageOf(all, page, pageSize), params))
     }
@@ -353,6 +362,28 @@ internal class AutoLibrary(
         .build()
 
     companion object {
+        /**
+         * The system's media controls, Android Auto and Automotive, Assistant and Wear. Android
+         * already vouches for most of them (trusted); the names cover phones where it doesn't.
+         */
+        private val BROWSERS = setOf(
+            "android",
+            "com.android.systemui",
+            "com.android.bluetooth",
+            "com.google.android.projection.gearhead",
+            "com.android.car.media",
+            "com.android.car.carlauncher",
+            "com.google.android.carassistant",
+            "com.google.android.googlequicksearchbox",
+            "com.google.android.apps.googleassistant",
+            "com.google.android.wearable.app",
+            "com.google.android.wearable.app.cn"
+        )
+
+        /** Whether an app may list the library: any installed app can connect to the service. */
+        internal fun mayBrowse(packageName: String, trusted: Boolean, ownPackage: String): Boolean =
+            trusted || packageName == ownPackage || packageName in BROWSERS
+
         /** Start and end of a page in a list of [size]; Long math, as other apps may ask for huge pages. */
         internal fun pageRange(size: Int, page: Int, pageSize: Int): Pair<Int, Int> {
             val from = (page.coerceAtLeast(0).toLong() * pageSize.coerceAtLeast(0)).coerceAtMost(size.toLong())
