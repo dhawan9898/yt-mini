@@ -54,6 +54,19 @@ object WatchedVideos {
         LibraryRepository.saveBlob(KEY, updated.toString())
     }
 
+    /** Forgets that these were watched (clearing the watch history). */
+    @Synchronized
+    fun removeAll(videoIds: Collection<String>) {
+        val known = load()
+        val gone = videoIds.filter { it in known }
+        if (gone.isEmpty()) return
+        val updated = all()
+        gone.forEach { updated.remove(it) }
+        cache = updated
+        _ids.value = updated.keys().asSequence().toSet()
+        LibraryRepository.saveBlob(KEY, updated.toString())
+    }
+
     @Synchronized
     fun clear() {
         cache = JSONObject()

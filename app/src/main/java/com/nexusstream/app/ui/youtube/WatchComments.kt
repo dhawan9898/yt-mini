@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.draw.drawBehind
 import com.nexusstream.app.ui.theme.ThemeState
 import androidx.compose.foundation.lazy.itemsIndexed
+import kotlinx.coroutines.CoroutineScope
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.annotation.OptIn
@@ -216,6 +217,11 @@ internal fun CommentsList(page: CommentsPage, sort: CommentsApi.Sort, onSort: (C
     // comments re-sorted by like count.
     var mostLiked by remember { mutableStateOf(false) }
     val shown = remember(items, mostLiked) { if (mostLiked) items.sortedByDescending { it.likes } else items }
+    // What the reader did (likes, opened replies, half-typed text) is held here, not in the rows:
+    // a row scrolled out of sight is thrown away, and its coroutines with it.
+    val keys = remember(shown) { commentKeys(shown) }
+    val rows = remember(page) { HashMap<String, CommentRowState>() }
+    val composer = remember(page.createParams) { ComposerState() }
 
     LazyColumn(state = listState, contentPadding = PaddingValues(bottom = 24.dp)) {
         item(key = "sort") {
@@ -238,7 +244,7 @@ internal fun CommentsList(page: CommentsPage, sort: CommentsApi.Sort, onSort: (C
         val createParams = page.createParams
         if (createParams != null) {
             item(key = "compose") {
-                CommentComposer(avatarUrl = profile?.avatarUrl.orEmpty(), placeholder = "Add a comment...") { text, done ->
+                CommentComposer(composer, avatarUrl = profile?.avatarUrl.orEmpty(), placeholder = "Add a comment...") { text, done ->
                     scope.launch {
                         val result = withContext(Dispatchers.IO) { runCatching { CommentsApi.post(createParams, text) } }
                         done(result.isSuccess)
@@ -257,7 +263,9 @@ internal fun CommentsList(page: CommentsPage, sort: CommentsApi.Sort, onSort: (C
                 }
             }
         }
-        items(shown) { comment -> CommentRow(comment) }
+        itemsIndexed(shown, key = { index, _ -> keys[index] }) { index, comment ->
+            CommentRow(comment, rows.getOrPut(keys[index]) { CommentRowState(comment) }, scope)
+        }
         if (loadingMore) {
             item(key = "loading_more") {
                 Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
@@ -274,9 +282,9 @@ internal fun CommentsList(page: CommentsPage, sort: CommentsApi.Sort, onSort: (C
  * was sent: only then is the field emptied, so a comment that failed is still there to send again.
  */
 @Composable
-internal fun CommentComposer(avatarUrl: String, placeholder: String, onSend: (String, done: (Boolean) -> Unit) -> Unit) {
-    var text by remember { mutableStateOf("") }
-    var sending by remember { mutableStateOf(false) }
+internal fun CommentComposer(state: ComposerState, avatarUrl: String, placeholder: String, onSend: (String, done: (Boolean) -> Unit) -> Unit) {
+    var text by state::text
+    var sending by state::sending
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -375,13 +383,40 @@ internal fun CommentAvatar(comment: CommentModel, size: androidx.compose.ui.unit
     }
 }
 
+/** Text typed into a comment box, and whether it is being sent. */
+internal class ComposerState {
+    var text by mutableStateOf("")
+    var sending by mutableStateOf(false)
+}
+
+/** What the reader did with one comment. */
+internal class CommentRowState(comment: CommentModel) {
+    var liked by mutableStateOf(comment.isLiked)
+    var replies by mutableStateOf<List<CommentModel>?>(null)
+    var loadingReplies by mutableStateOf(false)
+    var replying by mutableStateOf(false)
+    val composer = ComposerState()
+    val replyRows = HashMap<String, CommentRowState>()
+}
+
+/** A list key per comment that stays the same when comments are added above, and never repeats. */
+internal fun commentKeys(comments: List<CommentModel>): List<String> {
+    val seen = HashMap<String, Int>()
+    return comments.map { c ->
+        val base = c.id.ifEmpty { "${c.author}|${c.text}" }
+        val before = seen.getOrDefault(base, 0)
+        seen[base] = before + 1
+        if (before == 0) "comment_$base" else "comment_${base}_$before"
+    }
+}
+
+/** [scope] belongs to the list, so a like or a reply load finishes even if its row scrolls away. */
 @Composable
-internal fun CommentRow(comment: CommentModel, isReply: Boolean = false) {
-    var replies by remember(comment) { mutableStateOf<List<CommentModel>?>(null) }
-    var loadingReplies by remember(comment) { mutableStateOf(false) }
-    var liked by remember(comment) { mutableStateOf(comment.isLiked) }
-    var replying by remember(comment) { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
+internal fun CommentRow(comment: CommentModel, state: CommentRowState, scope: CoroutineScope, isReply: Boolean = false) {
+    var replies by state::replies
+    var loadingReplies by state::loadingReplies
+    var liked by state::liked
+    var replying by state::replying
     val context = LocalContext.current
     val profile by GoogleAccount.userProfile.collectAsState()
     val likes = comment.likes + (if (liked && !comment.isLiked) 1 else 0) - (if (!liked && comment.isLiked) 1 else 0)
@@ -469,7 +504,7 @@ internal fun CommentRow(comment: CommentModel, isReply: Boolean = false) {
         val replyParams = comment.replyParams
         if (replying && replyParams != null) {
             Box(Modifier.padding(start = 32.dp)) {
-                CommentComposer(avatarUrl = profile?.avatarUrl.orEmpty(), placeholder = "Add a reply...") { text, done ->
+                CommentComposer(state.composer, avatarUrl = profile?.avatarUrl.orEmpty(), placeholder = "Add a reply...") { text, done ->
                     scope.launch {
                         withContext(Dispatchers.IO) { runCatching { CommentsApi.reply(replyParams, text) } }
                             .also { done(it.isSuccess) }
@@ -486,6 +521,13 @@ internal fun CommentRow(comment: CommentModel, isReply: Boolean = false) {
                 }
             }
         }
-        replies?.forEach { reply -> CommentRow(reply, isReply = true) }
+        replies?.let { list ->
+            val replyKeys = commentKeys(list)
+            list.forEachIndexed { index, reply ->
+                androidx.compose.runtime.key(replyKeys[index]) {
+                    CommentRow(reply, state.replyRows.getOrPut(replyKeys[index]) { CommentRowState(reply) }, scope, isReply = true)
+                }
+            }
+        }
     }
 }

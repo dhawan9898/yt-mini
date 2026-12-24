@@ -32,6 +32,9 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nexusstream.app.ui.theme.liquidGlassSurface
@@ -93,9 +96,12 @@ fun PlayPauseMorphButton(
                     )
                 }
             )
+            // The icon is drawn on a canvas: screen readers need the name spelled out.
+            .semantics { contentDescription = if (isPlaying) "Pause" else "Play" }
             .clickable(
                 interactionSource = interaction,
-                indication = null
+                indication = null,
+                role = Role.Button
             ) {
                 onClick()
             },

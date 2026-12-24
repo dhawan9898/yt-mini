@@ -384,13 +384,27 @@ fun MultiviewScreen(
         val streams = remember(route) { route.items.distinctBy { it.id }.take(MULTIVIEW_MAX) }
         val isCovered by androidx.compose.runtime.rememberUpdatedState(covered)
         LaunchedEffect(covered) { if (!covered) service.closePlayback() }
-        // Guests of each other: no audio focus, so starting one tile never pauses another.
+        // Guests of each other: no audio focus at the start, so starting one tile never pauses another.
+        // Only the audible tile takes it (below), so calls and other apps are respected.
         val players = remember(streams) { streams.map { service.createShortsPlayer(handleAudioFocus = false) } }
         DisposableEffect(players) { onDispose { players.forEach { runCatching { it.release() } } } }
         var audible by remember { mutableIntStateOf(0) }
         val errors = remember { androidx.compose.runtime.mutableStateMapOf<Int, String>() }
+        // Tapping a failed tile fetches its stream again.
+        val attempts = remember { androidx.compose.runtime.mutableStateMapOf<Int, Int>() }
+        DisposableEffect(players) {
+            val listeners = players.mapIndexed { index, player ->
+                object : androidx.media3.common.Player.Listener {
+                    override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                        errors[index] = "This stream stopped"
+                    }
+                }.also { player.addListener(it) }
+            }
+            onDispose { players.forEachIndexed { i, p -> runCatching { p.removeListener(listeners[i]) } } }
+        }
         streams.forEachIndexed { index, stream ->
-            LaunchedEffect(stream.id) {
+            LaunchedEffect(stream.id, attempts[index]) {
+                errors.remove(index)
                 val resolved = YouTubeRepository.resolveStream(stream.sourceUrl.ifBlank { stream.watchUrl }).getOrElse {
                     errors[index] = com.nexusstream.app.ui.components.FriendlyError.message(it)
                     return@LaunchedEffect
@@ -408,7 +422,14 @@ fun MultiviewScreen(
             }
         }
         LaunchedEffect(covered, players) { players.forEach { it.playWhenReady = !covered } }
-        LaunchedEffect(audible, players) { players.forEachIndexed { i, p -> p.volume = if (i == audible) 1f else 0f } }
+        LaunchedEffect(audible, players) {
+            // Let go of audio focus on the silent tiles before the audible one asks for it.
+            players.forEachIndexed { i, p ->
+                p.volume = if (i == audible) 1f else 0f
+                if (i != audible) p.setAudioAttributes(p.audioAttributes, false)
+            }
+            players.getOrNull(audible)?.let { it.setAudioAttributes(it.audioAttributes, true) }
+        }
         // The screen stays on while watching; leaving the app pauses every tile.
         val view = androidx.compose.ui.platform.LocalView.current
         DisposableEffect(view) {
@@ -442,12 +463,17 @@ fun MultiviewScreen(
                                 .padding(2.dp)
                                 .clip(RoundedCornerShape(8.dp))
                                 .border(if (selected) 2.dp else 0.dp, if (selected) OriginalColors.Red else Color.Transparent, RoundedCornerShape(8.dp))
-                                .clickable { audible = index }
+                                .clickable {
+                                    audible = index
+                                    if (errors[index] != null) attempts[index] = (attempts[index] ?: 0) + 1
+                                    // A call or another app may have paused it.
+                                    else players[index].playWhenReady = true
+                                }
                                 .semantics { contentDescription = "${stream.title}${if (selected) ", playing sound" else ", tap to hear"}" }
                         ) {
                             VideoSurface(player = players[index], fill = false, exclusive = false, modifier = Modifier.fillMaxSize())
                             errors[index]?.let { message ->
-                                Text(message, color = Color.White, fontSize = 12.sp, modifier = Modifier.align(Alignment.Center).padding(8.dp))
+                                Text("$message\nTap to try again", color = Color.White, fontSize = 12.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.align(Alignment.Center).padding(8.dp))
                             }
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,

@@ -2,7 +2,16 @@ package com.nexusstream.app.ui.youtube
 
 import androidx.compose.material.icons.outlined.NotificationsNone
 import com.nexusstream.app.ui.theme.GlassIconButton as IconButton
+import android.content.Context
+import android.content.Intent
+import android.provider.Settings
 import android.widget.Toast
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
+import androidx.core.app.NotificationManagerCompat
+import com.nexusstream.app.notifications.NotificationHelper
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -154,9 +163,11 @@ private fun AccountNotificationsList(onSelectVideo: (MediaItemModel, List<MediaI
     var items by remember { mutableStateOf<List<AccountApi.AccountNotification>>(emptyList()) }
     var next by remember { mutableStateOf<String?>(null) }
     var loadingMore by remember { mutableStateOf(false) }
+    var moreFailed by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     LaunchedEffect(reload) {
+        moreFailed = false
         state = FeedState.Loading
         state = withContext(Dispatchers.IO) { runCatching { AccountApi.notifications() } }.toFeedState()
         (state as? FeedState.Data)?.value?.let { items = it.items.distinctBy { n -> "${n.id}_${n.videoId}" }; next = it.continuation }
@@ -167,17 +178,19 @@ private fun AccountNotificationsList(onSelectVideo: (MediaItemModel, List<MediaI
         is FeedState.Data -> if (items.isEmpty()) {
             OriginalEmptyState("No notifications", "Your YouTube notifications will appear here.", icon = Icons.Outlined.NotificationsNone)
         } else {
-            OnReachEnd(listState) {
-                val token = next ?: return@OnReachEnd
-                if (loadingMore) return@OnReachEnd
+            fun loadMore() {
+                val token = next ?: return
+                if (loadingMore) return
                 loadingMore = true
+                moreFailed = false
                 scope.launch {
                     withContext(Dispatchers.IO) { runCatching { AccountApi.notifications(token) } }
                         .onSuccess { page -> items = (items + page.items).distinctBy { "${it.id}_${it.videoId}" }; next = page.continuation?.takeIf { it != token } }
-                        .onFailure { next = null }
+                        .onFailure { moreFailed = true } // the token stays, for Retry
                     loadingMore = false
                 }
             }
+            OnReachEnd(listState) { if (!moreFailed) loadMore() }
             LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
                 items(items, key = { "yt_${it.id}_${it.videoId}" }) { n ->
                     Row(
@@ -214,6 +227,17 @@ private fun AccountNotificationsList(onSelectVideo: (MediaItemModel, List<MediaI
                         }
                     }
                 }
+                if (moreFailed) {
+                    item(key = "more_retry") {
+                        Text(
+                            "Couldn't load more. Tap to retry",
+                            fontSize = 14.sp,
+                            color = NewDotBlue,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth().clickable { loadMore() }.padding(16.dp)
+                        )
+                    }
+                }
             }
         }
     }
@@ -240,12 +264,30 @@ fun NotificationSettingsScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
     val breakMinutes by LibraryRepository.breakMinutes.collectAsState()
     val bedtime by LibraryRepository.bedtimeMinute.collectAsState()
 
+    // Read again when the window gets the focus back, as after a visit to the system settings.
+    val focused = LocalWindowInfo.current.isWindowFocused
+    val blocked = remember(focused) { uploadNotificationsBlocked(context) }
+
     PageScaffold(title = "Notification settings", onBack = nav.back, miniPlayer = miniPlayer) {
         LazyColumn(modifier = Modifier.fillMaxSize()) {
+            if (blocked && enabled) {
+                item(key = "blocked") {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { openNotificationSettings(context) }
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                    ) {
+                        Text("Notifications are blocked for yt-mini", fontSize = 15.sp, color = OriginalColors.Danger)
+                        Text("Tap to allow them in Android's settings.", fontSize = 12.sp, color = OriginalColors.TextSecondary)
+                    }
+                }
+            }
             item(key = "enabled") {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .toggleable(value = enabled, role = Role.Switch) { LibraryRepository.setNotificationsEnabled(it) }
                         .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -257,7 +299,7 @@ fun NotificationSettingsScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
                             color = OriginalColors.TextSecondary
                         )
                     }
-                    com.nexusstream.app.ui.theme.AppSwitch(checked = enabled, onCheckedChange = { LibraryRepository.setNotificationsEnabled(it) })
+                    com.nexusstream.app.ui.theme.AppSwitch(checked = enabled, onCheckedChange = null)
                 }
             }
             item(key = "check_now") {
@@ -363,6 +405,21 @@ fun NotificationSettingsScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
                 Spacer(modifier = Modifier.height(24.dp))
             }
         }
+    }
+}
+
+/** The system blocks upload alerts: for the whole app, or just this channel. */
+private fun uploadNotificationsBlocked(context: Context): Boolean {
+    val manager = NotificationManagerCompat.from(context)
+    return !manager.areNotificationsEnabled() ||
+        manager.getNotificationChannelCompat(NotificationHelper.CHANNEL_UPLOADS)?.importance == NotificationManagerCompat.IMPORTANCE_NONE
+}
+
+private fun openNotificationSettings(context: Context) {
+    runCatching {
+        context.startActivity(
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+        )
     }
 }
 

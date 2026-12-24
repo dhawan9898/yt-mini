@@ -40,8 +40,14 @@ object LiveChat {
     fun poll(continuation: String, replay: Boolean, offsetMs: Long): Page {
         val body = JSONObject().put("continuation", continuation)
         if (replay) body.put("currentPlayerState", JSONObject().put("playerOffsetMs", offsetMs.toString()))
-        return parse(InnerTube.web(if (replay) "live_chat/get_live_chat_replay" else "live_chat/get_live_chat", body))
+        val answer = InnerTube.web(if (replay) "live_chat/get_live_chat_replay" else "live_chat/get_live_chat", body)
+        // A live chat with no next step is over (or the token ran out): say so instead of waiting for ever.
+        if (!replay) check(isChat(answer)) { "The chat has ended" }
+        return parse(answer)
     }
+
+    internal fun isChat(root: JSONObject): Boolean =
+        root.optJSONObject("continuationContents")?.has("liveChatContinuation") == true
 
     internal fun parse(root: JSONObject): Page {
         val chat = root.optJSONObject("continuationContents")?.optJSONObject("liveChatContinuation") ?: return Page(emptyList(), null, 5000)

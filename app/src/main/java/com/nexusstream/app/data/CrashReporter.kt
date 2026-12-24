@@ -92,7 +92,22 @@ object CrashReporter {
 
     /** Safe mode: drop everything cached (snapshots, API answers, pictures). Library and settings stay. */
     private fun clearCaches(context: Context) {
-        runCatching { context.cacheDir.listFiles()?.forEach { it.deleteRecursively() } }
+        // Runs before anything else on the main thread, and the image cache can be large: the files
+        // are only moved aside here, and deleted in the background.
+        runCatching {
+            val trash = moveAside(context.cacheDir) ?: return
+            Thread({ runCatching { trash.deleteRecursively() } }, "cache-trash").apply { isDaemon = true }.start()
+        }
+    }
+
+    /** Moves everything in [dir] into a new folder inside it, or null when it is empty. For tests too. */
+    internal fun moveAside(dir: File): File? {
+        val children = dir.listFiles()?.toList().orEmpty()
+        if (children.isEmpty()) return null
+        val trash = File(dir, "trash-${System.nanoTime()}")
+        if (!trash.mkdir()) return null
+        children.forEach { child -> if (!child.renameTo(File(trash, child.name))) child.deleteRecursively() }
+        return trash
     }
 
     fun lastReport(context: Context): String? =

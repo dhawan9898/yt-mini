@@ -92,6 +92,13 @@ internal class PlaybackNotifications(
             .build()
     }
 
+    /** Nothing is loaded any more: the widget must not keep showing the last song. */
+    fun clearWidget() {
+        widgetArtKey = null
+        widgetArt = null
+        com.nexusstream.app.widget.NowPlayingWidget.update(context, null, "", false, null)
+    }
+
     /** Keeps the home-screen widget in step with the notification; loads a small artwork once per item. */
     fun updateWidget(item: MediaItemModel, isPlaying: Boolean) {
         com.nexusstream.app.widget.NowPlayingWidget.update(context, item.title, item.artistOrChannel, isPlaying, widgetArt.takeIf { widgetArtKey == item.id })

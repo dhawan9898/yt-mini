@@ -58,6 +58,12 @@ fun roundUpToRow(index: Int, columns: Int): Int =
 fun isTwoPane(widthDp: Int, heightDp: Int, smallestWidthDp: Int): Boolean =
     widthDp >= TWO_PANE_MIN_WIDTH_DP && widthDp > heightDp && smallestWidthDp >= TABLET_MIN_WIDTH_DP
 
+/** Windows lower than this (dp) can't stack art, controls and tabs, as a phone held sideways can't. */
+const val SHORT_HEIGHT_DP = 480
+
+/** True for a low window that is wider than it is tall. */
+fun isShortWide(widthDp: Int, heightDp: Int): Boolean = widthDp > heightDp && heightDp < SHORT_HEIGHT_DP
+
 /** The current window's width in dp. */
 @Composable
 fun windowWidthDp(): Int = LocalConfiguration.current.screenWidthDp

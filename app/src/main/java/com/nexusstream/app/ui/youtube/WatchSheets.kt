@@ -205,8 +205,12 @@ internal fun TranscriptSheet(
     val data = (lines as? FeedState.Data)?.value.orEmpty()
     // The highlighted line changes every few seconds; the position every 400 ms.
     val current by remember(data) { derivedStateOf { data.indexOfLast { it.startMs <= positionState.value.positionMs } } }
+    val followed = remember(data) { intArrayOf(-1) }
     LaunchedEffect(current) {
-        if (current > 2 && !listState.isScrollInProgress) listState.animateScrollToItem(current - 2)
+        val previous = followed[0]
+        followed[0] = current
+        val follow = followTranscript(previous, listState.layoutInfo.visibleItemsInfo.map { it.index })
+        if (follow && current > 2 && !listState.isScrollInProgress) listState.animateScrollToItem(current - 2)
     }
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = OriginalColors.Sheet, contentColor = OriginalColors.TextPrimary, modifier = Modifier.floatingSheet(), shape = FloatingSheetShape, contentWindowInsets = { FloatingSheetInsets }) {
         com.nexusstream.app.ui.theme.GlassWindowBlur()
@@ -257,14 +261,35 @@ internal fun TranscriptSheet(
 /** Live chat (or its replay, kept in step with the video), polled while the sheet is open. */
 @kotlin.OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun LiveChatSheet(start: com.nexusstream.app.data.LiveChat.Start, positionMs: () -> Long, onDismiss: () -> Unit) {
+internal fun LiveChatSheet(
+    start: com.nexusstream.app.data.LiveChat.Start,
+    position: kotlinx.coroutines.flow.StateFlow<com.nexusstream.app.media.PlaybackPosition>,
+    onDismiss: () -> Unit
+) {
+    val positionState = position.collectAsState()
     var messages by remember(start) { mutableStateOf<List<com.nexusstream.app.data.LiveChat.Message>>(emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     LaunchedEffect(start) {
         var token: String? = start.continuation
-        while (token != null) {
-            val result = withContext(Dispatchers.IO) { runCatching { com.nexusstream.app.data.LiveChat.poll(token.orEmpty(), start.replay, positionMs()) } }
+        var lastPosition = -1L
+        while (true) {
+            // Read here, on the main thread: the player must not be asked from the network thread.
+            val at = position.value.positionMs
+            if (start.replay) {
+                if (chatReplaySeeked(lastPosition, at)) {
+                    messages = emptyList()
+                    token = start.continuation
+                }
+                lastPosition = at
+                // The replay runs with the video: don't fetch far past what is being watched.
+                if (token == null || chatReplayAhead(messages.lastOrNull()?.offsetMs, at)) {
+                    kotlinx.coroutines.delay(1000)
+                    continue
+                }
+            }
+            val ask = token ?: break
+            val result = withContext(Dispatchers.IO) { runCatching { com.nexusstream.app.data.LiveChat.poll(ask, start.replay, at) } }
             val page = result.getOrNull()
             if (page == null) {
                 error = result.exceptionOrNull()?.let { com.nexusstream.app.ui.components.FriendlyError.orFallback(it, "Couldn't load the chat") } ?: "Couldn't load the chat"
@@ -272,14 +297,20 @@ internal fun LiveChatSheet(start: com.nexusstream.app.data.LiveChat.Start, posit
                 continue
             }
             error = null
-            if (page.messages.isNotEmpty()) messages = (messages + page.messages).distinctBy { it.id.ifEmpty { it.author + it.text + it.offsetMs } }.takeLast(300)
+            if (page.messages.isNotEmpty()) {
+                val all = (messages + page.messages).distinctBy { it.id.ifEmpty { it.author + it.text + it.offsetMs } }
+                messages = if (start.replay) trimChatReplay(all, position.value.positionMs) { it.offsetMs } else all.takeLast(CHAT_KEPT)
+            }
             token = page.continuation
+            if (token == null && !start.replay) error = "The chat has ended"
             kotlinx.coroutines.delay(page.pollAfterMs)
         }
     }
     // Replays show only what has been said up to the current position.
-    val shown = if (start.replay) messages.filter { it.offsetMs <= positionMs() } else messages
-    LaunchedEffect(shown.size) { if (shown.isNotEmpty()) listState.animateScrollToItem(shown.size - 1) }
+    val shown by remember(start) {
+        derivedStateOf { if (start.replay) messages.filter { it.offsetMs <= positionState.value.positionMs } else messages }
+    }
+    LaunchedEffect(shown.lastOrNull()?.id, shown.size) { if (shown.isNotEmpty()) listState.animateScrollToItem(shown.size - 1) }
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = OriginalColors.Sheet, contentColor = OriginalColors.TextPrimary, modifier = Modifier.floatingSheet(), shape = FloatingSheetShape, contentWindowInsets = { FloatingSheetInsets }) {
         com.nexusstream.app.ui.theme.GlassWindowBlur()
         Column(modifier = Modifier.fillMaxHeight(0.75f)) {
@@ -329,3 +360,24 @@ internal fun LiveChatSheet(start: com.nexusstream.app.data.LiveChat.Start, posit
         }
     }
 }
+
+private const val CHAT_KEPT = 300
+private const val CHAT_AHEAD_MS = 30_000L
+
+/** Whether the video jumped since the last look, so a chat replay has to start again from there. */
+internal fun chatReplaySeeked(lastMs: Long, nowMs: Long): Boolean =
+    lastMs >= 0 && (nowMs < lastMs - 5_000 || nowMs > lastMs + CHAT_AHEAD_MS)
+
+/** Whether enough of the replay is already loaded past the position. */
+internal fun chatReplayAhead(newestOffsetMs: Long?, positionMs: Long): Boolean =
+    newestOffsetMs != null && newestOffsetMs > positionMs + CHAT_AHEAD_MS
+
+/** Drops old messages only: those still to be reached by the video are all kept. */
+internal fun <T> trimChatReplay(messages: List<T>, positionMs: Long, offsetMs: (T) -> Long): List<T> {
+    val (said, ahead) = messages.partition { offsetMs(it) <= positionMs }
+    return said.takeLast(CHAT_KEPT) + ahead
+}
+
+/** The transcript follows the video until the reader scrolls the current line out of sight. */
+internal fun followTranscript(previousLine: Int, visibleLines: List<Int>): Boolean =
+    previousLine < 0 || previousLine in visibleLines

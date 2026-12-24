@@ -44,6 +44,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.clickable
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -243,7 +244,7 @@ internal fun InlinePreviewLayer(item: MediaItemModel, modifier: Modifier = Modif
                 .size(32.dp)
                 .clip(CircleShape)
                 .background(Color.Black.copy(alpha = 0.55f))
-                .pointerInput(Unit) { detectTapGestures { InlinePreview.toggleMute() } },
+                .clickable(role = androidx.compose.ui.semantics.Role.Button) { InlinePreview.toggleMute() },
             contentAlignment = Alignment.Center
         ) {
             Icon(

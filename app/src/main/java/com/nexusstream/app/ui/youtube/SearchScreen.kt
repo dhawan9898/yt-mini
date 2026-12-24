@@ -118,6 +118,8 @@ fun SearchScreen(
     var cursor by remember { mutableStateOf<Paged<SearchResult>?>(null) }
     var loadingMore by remember { mutableStateOf(false) }
     var reloadKey by remember { mutableStateOf(0) }
+    /** The search whose results [results] holds. */
+    var loadedKey by remember { mutableStateOf<List<Any>?>(null) }
 
     val history by LibraryRepository.searchHistory.collectAsState()
     val hidden by LibraryRepository.hidden.collectAsState()
@@ -180,6 +182,11 @@ fun SearchScreen(
     // Results for the submitted query and type.
     LaunchedEffect(submitted, type, reloadKey, filters) {
         val q = submitted ?: return@LaunchedEffect
+        val key = listOf(q, type, reloadKey, filters)
+        // Back from editing the query without changing it: the results on screen stay, offline too.
+        if (key == loadedKey && results is FeedState.Data) return@LaunchedEffect
+        // A different search opens at its top, not where the last one was left.
+        if (loadedKey != null && key != loadedKey) scope.launch { listState.scrollToItem(0) }
         results = FeedState.Loading
         cursor = null
         // YouTube's own filters when any are set (videos), otherwise the regular typed search.
@@ -188,6 +195,7 @@ fun SearchScreen(
             onSuccess = {
                 cursor = it
                 results = FeedState.Data(it.items)
+                loadedKey = key
             },
             onFailure = { results = FeedState.Error(com.nexusstream.app.ui.components.FriendlyError.message(it)) }
         )

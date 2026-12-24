@@ -145,6 +145,7 @@ internal fun MusicPageList(
     val extra = remember(targetId, targetParams) { mutableStateListOf<YTMusicApi.Section>() }
     var continuation by remember(targetId, targetParams) { mutableStateOf<String?>(null) }
     var loadingMore by remember { mutableStateOf(false) }
+    var moreFailed by remember(targetId, targetParams) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(targetId, targetParams, retry, reloadKey) {
@@ -154,6 +155,7 @@ internal fun MusicPageList(
         result.onSuccess { page ->
             extra.clear()
             continuation = page.continuation
+            moreFailed = false
             if (chip == null || baseChips.isEmpty()) baseChips = page.chips
         }
         state = result.toFeedState()
@@ -171,18 +173,20 @@ internal fun MusicPageList(
             val songs = remember(sections) {
                 sections.filter { it.isSongList }.flatMap { sec -> sec.cards.mapNotNull { it.track } }.distinctBy { it.id }
             }
-            OnReachEnd(listState) {
-                val token = continuation ?: return@OnReachEnd
-                if (loadingMore) return@OnReachEnd
+            fun loadMore() {
+                val token = continuation ?: return
+                if (loadingMore) return
                 loadingMore = true
+                moreFailed = false
                 scope.launch {
                     YouTubeRepository.musicPageMore(token).onSuccess { more ->
                         extra += more.sections
                         continuation = more.continuation?.takeIf { it != token }
-                    }.onFailure { continuation = null }
+                    }.onFailure { moreFailed = true } // the token stays, for Retry
                     loadingMore = false
                 }
             }
+            OnReachEnd(listState) { if (!moreFailed) loadMore() }
             LazyColumn(
                 state = listState,
                 contentPadding = LocalChromePadding.current.plus(bottom = 16.dp),
@@ -213,8 +217,18 @@ internal fun MusicPageList(
                 )
                 if (continuation != null) {
                     item(key = "more") {
-                        Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(color = OriginalColors.TextSecondary, modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+                        if (moreFailed) {
+                            Text(
+                                "Couldn't load more. Tap to retry",
+                                fontSize = 14.sp,
+                                color = OriginalColors.TextPrimary,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth().clickable { loadMore() }.padding(16.dp)
+                            )
+                        } else {
+                            Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(color = OriginalColors.TextSecondary, modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+                            }
                         }
                     }
                 }
@@ -369,19 +383,15 @@ private fun MusicPageHeader(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 RoundIcon(Icons.Outlined.FileDownload, "Download all") {
-                    scope.launch {
-                        val tracks = songs.ifEmpty {
-                            header.playlistId.takeIf { it.isNotEmpty() }
-                                ?.let { YouTubeRepository.musicPlaylistTracks(it).getOrNull() }.orEmpty()
+                    val app = context.applicationContext
+                    DownloadRepository.downloadAll(
+                        context = app,
+                        key = header.playlistId.ifEmpty { browseId },
+                        tracks = {
+                            if (songs.isNotEmpty() || header.playlistId.isEmpty()) Result.success(songs)
+                            else YouTubeRepository.musicPlaylistTracks(header.playlistId)
                         }
-                        val started = DownloadRepository.startAudioAll(context, tracks)
-                        val message = when {
-                            tracks.isEmpty() -> "Nothing to download"
-                            started == 0 -> "Already downloaded"
-                            else -> "Downloading $started songs"
-                        }
-                        Notices.show(context, message)
-                    }
+                    ) { message -> Notices.show(app, message) }
                 }
                 Box(
                     modifier = Modifier.size(64.dp).glassTile(CircleShape, fill = OriginalColors.TextPrimary)

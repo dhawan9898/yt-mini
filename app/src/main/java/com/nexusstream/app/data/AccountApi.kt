@@ -281,21 +281,56 @@ object AccountApi {
         InnerTube.web("playlist/delete", JSONObject().put("playlistId", playlistId))
     }
 
+    /** A playlist's entries; [complete] is false when some may be missing (page limit, or a page that couldn't be read). */
+    class PlaylistContents(val entries: List<Entry>, val complete: Boolean)
+
+    /** 100 videos a page: enough for the 5,000 an account list can hold. */
+    private const val MAX_PLAYLIST_PAGES = 60
+
     /** Every entry of a playlist (Liked videos is "LL", Watch later "WL"), following continuations. */
-    fun playlistEntries(playlistId: String, maxPages: Int = 20): List<Entry> {
+    fun playlistEntries(playlistId: String, maxPages: Int = MAX_PLAYLIST_PAGES): List<Entry> = playlistContents(playlistId, maxPages).entries
+
+    fun playlistContents(playlistId: String, maxPages: Int = MAX_PLAYLIST_PAGES): PlaylistContents {
         requireSignedIn()
         val out = ArrayList<Entry>()
         var res = InnerTube.web("browse", JSONObject().put("browseId", "VL$playlistId"))
         var pages = 0
+        var complete = true
         while (true) {
             checkPlaylistAnswer(res, firstPage = pages == 0)
             val (entries, next) = parsePlaylistPage(res)
+            if (!pageWasRead(res, firstPage = pages == 0, next)) complete = false
             out += entries
             pages++
-            if (next == null || pages >= maxPages) break
+            if (next == null) break
+            if (pages >= maxPages) {
+                complete = false
+                break
+            }
             res = InnerTube.web("browse", JSONObject().put("continuation", next))
         }
-        return out.distinctBy { it.setVideoId.ifEmpty { it.item.id } }
+        return PlaylistContents(out.distinctBy { it.setVideoId.ifEmpty { it.item.id } }, complete)
+    }
+
+    /**
+     * False when a page brought no videos and nothing says there are none: YouTube changed the
+     * layout, or cut the answer short. That must not be taken for an empty playlist.
+     */
+    internal fun pageWasRead(root: JSONObject, firstPage: Boolean, next: String?): Boolean {
+        var videos = false
+        var lockups = false
+        var saysEmpty = false
+        walk(root) { node ->
+            if (node.has("playlistVideoRenderer")) videos = true
+            if (node.has("lockupViewModel")) lockups = true
+            if (node.has("playlistVideoListRenderer") || node.has("messageRenderer")) saysEmpty = true
+            true
+        }
+        return when {
+            videos || next != null -> true
+            !firstPage -> false
+            else -> saysEmpty && !lockups
+        }
     }
 
     /**

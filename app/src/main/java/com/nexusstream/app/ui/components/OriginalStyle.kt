@@ -38,6 +38,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.heightIn
@@ -160,6 +161,8 @@ fun OriginalFilterChips(
             Box(
                 modifier = Modifier
                     .heightIn(min = 36.dp)
+                    // Screen readers say which chip is the chosen one.
+                    .semantics { this.selected = isSelected }
                     .bouncyClickable(pressedScale = 0.94f) {
                         if (!isSelected) view.selectionTick()
                         onSelect(label)

@@ -6,7 +6,16 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
@@ -26,6 +35,15 @@ data class ReleaseInfo(
     /** SHA-256 of the APK (hex) as GitHub lists it for the asset; empty when not given. */
     val sha256: String = ""
 )
+
+/** Where the download of an update stands. */
+sealed interface UpdateDownload {
+    data object Idle : UpdateDownload
+    data class Running(val tag: String, val progress: Float) : UpdateDownload
+    /** The checked APK is on the device; the installer can be opened (again). */
+    data class Ready(val tag: String) : UpdateDownload
+    data class Failed(val tag: String, val message: String) : UpdateDownload
+}
 
 /**
  * Looks for a newer APK on the project's GitHub releases, downloads it inside the app and hands it
@@ -144,6 +162,52 @@ object UpdateChecker {
      * Android's installer on it. Fails with a readable message; a cut-off download is never installed.
      */
     suspend fun downloadAndInstall(context: Context, release: ReleaseInfo, onProgress: (Float) -> Unit): Result<Unit> =
+        downloadLock.withLock { fetchAndOpen(context, release, onProgress) }
+            .onFailure { if (it is CancellationException) throw it }
+
+    private val _download = MutableStateFlow<UpdateDownload>(UpdateDownload.Idle)
+    /** The update being downloaded, or waiting to be installed; kept while screens come and go. */
+    val download: StateFlow<UpdateDownload> = _download.asStateFlow()
+
+    private val downloadLock = Mutex()
+    private val scope by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Main + SafeCoroutines.handler("UpdateChecker")) }
+
+    /** [downloadAndInstall] in the app's own scope: leaving the screen does not cancel it. */
+    fun startDownload(context: Context, release: ReleaseInfo) {
+        if (_download.value is UpdateDownload.Running) return
+        _download.value = UpdateDownload.Running(release.tag, 0f)
+        val app = context.applicationContext
+        scope.launch {
+            _download.value = downloadAndInstall(app, release) { _download.value = UpdateDownload.Running(release.tag, it) }
+                .fold(
+                    // Android ignores the installer request while the app is in the background,
+                    // so the finished file stays offered.
+                    onSuccess = { UpdateDownload.Ready(release.tag) },
+                    onFailure = {
+                        UpdateDownload.Failed(release.tag, com.nexusstream.app.ui.components.FriendlyError.orFallback(it, "Couldn't download the update"))
+                    }
+                )
+        }
+    }
+
+    /** Opens Android's installer on the downloaded update. False when the file is gone. */
+    fun install(context: Context): Boolean {
+        val apk = File(File(context.cacheDir, APK_FOLDER), APK_FILE)
+        val opened = apk.exists() && runCatching { openInstaller(context, apk) }.isSuccess
+        if (!opened) _download.value = UpdateDownload.Idle
+        return opened
+    }
+
+    private fun openInstaller(context: Context, apk: File) {
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apk)
+        context.startActivity(
+            Intent(Intent.ACTION_VIEW)
+                .setDataAndType(uri, "application/vnd.android.package-archive")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        )
+    }
+
+    private suspend fun fetchAndOpen(context: Context, release: ReleaseInfo, onProgress: (Float) -> Unit): Result<Unit> =
         withContext(Dispatchers.IO) {
             runCatching {
                 require(release.downloadUrl.isNotBlank()) { "This release has no APK to install" }
@@ -205,12 +269,7 @@ object UpdateChecker {
                 if (!part.renameTo(apk)) throw IOException("Couldn't save the update")
                 withContext(Dispatchers.Main) {
                     onProgress(1f)
-                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apk)
-                    context.startActivity(
-                        Intent(Intent.ACTION_VIEW)
-                            .setDataAndType(uri, "application/vnd.android.package-archive")
-                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    )
+                    openInstaller(context, apk)
                 }
             }
         }

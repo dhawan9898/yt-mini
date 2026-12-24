@@ -26,7 +26,10 @@ import com.nexusstream.app.data.YouTubeRepository
 import com.nexusstream.app.data.watchUrl
 import com.nexusstream.app.media.MediaPlaybackService
 import com.nexusstream.app.model.MediaItemModel
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
 
 /** Cast needs Google Play services; on devices without it everything here quietly does nothing. */
 object CastSupport {
@@ -126,11 +129,14 @@ fun CastEffect(item: MediaItemModel, playbackService: MediaPlaybackService, audi
             pauseOnPhone(playbackService, item.id)
             return@LaunchedEffect
         }
-        val target = YouTubeRepository.castTarget(item.watchUrl, audioOnly).getOrNull() ?: return@LaunchedEffect
-
-        val player = playbackService.getPlayer()
-        val positionMs = player.currentPosition
-        player.pause()
+        val target = YouTubeRepository.castTarget(item.watchUrl, audioOnly).getOrNull()
+        if (target == null) {
+            ensureActive()
+            showCastFailed(appContext)
+            return@LaunchedEffect
+        }
+        // The service's position, not the player's: a video still loading already knows where it starts.
+        val positionMs = playbackService.position.value.positionMs
 
         val metadata = MediaMetadata(MediaMetadata.MEDIA_TYPE_MOVIE).apply {
             putString(MediaMetadata.KEY_TITLE, item.title)
@@ -141,14 +147,28 @@ fun CastEffect(item: MediaItemModel, playbackService: MediaPlaybackService, audi
             .setContentType(target.mimeType)
             .setMetadata(metadata)
             .build()
-        client.load(
+        val load = client.load(
             MediaLoadRequestData.Builder()
                 .setMediaInfo(info)
                 .setAutoplay(true)
                 .setCurrentTime(positionMs)
                 .build()
         )
+        val accepted = suspendCancellableCoroutine<Boolean> { continuation ->
+            load.setResultCallback { result ->
+                if (continuation.isActive) continuation.resume(result.status.isSuccess)
+            }
+        }
+        // The phone goes on playing when the TV refused.
+        if (!accepted) {
+            showCastFailed(appContext)
+            return@LaunchedEffect
+        }
         sentToReceiver = key
         pauseOnPhone(playbackService, item.id)
     }
+}
+
+private fun showCastFailed(context: Context) {
+    android.widget.Toast.makeText(context, "Couldn't play this on the TV", android.widget.Toast.LENGTH_SHORT).show()
 }

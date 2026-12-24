@@ -25,6 +25,7 @@ object DiskCache {
 
     private fun file(key: String): File? = dir?.let { File(it, key.replace(Regex("[^A-Za-z0-9_.-]"), "_") + ".json") }
 
+    @Synchronized // two writers of one key shared the temp file, and half of each could be renamed in
     fun write(key: String, text: String) {
         val target = file(key) ?: return
         runCatching {

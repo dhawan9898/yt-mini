@@ -96,6 +96,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import kotlin.math.roundToInt
 import androidx.media3.common.util.UnstableApi
 import coil.compose.AsyncImage
@@ -132,20 +135,24 @@ fun MusicPlayerScreen(
     // Tablets in landscape (and unfolded foldables held sideways) get a two-pane player.
     val windowConfig = androidx.compose.ui.platform.LocalConfiguration.current
     val twoPane = com.nexusstream.app.ui.components.isTwoPane(windowConfig.screenWidthDp, windowConfig.screenHeightDp, windowConfig.smallestScreenWidthDp)
+    // A phone held sideways is too low for art, controls and tabs stacked: art goes beside them.
+    val shortWide = !twoPane && com.nexusstream.app.ui.components.isShortWide(windowConfig.screenWidthDp, windowConfig.screenHeightDp)
     var showOptions by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
     // Lyrics and Related are looked up the first time their tab is opened for a song.
     var lyrics by remember(item.id) { mutableStateOf<FeedState<LyricsRepository.Lyrics>?>(null) }
     var related by remember(item.id) { mutableStateOf<FeedState<List<YTMusicApi.Section>>?>(null) }
-    LaunchedEffect(panel, item.id) {
-        if (panel == PlayerPanel.LYRICS && (lyrics == null || lyrics is FeedState.Loading)) {
+    // A failed lookup is tried again from its Retry button, or by opening the tab again.
+    var retry by remember(item.id) { mutableIntStateOf(0) }
+    LaunchedEffect(panel, item.id, retry) {
+        if (panel == PlayerPanel.LYRICS && (lyrics == null || lyrics is FeedState.Loading || lyrics is FeedState.Error)) {
             lyrics = FeedState.Loading
             val found = LyricsRepository.fetch(item.title, item.artistOrChannel, item.durationMs, item.id).toFeedState()
             // Left before it arrived: still "Loading", so opening the tab again looks it up again.
             ensureActive()
             lyrics = found
         }
-        if (panel == PlayerPanel.RELATED && (related == null || related is FeedState.Loading)) {
+        if (panel == PlayerPanel.RELATED && (related == null || related is FeedState.Loading || related is FeedState.Error)) {
             related = FeedState.Loading
             val found = YouTubeRepository.musicRelated(item).toFeedState()
             ensureActive()
@@ -221,12 +228,7 @@ fun MusicPlayerScreen(
                         queue = state.queue,
                         currentIndex = state.queueIndex,
                         autoplay = state.autoplayNext,
-                        onSelect = { index ->
-                            playbackService.playQueue(
-                                state.queue, index,
-                                startInVideoMode = state.playbackMode == PlaybackMode.VIDEO
-                            )
-                        },
+                        onSelect = { index -> playbackService.skipToQueueIndex(index) },
                         onMove = { from, to -> playbackService.moveQueueItem(from, to) },
                         onRemove = { index -> playbackService.removeQueueItem(index) },
                         onAutoplayChange = { playbackService.setAutoplayNext(it) },
@@ -240,7 +242,8 @@ fun MusicPlayerScreen(
                             lyrics = LyricsRepository.Lyrics(emptyList()),
                             message = "Couldn't load lyrics. ${l.message}",
                             position = playbackService.position,
-                            onSeek = {}
+                            onSeek = {},
+                            onRetry = { retry++ }
                         )
                         is FeedState.Data -> LyricsPanel(
                             lyrics = l.value,
@@ -254,8 +257,13 @@ fun MusicPlayerScreen(
                         null, is FeedState.Loading -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(32.dp))
                         }
-                        is FeedState.Error -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text("Couldn't load related music. ${r.message}", color = DarkPalette.textSecondary, fontSize = 13.sp)
+                        is FeedState.Error -> Column(
+                            modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Text("Couldn't load related music. ${r.message}", color = DarkPalette.textSecondary, fontSize = 13.sp, textAlign = TextAlign.Center)
+                            TextButton(onClick = { retry++ }) { Text("Retry", color = Color.White, fontWeight = FontWeight.SemiBold) }
                         }
                         is FeedState.Data -> RelatedPanel(
                             sections = r.value,
@@ -291,8 +299,10 @@ fun MusicPlayerScreen(
                         } else {
                             Box(
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .aspectRatio(1f)
+                                    .then(
+                                        if (shortWide) Modifier.aspectRatio(1f, matchHeightConstraintsFirst = true)
+                                        else Modifier.fillMaxWidth().aspectRatio(1f)
+                                    )
                                     .graphicsLayer { scaleX = artScale; scaleY = artScale }
                                     .shadow(28.dp, RoundedCornerShape(28.dp), ambientColor = Color.Black, spotColor = Color.Black)
                                     .clip(RoundedCornerShape(28.dp))
@@ -399,6 +409,7 @@ fun MusicPlayerScreen(
                 GlassPillButton(
                     icon = if (isDisliked) Icons.Rounded.ThumbDown else Icons.Outlined.ThumbDown,
                     label = null,
+                    state = if (isDisliked) "On" else "Off",
                     onClick = { LibraryRepository.toggleDislike(item) }
                 )
             }
@@ -451,7 +462,10 @@ fun MusicPlayerScreen(
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = { playbackService.toggleShuffle() }) {
+            IconButton(
+                onClick = { playbackService.toggleShuffle() },
+                modifier = Modifier.semantics { stateDescription = if (state.shuffleEnabled) "On" else "Off" }
+            ) {
                 Icon(
                     Icons.Rounded.Shuffle, "Shuffle",
                     tint = if (state.shuffleEnabled) Color.White else DarkPalette.textSecondary
@@ -480,7 +494,16 @@ fun MusicPlayerScreen(
             IconButton(onClick = { playbackService.skipToNext() }, modifier = Modifier.size(52.dp)) {
                 Icon(Icons.Rounded.SkipNext, "Next", tint = Color.White, modifier = Modifier.size(38.dp))
             }
-            IconButton(onClick = { playbackService.toggleRepeatMode() }) {
+            IconButton(
+                onClick = { playbackService.toggleRepeatMode() },
+                modifier = Modifier.semantics {
+                    stateDescription = when (state.repeatMode) {
+                        StreamRepeatMode.OFF -> "Off"
+                        StreamRepeatMode.ONE -> "Repeat one"
+                        else -> "Repeat all"
+                    }
+                }
+            ) {
                 Icon(
                     imageVector = if (state.repeatMode == StreamRepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
                     contentDescription = "Repeat",
@@ -514,12 +537,34 @@ fun MusicPlayerScreen(
         modifier = Modifier
             .fillMaxSize()
             // A tablet held upright keeps the phone layout, but not stretched across the screen.
-            .then(if (twoPane) Modifier else Modifier.wrapContentWidth().widthIn(max = 640.dp))
+            .then(if (twoPane || shortWide) Modifier else Modifier.wrapContentWidth().widthIn(max = 640.dp))
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
         topBar()
-        if (!twoPane) {
+        if (shortWide) {
+            Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                Box(
+                    modifier = Modifier.weight(0.8f).fillMaxHeight().padding(vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) { panelContent(PlayerPanel.NONE) }
+                Column(modifier = Modifier.weight(1.2f).fillMaxHeight()) {
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        if (panel == PlayerPanel.NONE) {
+                            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { controls() }
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                                    .frostedGlass(RoundedCornerShape(24.dp), strength = 0.9f)
+                            ) { panelContent(panel) }
+                        }
+                    }
+                    tabs()
+                }
+            }
+        } else if (!twoPane) {
         // Main area: art / video, or the Up next / Lyrics panel
         Box(
             modifier = Modifier
@@ -696,9 +741,11 @@ private fun SeekBar(
 private fun PanelTab(label: String, selected: Boolean, onClick: () -> Unit) {
     Column(
         modifier = Modifier
-            .clickable(
+            .selectable(
+                selected = selected,
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
+                role = androidx.compose.ui.semantics.Role.Tab,
                 onClick = onClick
             )
             .padding(horizontal = 16.dp, vertical = 12.dp),
@@ -747,15 +794,17 @@ private fun LyricsPanel(
     message: String,
     position: kotlinx.coroutines.flow.StateFlow<com.nexusstream.app.media.PlaybackPosition>,
     onSeek: (Long) -> Unit,
-    isPlaying: Boolean = false
+    isPlaying: Boolean = false,
+    /** Set when the lookup failed: offers to try again. */
+    onRetry: (() -> Unit)? = null
 ) {
     val currentPositionMs = position.collectAsState().value.positionMs
     // Glides between the player's position updates so word-by-word lyrics fill smoothly.
-    val smooth by rememberSmoothPosition(currentPositionMs, isPlaying, stepMs = 40L)
+    val smooth = rememberSmoothPosition(currentPositionMs, isPlaying, stepMs = 40L)
     when {
         lyrics.lines.isNotEmpty() -> LyricsView(
             lyrics = lyrics.lines,
-            currentPositionMs = smooth,
+            currentPositionMs = { smooth.value },
             onSeekToTimestamp = onSeek
         )
         lyrics.plain.isNotBlank() -> Column(
@@ -777,13 +826,20 @@ private fun LyricsPanel(
                 Text(lyrics.source, fontSize = 12.sp, color = DarkPalette.textSecondary)
             }
         }
-        else -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        else -> Column(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
             Text(
                 text = message,
                 fontSize = 14.sp,
                 color = DarkPalette.textSecondary,
                 textAlign = TextAlign.Center
             )
+            if (onRetry != null) {
+                TextButton(onClick = onRetry) { Text("Retry", color = Color.White, fontWeight = FontWeight.SemiBold) }
+            }
         }
     }
 }
@@ -841,10 +897,17 @@ private fun NowPlayingBackdrop(item: MediaItemModel) {
 
 /** One segment of a frosted action pill: an icon, optionally with a label. */
 @Composable
-private fun GlassPillButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String?, onClick: () -> Unit) {
+private fun GlassPillButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String?,
+    onClick: () -> Unit,
+    /** For an on / off button: what a screen reader says about it now. */
+    state: String? = null
+) {
     Row(
         modifier = Modifier
             .fillMaxHeight()
+            .then(if (state != null) Modifier.semantics { stateDescription = state } else Modifier)
             .bouncyClickable(pressedScale = 0.9f, onClick = onClick)
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically

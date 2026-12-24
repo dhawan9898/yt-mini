@@ -242,6 +242,8 @@ fun WatchPlayerViewport(
 
     // Repeated double taps in the same direction add up ("+30 seconds", "+40 seconds"...), as on
     // YouTube, and start over after a pause or a change of direction.
+    val currentHeatmap by rememberUpdatedState(heatmap)
+    LaunchedEffect(item.id) { jumpAhead = null }
     var skipTotalMs by remember { mutableStateOf(0L) }
     var lastSkipAt by remember { mutableStateOf(0L) }
     fun seekBy(deltaMs: Long) {
@@ -259,7 +261,7 @@ fun WatchPlayerViewport(
         val seconds = skipTotalMs / 1000
         hud = if (seconds > 0) "+$seconds seconds" else "$seconds seconds"
         // After skipping forward, offer to jump to the next part most people rewatch.
-        jumpAhead = if (deltaMs > 0) WatchExtras.jumpAheadTarget(heatmap, player.currentPosition) else null
+        jumpAhead = if (deltaMs > 0) WatchExtras.jumpAheadTarget(currentHeatmap, player.currentPosition) else null
     }
 
     Box(
@@ -346,11 +348,14 @@ fun WatchPlayerViewport(
                     .pointerInput(fullscreen) {
                         detectTapGestures(
                             onPress = {
-                                tryAwaitRelease()
-                                if (boosting) {
-                                    playbackService.getPlayer().setPlaybackSpeed(speedBeforeBoost)
-                                    boosting = false
-                                    hud = null
+                                try {
+                                    tryAwaitRelease()
+                                } finally {
+                                    if (boosting) {
+                                        playbackService.getPlayer().setPlaybackSpeed(speedBeforeBoost)
+                                        boosting = false
+                                        hud = null
+                                    }
                                 }
                             },
                             onLongPress = {
@@ -390,6 +395,7 @@ fun WatchPlayerViewport(
                                 currentSwipeDrag?.invoke(total, true)
                                 if (total < -threshold) currentSwipeUp() else if (total > threshold) currentSwipeDown()
                             },
+                            onDragCancel = { currentSwipeDrag?.invoke(0f, true) },
                             onPinch = { zoom ->
                                 if (zoom > 1.12f && !fillScreen) {
                                     fillScreen = true
@@ -1214,6 +1220,7 @@ private suspend fun PointerInputScope.detectVerticalSwipeAndPinch(
     onDragStart: (Offset) -> Unit,
     onDrag: (Float) -> Unit,
     onDragEnd: () -> Unit,
+    onDragCancel: () -> Unit,
     onPinch: (Float) -> Unit
 ) = awaitEachGesture {
     val down = awaitFirstDown(requireUnconsumed = false)
@@ -1230,6 +1237,10 @@ private suspend fun PointerInputScope.detectVerticalSwipeAndPinch(
         if (pressed.size >= 2) {
             val distance = (pressed[0].position - pressed[1].position).getDistance()
             if (!pinching) {
+                if (dragging) {
+                    dragging = false
+                    onDragCancel()
+                }
                 pinching = true
                 startDistance = distance.coerceAtLeast(1f)
             }

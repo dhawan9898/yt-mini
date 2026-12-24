@@ -20,6 +20,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,6 +58,7 @@ import com.nexusstream.app.data.PlaybackDiagnostics
 import com.nexusstream.app.data.ReleaseInfo
 import com.nexusstream.app.data.ThemeMode
 import com.nexusstream.app.data.UpdateChecker
+import com.nexusstream.app.data.UpdateDownload
 import com.nexusstream.app.data.YouTubeDataApi
 import com.nexusstream.app.data.YouTubeRepository
 import com.nexusstream.app.data.formatBytes
@@ -151,14 +153,16 @@ fun SettingsScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
     var checking by remember { mutableStateOf(false) }
     var updateMessage by remember { mutableStateOf<String?>(null) }
     var release by remember { mutableStateOf<ReleaseInfo?>(null) }
-    // Download of an update: null when idle, 0..1 while it downloads.
-    var updateProgress by remember { mutableStateOf<Float?>(null) }
+    // Kept by UpdateChecker, so leaving the screen does not lose a download.
+    val download by UpdateChecker.download.collectAsState()
     var crashReport by remember { mutableStateOf(CrashReporter.lastReport(context)) }
     var exitReport by remember { mutableStateOf(CrashReporter.lastExitReport(context)) }
     val versionName = remember {
         runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "?"
     }
-    val storageBytes = remember(downloads, pending) { DownloadRepository.totalBytesOnDisk(context) }
+    val storageBytes by produceState(0L, downloads, pending) {
+        value = withContext(Dispatchers.IO) { DownloadRepository.totalBytesOnDisk(context) }
+    }
 
     PageScaffold(title = "Settings", onBack = nav.back, miniPlayer = miniPlayer) {
         LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
@@ -531,40 +535,44 @@ fun SettingsScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
                     }
                 }
             }
-            release?.takeIf { UpdateChecker.isNewer(versionName, it.tag) }?.let { latest ->
+            val latest = release?.takeIf { UpdateChecker.isNewer(versionName, it.tag) }
+            val running = download as? UpdateDownload.Running
+            // A finished download stays offered until a newer release than it shows up.
+            val ready = (download as? UpdateDownload.Ready)?.takeIf { latest == null || it.tag == latest.tag }
+            if (latest != null || running != null || ready != null) {
                 item(key = "update_download") {
-                    val progress = updateProgress
-                    val sizeMb = latest.sizeBytes.takeIf { it > 0 }?.let { " (%.0f MB)".format(it / 1_048_576.0) }.orEmpty()
+                    val sizeMb = latest?.sizeBytes?.takeIf { it > 0 }?.let { " (%.0f MB)".format(it / 1_048_576.0) }.orEmpty()
+                    val failure = (download as? UpdateDownload.Failed)?.takeIf { it.tag == latest?.tag }?.message
                     ActionRow(
-                        title = if (progress != null) "Downloading ${latest.tag}… ${(progress * 100).toInt()}%" else "Download and install ${latest.tag}",
-                        subtitle = if (progress != null) "Android's installer opens when the download is done"
-                            else "Installs over this app and keeps your library and settings$sizeMb"
+                        title = when {
+                            running != null -> "Downloading ${running.tag}… ${(running.progress * 100).toInt()}%"
+                            ready != null -> "Install ${ready.tag}"
+                            else -> "Download and install ${latest?.tag}"
+                        },
+                        subtitle = when {
+                            running != null -> "You can leave this screen while it downloads"
+                            ready != null -> "Downloaded. Tap to open Android's installer"
+                            else -> failure ?: "Installs over this app and keeps your library and settings$sizeMb"
+                        }
                     ) {
                         when {
-                            progress != null -> Unit // already downloading
-                            latest.downloadUrl.isBlank() -> {
+                            running != null -> Unit // already downloading
+                            latest != null && latest.downloadUrl.isBlank() -> {
                                 // No APK attached to the release: its page is the best we can do.
                                 if (latest.pageUrl.isNotBlank()) runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(latest.pageUrl))) }
                             }
                             !UpdateChecker.ensureInstallAllowed(context) ->
-                                updateMessage = "Allow yt-mini to install apps on the screen that opened, then tap Download again"
-                            else -> {
-                                updateProgress = 0f
+                                updateMessage = "Allow yt-mini to install apps on the screen that opened, then tap this again"
+                            ready != null -> if (!UpdateChecker.install(context)) updateMessage = "The download is gone. Check for updates again."
+                            latest != null -> {
                                 updateMessage = null
-                                scope.launch {
-                                    val result = UpdateChecker.downloadAndInstall(context, latest) { updateProgress = it }
-                                    updateProgress = null
-                                    updateMessage = result.fold(
-                                        onSuccess = { "Follow Android's installer to finish the update" },
-                                        onFailure = { com.nexusstream.app.ui.components.FriendlyError.orFallback(it, "Couldn't download the update") }
-                                    )
-                                }
+                                UpdateChecker.startDownload(context, latest)
                             }
                         }
                     }
-                    if (progress != null) {
+                    if (running != null) {
                         androidx.compose.material3.LinearProgressIndicator(
-                            progress = { progress },
+                            progress = { running.progress },
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                             color = OriginalColors.TextPrimary,
                             trackColor = OriginalColors.Chip
@@ -665,7 +673,12 @@ fun SettingsScreen(nav: YouTubeNav, miniPlayer: MiniPlayerHooks) {
             message = "Your current playlists, history, subscriptions, likes and settings will be replaced.",
             confirmLabel = "Restore",
             onConfirm = {
+                val wifiBefore = AppSettings.wifiOnlyDownloads.value
                 val ok = runCatching { LibraryRepository.importBackup(json) }.getOrDefault(false)
+                // Queued downloads follow the restored Wi-Fi rule, as they do when the switch is tapped.
+                if (AppSettings.wifiOnlyDownloads.value != wifiBefore) {
+                    com.nexusstream.app.data.DownloadRepository.networkRuleChanged(context)
+                }
                 Toast.makeText(context, if (ok) "Backup restored" else "That isn't a yt-mini backup", Toast.LENGTH_LONG).show()
                 pendingRestore = null
             },

@@ -229,9 +229,8 @@ object YouTubeRepository {
                 Localization(ContentRegions.languageFor(country), country),
                 ContentCountry(country)
             )
-            feedCache.clear()
-            shelfCache.clear()
-            subFeedCache = null
+            // Every cached list was filled for the old country or language, the saved ones too.
+            clearFeedCaches()
             cachedInfo = null
         }
     }
@@ -366,32 +365,48 @@ object YouTubeRepository {
         category: String,
         personalChannels: List<String>,
         refresh: Boolean = false
-    ): Result<Paged<MediaItemModel>> = loadVideoFeed(category, personalChannels, refresh).onSuccess {
-        // Off the main thread: the result is already back on the caller's dispatcher here.
-        withContext(Dispatchers.IO) { saveHomeSnapshot(category, it.items) }
+    ): Result<Paged<MediaItemModel>> {
+        val generation = cacheGeneration.get()
+        return loadVideoFeed(category, personalChannels, refresh, generation).onSuccess {
+            // Off the main thread: the result is already back on the caller's dispatcher here.
+            if (isCurrent(generation)) withContext(Dispatchers.IO) { saveHomeSnapshot(category, it.items) }
+        }
+    }
+
+    /**
+     * Goes up when the cached lists are thrown away (sign-in or out, another channel, region,
+     * Restricted mode). A load that started before then must not put its old answer back.
+     */
+    private val cacheGeneration = java.util.concurrent.atomic.AtomicInteger()
+
+    private fun isCurrent(generation: Int): Boolean = cacheGeneration.get() == generation
+
+    private fun keepFeed(generation: Int, category: String, paged: Paged<MediaItemModel>) {
+        if (!isCurrent(generation)) return
+        lastVideoFeed = paged.items
+        feedCache[category] = Cached(System.currentTimeMillis(), paged)
     }
 
     private suspend fun loadVideoFeed(
         category: String,
         personalChannels: List<String>,
-        refresh: Boolean
+        refresh: Boolean,
+        generation: Int
     ): Result<Paged<MediaItemModel>> = io {
         if (!refresh) cachedVideoFeed(category)?.let { cached ->
             lastVideoFeed = cached.items
             return@io cached
         }
         if (category == "All" && GoogleAccount.isSignedIn()) {
-            personalHome()?.let { personal ->
-                lastVideoFeed = personal.items
-                feedCache[category] = Cached(System.currentTimeMillis(), personal)
+            personalHome(generation)?.let { personal ->
+                keepFeed(generation, category, personal)
                 return@io personal
             }
         }
         // A topic chip from the signed-in Home feed: YouTube's own feed for that topic.
         _homeChips.value.firstOrNull { it.first == category && it.second.isNotEmpty() }?.let { (_, token) ->
             runCatching { webFeed(YouTubeWeb.continuation(token)) }.getOrNull()?.takeIf { it.items.isNotEmpty() }?.let {
-                lastVideoFeed = it.items
-                feedCache[category] = Cached(System.currentTimeMillis(), it)
+                keepFeed(generation, category, it)
                 return@io it
             }
         }
@@ -399,8 +414,7 @@ object YouTubeRepository {
         // (1 unit, kept an hour on disk) is only asked below when this page can't be read.
         YouTubeWeb.exploreDestinations.firstOrNull { it.first == category }?.let { (_, browseId) ->
             runCatching { webFeed(YouTubeWeb.explore(browseId)) }.getOrNull()?.takeIf { it.items.size >= 4 }?.let {
-                lastVideoFeed = it.items
-                feedCache[category] = Cached(System.currentTimeMillis(), it)
+                keepFeed(generation, category, it)
                 return@io it
             }
         }
@@ -434,10 +448,7 @@ object YouTubeRepository {
         } else {
             base.items
         }
-        Paged(first, base.loadMore).also {
-            lastVideoFeed = it.items
-            feedCache[category] = Cached(System.currentTimeMillis(), it)
-        }
+        Paged(first, base.loadMore).also { keepFeed(generation, category, it) }
     }
 
     /**
@@ -477,9 +488,9 @@ object YouTubeRepository {
     }
 
     /** The signed-in account's own Home feed; null when it is empty or the request fails. */
-    private fun personalHome(): Paged<MediaItemModel>? {
+    private fun personalHome(generation: Int): Paged<MediaItemModel>? {
         val first = runCatching { YouTubeWeb.home() }.getOrNull() ?: return null
-        if (first.chips.size > 1) _homeChips.value = first.chips
+        if (first.chips.size > 1 && isCurrent(generation)) _homeChips.value = first.chips
         return if (first.items.size >= 4) webFeed(first) else null
     }
 
@@ -556,10 +567,13 @@ object YouTubeRepository {
 
     /** Forget cached feeds, e.g. after signing in or out. */
     fun clearFeedCaches() {
+        cacheGeneration.incrementAndGet()
         // Signing in or out: the saved snapshots belong to the old account.
         DiskCache.clear("home_")
         DiskCache.clear("subs_")
         feedCache.clear()
+        shelfCache.clear()
+        liveCache = null
         subFeedCache = null
         shortsCache.set(null)
         // YT Music's pages (Home, library, history), the topic chips and the last feed are the
@@ -609,7 +623,8 @@ object YouTubeRepository {
         // feed waits for it instead of starting the same work again.
         shortsLock.withLock {
             if (!refresh) shortsCache.get()?.let { return@withLock it }
-            loadShortsFeed(seedChannels)
+            val generation = cacheGeneration.get()
+            loadShortsFeed(seedChannels).also { if (!isCurrent(generation)) shortsCache.set(null) }
         }
     }
 
@@ -796,11 +811,14 @@ object YouTubeRepository {
     // YT Music's `next` answer for a track, shared by the UP NEXT, LYRICS and RELATED tabs.
     private val musicWatchCache = java.util.concurrent.ConcurrentHashMap<String, YTMusicApi.WatchInfo>()
 
-    private fun musicWatch(videoId: String): YTMusicApi.WatchInfo =
-        musicWatchCache[videoId] ?: YTMusicApi.watch(videoId).also {
+    private fun musicWatch(videoId: String): YTMusicApi.WatchInfo {
+        musicWatchCache[videoId]?.let { return it }
+        val generation = cacheGeneration.get()
+        return YTMusicApi.watch(videoId).also {
             if (musicWatchCache.size > 50) musicWatchCache.clear()
-            musicWatchCache[videoId] = it
+            if (isCurrent(generation)) musicWatchCache[videoId] = it
         }
+    }
 
     /**
      * The music video for a YT Music song (an audio-only "art track"), for the player's Video
@@ -888,11 +906,12 @@ object YouTubeRepository {
 
     suspend fun musicPage(browseId: String, params: String = "", refresh: Boolean = false): Result<YTMusicPages.Page> = io {
         if (!refresh) cachedMusicPage(browseId, params)?.let { return@io it }
+        val generation = cacheGeneration.get()
         YTMusicPages.browse(browseId, params).also {
             check(it.sections.isNotEmpty() || it.header != null) { "Nothing to show here yet" }
             // Bounded: browsing many artists / albums in one session must not grow memory forever.
             if (musicPageCache.size > 40) musicPageCache.clear()
-            musicPageCache["$browseId|$params"] = System.currentTimeMillis() to it
+            if (isCurrent(generation)) musicPageCache["$browseId|$params"] = System.currentTimeMillis() to it
         }
     }
 
@@ -1061,6 +1080,7 @@ object YouTubeRepository {
         refresh: Boolean = false
     ): Result<List<MediaItemModel>> = io {
         if (!refresh) cachedSubscriptionFeed(subs)?.let { return@io it }
+        val generation = cacheGeneration.get()
 
         if (GoogleAccount.isSignedIn()) {
             val googleFeed = runCatching { InnerTube.subscriptions().items }.getOrNull().orEmpty()
@@ -1068,6 +1088,8 @@ object YouTubeRepository {
                 // Sync subscribed channels in background
                 runCatching {
                     val channels = InnerTube.channels()
+                    // Signed out or switched while loading: these are the old account's channels.
+                    if (!isCurrent(generation)) return@runCatching
                     if (channels.isNotEmpty()) {
                         LibraryRepository.syncGoogleSubscriptions(channels)
                     } else {
@@ -1075,8 +1097,10 @@ object YouTubeRepository {
                     }
                 }
                 val sorted = googleFeed.distinctBy { it.id }.sortedByDescending { it.publishedAtMs }
-                subFeedCache = subKey(subs) to sorted
-                saveSubscriptionSnapshot(subs, sorted)
+                if (isCurrent(generation)) {
+                    subFeedCache = subKey(subs) to sorted
+                    saveSubscriptionSnapshot(subs, sorted)
+                }
                 return@io sorted
             }
         }
@@ -1085,14 +1109,29 @@ object YouTubeRepository {
             return@io emptyList()
         }
 
-        coroutineScope {
-            someOf(subs.take(30).map { sub -> async { runCatching { feedFor(sub) } } }.awaitAll()).flatten()
-        }.distinctBy { it.id }.sortedByDescending { it.publishedAtMs }
+        // A few at a time: hundreds of channels at once would be refused.
+        val results = feedChannels(subs).chunked(FEEDS_AT_ONCE).flatMap { group ->
+            coroutineScope { group.map { sub -> async { runCatching { feedFor(sub) } } }.awaitAll() }
+        }
+        someOf(results).flatten().distinctBy { it.id }.sortedByDescending { it.publishedAtMs }
             .also {
-                subFeedCache = subKey(subs) to it
-                saveSubscriptionSnapshot(subs, it)
+                if (isCurrent(generation)) {
+                    subFeedCache = subKey(subs) to it
+                    saveSubscriptionSnapshot(subs, it)
+                }
             }
     }
+
+    private const val FEEDS_AT_ONCE = 8
+    private const val MAX_FEED_CHANNELS = 150
+
+    /**
+     * The channels whose public feeds are read without an account: those you want to hear from
+     * first, so a very long list loses the muted ones. (Only the first 30 were read before, and
+     * the others never notified.)
+     */
+    internal fun feedChannels(subs: List<LibraryRepository.ChannelSub>): List<LibraryRepository.ChannelSub> =
+        subs.sortedByDescending { it.notifyLevel }.take(MAX_FEED_CHANNELS)
 
     /** What loaded, leaving out what failed; when nothing did, the failure (offline is not "no uploads"). */
     internal fun <T> someOf(results: List<Result<T>>): List<T> {
@@ -1103,7 +1142,9 @@ object YouTubeRepository {
     /** Forces a refresh of subscribed channels from Google Account into LibraryRepository. */
     suspend fun refreshGoogleSubscriptions(): Result<List<LibraryRepository.ChannelSub>> = io {
         if (!GoogleAccount.isSignedIn()) return@io emptyList()
+        val generation = cacheGeneration.get()
         val channels = runCatching { InnerTube.channels() }.getOrDefault(emptyList())
+        if (!isCurrent(generation)) return@io LibraryRepository.subscriptions.value
         if (channels.isNotEmpty()) {
             LibraryRepository.syncGoogleSubscriptions(channels)
             channels

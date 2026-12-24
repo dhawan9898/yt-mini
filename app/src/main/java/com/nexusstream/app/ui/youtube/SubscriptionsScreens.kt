@@ -237,7 +237,7 @@ internal fun SubscriptionsTab(
             )
             is FeedState.Data -> if (shown.isEmpty()) {
                 val emptyMsg = if (filter != "All") "No uploads match this filter." else "No uploads found in your subscriptions yet."
-                OriginalEmptyState("Nothing new", emptyMsg)
+                ScrollableEmptyState("Nothing new", emptyMsg)
             } else {
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(minSize = 340.dp),
@@ -278,19 +278,21 @@ private fun SubscriptionsDiscoveryView(nav: YouTubeNav) {
     ) { uri ->
         if (uri != null) {
             scope.launch {
-                val text = withContext(Dispatchers.IO) {
-                    runCatching {
+                // Read and parse off the main thread: a wrong pick (a huge history file) must not freeze or crash.
+                val imported = withContext(Dispatchers.IO) {
+                    try {
                         context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                    }.getOrNull()
-                }
-                if (text != null) {
-                    val imported = TakeoutParsing.parseSubscriptionsCsv(text)
-                    if (imported.isNotEmpty()) {
-                        val count = LibraryRepository.importSubscriptions(imported)
-                        Notices.show(context, "Imported $count subscriptions!")
-                    } else {
-                        Notices.show(context, "No subscriptions found in that file.")
+                            ?.let { TakeoutParsing.parseSubscriptionsCsv(it) }
+                    } catch (e: Exception) {
+                        null
+                    } catch (e: OutOfMemoryError) {
+                        null
                     }
+                }
+                when {
+                    imported == null -> Notices.show(context, "Couldn't read that file.")
+                    imported.isEmpty() -> Notices.show(context, "No subscriptions found in that file.")
+                    else -> Notices.show(context, "Imported ${LibraryRepository.importSubscriptions(imported)} subscriptions!")
                 }
             }
         }

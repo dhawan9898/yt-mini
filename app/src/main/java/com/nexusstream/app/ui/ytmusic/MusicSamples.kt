@@ -55,8 +55,11 @@ import com.nexusstream.app.data.LibraryRepository
 import com.nexusstream.app.data.YourMix
 import com.nexusstream.app.data.YouTubeRepository
 import com.nexusstream.app.media.MediaPlaybackService
+import com.nexusstream.app.media.PlaybackState
 import com.nexusstream.app.model.MediaContentType
 import com.nexusstream.app.model.MediaItemModel
+import com.nexusstream.app.model.PlaybackMode
+import com.nexusstream.app.model.StreamRepeatMode
 import com.nexusstream.app.ui.components.FeedState
 import com.nexusstream.app.ui.components.OriginalColors
 import com.nexusstream.app.ui.components.OriginalError
@@ -78,6 +81,29 @@ internal object SamplesSession {
     var page = 0
     /** The song being sampled, so leaving the tab only stops a sample and never someone else's playback. */
     var playingId: String? = null
+    /** What was loaded before the first sample replaced it; given back, paused, on leaving the tab. */
+    var previous: Previous? = null
+
+    class Previous(
+        val queue: List<MediaItemModel>,
+        val index: Int,
+        val positionMs: Long,
+        val video: Boolean,
+        val repeat: StreamRepeatMode
+    )
+
+    /** Call before a sample takes over the player. */
+    fun keep(state: PlaybackState, positionMs: Long) {
+        val current = state.currentItem
+        when {
+            current == null -> previous = null
+            // Samples are marked as shorts: one of them playing means there is nothing new to keep.
+            !current.isShort -> previous = Previous(
+                state.queue, state.queueIndex, positionMs,
+                state.playbackMode == PlaybackMode.VIDEO, state.repeatMode
+            )
+        }
+    }
 }
 
 /**
@@ -141,8 +167,20 @@ fun MusicSamplesScreen(
         onDispose {
             val service = playbackService ?: return@onDispose
             val id = SamplesSession.playingId
-            if (id != null && service.playbackState.value.currentItem?.id == id) service.closePlayback()
+            if (id != null && service.playbackState.value.currentItem?.id == id) {
+                val before = SamplesSession.previous
+                if (before == null) {
+                    service.closePlayback()
+                } else {
+                    service.playQueue(
+                        before.queue, before.index, startInVideoMode = before.video,
+                        resumeAtMs = before.positionMs, autoPlay = false
+                    )
+                    while (service.playbackState.value.repeatMode != before.repeat) service.toggleRepeatMode()
+                }
+            }
             SamplesSession.playingId = null
+            SamplesSession.previous = null
         }
     }
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -172,6 +210,7 @@ private fun SamplesPager(
     bottomInset: Dp
 ) {
     val pagerState = rememberPagerState(initialPage = SamplesSession.page.coerceIn(0, songs.lastIndex), pageCount = { songs.size })
+    val lifecycleOwner = LocalLifecycleOwner.current
     // Only the fields the pages show; the position ticks would otherwise recompose the pager.
     val playbackHolder = playbackService?.playbackState?.collectAsState()
     val playbackSnapshot by remember(playbackHolder) {
@@ -187,9 +226,14 @@ private fun SamplesPager(
         val service = playbackService ?: return@LaunchedEffect
         val song = songs.getOrNull(pagerState.settledPage) ?: return@LaunchedEffect
         SamplesSession.page = pagerState.settledPage
+        SamplesSession.keep(service.playbackState.value, service.position.value.positionMs)
         SamplesSession.playingId = song.id
         // Marked as a short so it never lands in the history or enters picture-in-picture.
-        service.playQueue(listOf(song.copy(isShort = true)), 0, startInVideoMode = true)
+        // Loaded paused if the app was left in the meantime: Samples never play in the background.
+        service.playQueue(
+            listOf(song.copy(isShort = true)), 0, startInVideoMode = true,
+            autoPlay = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        )
         service.setLoopOne(false)
         service.setAutoplayQueue(emptyList())
         val ready = service.playbackState.first { it.currentItem?.id == song.id && !it.isResolving && it.durationMs > 0 }
@@ -222,6 +266,7 @@ private fun SamplesPager(
             onPlayFull = {
                 // The full song takes over: the sample loop stops and leaving the tab leaves it playing.
                 SamplesSession.playingId = null
+                SamplesSession.previous = null
                 onPlayFull(song, songs.drop(page))
             },
             topInset = topInset,

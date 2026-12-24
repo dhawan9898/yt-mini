@@ -54,14 +54,18 @@ object SponsorBlockApi {
                     }
                     check(response.isSuccessful) { "HTTP ${response.code}" }
                     val body = response.body?.string().orEmpty()
-                    val segments = parse(body)
+                    // Not an answer from SponsorBlock (a Wi-Fi sign-in page): ask again next time.
+                    val segments = parseOrNull(body) ?: error("Unreadable answer")
                     cache[cacheKey(videoId, categories)] = segments
                     segments
                 }
             }
         }
 
-    internal fun parse(json: String): List<SponsorSegment> = runCatching {
+    internal fun parse(json: String): List<SponsorSegment> = parseOrNull(json).orEmpty()
+
+    /** The segments in [json]; null when it isn't a SponsorBlock answer. */
+    internal fun parseOrNull(json: String): List<SponsorSegment>? = runCatching {
         val arr = JSONArray(json)
         val list = ArrayList<SponsorSegment>()
         for (i in 0 until arr.length()) {
@@ -80,5 +84,5 @@ object SponsorBlockApi {
             }
         }
         list.sortedBy { it.startMs }
-    }.getOrDefault(emptyList())
+    }.getOrNull()
 }

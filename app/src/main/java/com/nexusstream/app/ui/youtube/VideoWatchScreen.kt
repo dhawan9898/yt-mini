@@ -313,13 +313,20 @@ fun VideoWatchScreen(
     val relatedColumns = if (wide) 1 else com.nexusstream.app.ui.components.gridColumnsFor(configuration.screenWidthDp, com.nexusstream.app.ui.components.VIDEO_CELL_MIN_DP)
     val showFullscreen = isFullscreen || (landscape && !wide)
     var relatedOnlyChannel by remember(mediaItem.id) { mutableStateOf(false) }
+    // A phone held sideways is fullscreen by itself, so leaving fullscreen also has to ask for portrait.
+    var holdPortrait by remember { mutableStateOf(false) }
+    val exitFullscreen: () -> Unit = {
+        isFullscreen = false
+        if (landscape && !wide) holdPortrait = true
+    }
+    HoldPortraitEffect(holdPortrait && !isFullscreen, onHeldUpright = { holdPortrait = false })
 
     FullscreenEffect(showFullscreen, lockLandscape = isFullscreen)
     // Cast: while a session is connected the video plays on the receiver.
     CastEffect(item = mediaItem, playbackService = playbackService, audioOnly = false)
     // The status bar sits over the black video area, whatever the theme is.
     SystemBarIcons(lightIcons = showFullscreen || ThemeState.palette.isDark, includeNavigationBar = false)
-    BackHandler(enabled = isFullscreen) { isFullscreen = false }
+    BackHandler(enabled = isFullscreen) { exitFullscreen() }
     BackHandler(enabled = !isFullscreen, onBack = onCollapse)
 
     if (inPip) {
@@ -377,7 +384,8 @@ fun VideoWatchScreen(
     val followFullscreen: (Float, Boolean) -> Unit = { total, released ->
         dragScope.launch {
             if (!released) fullscreenDrag.snapTo(total.coerceAtLeast(0f))
-            else if (total < swipeThreshold) fullscreenDrag.animateTo(0f, spring(dampingRatio = 0.86f, stiffness = 420f))
+            // Sideways the screen may stay as it is (split screen), so it always comes back.
+            else if (total < swipeThreshold || (landscape && !wide)) fullscreenDrag.animateTo(0f, spring(dampingRatio = 0.86f, stiffness = 420f))
         }
     }
 
@@ -452,8 +460,8 @@ fun VideoWatchScreen(
                     fullscreen = false,
                     controlsEnabled = true,
                     onCollapse = onCollapse,
-                    onToggleFullscreen = { isFullscreen = true },
-                    onSwipeUp = { isFullscreen = true },
+                    onToggleFullscreen = { holdPortrait = false; isFullscreen = true },
+                    onSwipeUp = { holdPortrait = false; isFullscreen = true },
                     onSwipeDown = onCollapse,
                     onSwipeDrag = followPage,
                     onOpenSettings = { showOptions = true },
@@ -1013,7 +1021,7 @@ fun VideoWatchScreen(
             state = playbackState,
             item = mediaItem,
             nextVideo = recommendedVideos.firstOrNull { it.id != mediaItem.id },
-            onExit = { isFullscreen = false },
+            onExit = exitFullscreen,
             onOpenSettings = { showOptions = true },
             onOpenComments = {
                 isFullscreen = false
@@ -1112,7 +1120,7 @@ fun VideoWatchScreen(
 
     if (showChat) {
         chatStart?.let { start ->
-            LiveChatSheet(start, positionMs = { playbackService.getPlayer().currentPosition }, onDismiss = { showChat = false })
+            LiveChatSheet(start, position = playbackService.position, onDismiss = { showChat = false })
         }
     }
 
@@ -1224,6 +1232,35 @@ private fun FullscreenEffect(isFullscreen: Boolean, lockLandscape: Boolean) {
         }
     }
 }
+
+/**
+ * Keeps the screen upright after fullscreen was left with the phone still sideways, until the phone is
+ * turned upright; from then on rotating it goes fullscreen again.
+ */
+@Composable
+private fun HoldPortraitEffect(active: Boolean, onHeldUpright: () -> Unit) {
+    val view = LocalView.current
+    val upright by rememberUpdatedState(onHeldUpright)
+    DisposableEffect(active) {
+        val activity = if (active) view.context.findActivity() else null
+        val listener = activity?.let {
+            object : android.view.OrientationEventListener(it) {
+                override fun onOrientationChanged(orientation: Int) {
+                    if (isHeldUpright(orientation)) upright()
+                }
+            }
+        }
+        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        listener?.enable()
+        onDispose {
+            listener?.disable()
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+}
+
+/** [degrees] from an OrientationEventListener; -1 (lying flat) is not upright. */
+internal fun isHeldUpright(degrees: Int): Boolean = degrees in 0..25 || degrees in 335..359
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this

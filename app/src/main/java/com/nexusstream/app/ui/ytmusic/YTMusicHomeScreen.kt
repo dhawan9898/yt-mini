@@ -103,6 +103,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -192,6 +193,8 @@ fun YTMusicHomeScreen(
                 YTMusicPages.SearchFilter.COMMUNITY_PLAYLISTS, YTMusicPages.SearchFilter.FEATURED_PLAYLISTS -> SearchType.MUSIC_PLAYLISTS
                 else -> SearchType.SONGS
             }
+            // Not the previous query's results while the new ones are on their way.
+            searchState = FeedState.Loading
             searchState = YouTubeRepository.search(query, searchType).map { it.items }.toFeedState()
         }
     }
@@ -635,13 +638,18 @@ private fun YTMusicHeader(
                         color = OriginalColors.TextSecondary
                     )
                 }
+                // Ready to type as soon as search opens (not when coming back to earlier results).
+                val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+                androidx.compose.runtime.LaunchedEffect(Unit) {
+                    if (searchQuery.isEmpty()) runCatching { focus.requestFocus() }
+                }
                 BasicTextField(
                     value = searchQuery,
                     onValueChange = onSearchQueryChange,
                     singleLine = true,
                     textStyle = TextStyle(color = OriginalColors.TextPrimary, fontSize = 15.sp),
                     cursorBrush = SolidColor(OriginalColors.TextPrimary),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus)
                 )
             }
             IconButton(onClick = onToggleSearch) {

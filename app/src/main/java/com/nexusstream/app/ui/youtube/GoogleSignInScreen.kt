@@ -61,6 +61,8 @@ fun GoogleSignInScreen(nav: YouTubeNav) {
     var loading by remember { mutableStateOf(true) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var webView by remember { mutableStateOf<WebView?>(null) }
+    // Several page callbacks report the same success: Back must happen only once.
+    val finished = remember { booleanArrayOf(false) }
 
     BackHandler {
         val view = webView
@@ -84,7 +86,12 @@ fun GoogleSignInScreen(nav: YouTubeNav) {
             Text("Sign in to Google", fontSize = 18.sp, fontWeight = FontWeight.Bold, fontFamily = com.nexusstream.app.ui.theme.DisplayFamily, color = OriginalColors.TextPrimary)
         }
         loadError?.let {
-            Text(it, fontSize = 12.sp, color = OriginalColors.Danger, modifier = Modifier.padding(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(it, fontSize = 12.sp, color = OriginalColors.Danger, modifier = Modifier.weight(1f).padding(12.dp))
+                androidx.compose.material3.TextButton(onClick = { loadError = null; webView?.reload() }) {
+                    Text("Retry", color = OriginalColors.Accent)
+                }
+            }
         }
         if (loading) LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = OriginalColors.Red)
 
@@ -153,15 +160,19 @@ fun GoogleSignInScreen(nav: YouTubeNav) {
 
                     // Only finish once the session is on youtube.com, so every auth cookie has been set.
                     fun checkAuthSuccess(url: String) {
-                        if (url.contains("youtube.com") && GoogleAccount.hasAuthCookie()) {
+                        if (!finished[0] && url.contains("youtube.com") && GoogleAccount.hasAuthCookie()) {
                             GoogleAccount.refresh()
-                            if (GoogleAccount.isSignedIn()) nav.back()
+                            if (GoogleAccount.isSignedIn()) {
+                                finished[0] = true
+                                nav.back()
+                            }
                         }
                     }
 
                     webViewClient = object : WebViewClient() {
                         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                             loading = true
+                            loadError = null
                             checkAuthSuccess(url)
                         }
 
